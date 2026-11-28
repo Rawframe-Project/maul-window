@@ -31,11 +31,19 @@ typedef struct PlatformParts
     size_t pads;
     size_t cursors;
     size_t texts;
+    size_t reportText;
 } PlatformParts;
 
 static uint32_t PendingCapacity(const mwinLimits* limits)
 {
     return (uint32_t)limits->windows * limits->requestsPerWindow;
+}
+
+// The room of the reports' text.
+static uint32_t ReportTextCapacity(const mwinLimits* limits)
+{
+    return limits->textBytesPerWindow > MWIN_TEST_REPORT_TEXT ? limits->textBytesPerWindow
+                                                              : MWIN_TEST_REPORT_TEXT;
 }
 
 static PlatformParts PartsOf(const mwinLimits* limits)
@@ -50,6 +58,7 @@ static PlatformParts PartsOf(const mwinLimits* limits)
                                   alignof(mwinTestCursor));
     parts.texts =
         mwinLayoutAdd(&parts.layout, limits->windows, sizeof(mwinTestText), alignof(mwinTestText));
+    parts.reportText = mwinLayoutAdd(&parts.layout, ReportTextCapacity(limits), 1, 1);
     return parts;
 }
 
@@ -76,6 +85,8 @@ static mwinResult Start(mwinContext* context)
     platform->pads = (mwinTestPad*)(block + parts.pads);
     platform->cursors = (mwinTestCursor*)(block + parts.cursors);
     platform->texts = (mwinTestText*)(block + parts.texts);
+    platform->reportText = (char*)(block + parts.reportText);
+    platform->reportTextCapacity = ReportTextCapacity(&context->limits);
     platform->scale = 1.0f;
     context->backendData = platform;
     return mwin_success;
@@ -602,7 +613,7 @@ mwinResult mwinTestQueueReport(mwinTestPlatform* platform, const mwinEvent* even
     size_t length = HasText(event->kind) ? event->data.text.length : 0;
     uint32_t segments = event->kind == mwin_eventImePreedit ? event->data.preedit.segmentCount : 0;
     if (platform->reportCount == MWIN_TEST_REPORTS ||
-        MWIN_TEST_REPORT_TEXT - platform->reportTextUsed < length ||
+        platform->reportTextCapacity - platform->reportTextUsed < length ||
         MWIN_TEST_REPORT_SEGMENTS - platform->reportSegmentsUsed < segments)
     {
         return mwin_errorCapacity;

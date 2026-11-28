@@ -80,8 +80,9 @@ extern "C"
     /// @param event    The report; its window must be live, but for the
     ///                 lifecycle.
     /// @return `mwin_success`; `mwin_errorStale` for a window that no
-    ///         longer exists; `mwin_errorCapacity` when 1,024 reports or
-    ///         64 KiB of their text already wait; `mwin_errorUnsupported`
+    ///         longer exists; `mwin_errorCapacity` when 1,024 reports
+    ///         wait, or their text would pass 64 KiB, or the
+    ///         textBytesPerWindow limit where that is more; `mwin_errorUnsupported`
     ///         for a context of another backend; `mwin_errorLimit` for a
     ///         composition of more than MWIN_MAX_PREEDIT_SEGMENTS
     ///         segments; `mwin_errorInvalid` for a NULL argument, a record

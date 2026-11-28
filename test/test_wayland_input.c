@@ -6,7 +6,8 @@
 // text (a space's too), the modifiers, repeat, a compose sequence (a
 // dead key), a composed text longer than 64 bytes typed whole and one
 // past the window's text room lost with a reset, a keymap that claims
-// more than its file holds left out with the layout kept, a change of
+// more than its file holds left out with the layout kept, a keymap from
+// an unsealed file, as older compositors send, taken, a change of
 // layout group with its record and new meanings, and the reset when
 // focus goes while a key is held. A released key repeats no more, a key
 // without text types nothing, and a key pressed before the focus came
@@ -63,6 +64,7 @@ typedef enum Phase
     phaseComposeFit,
     phaseComposePast,
     phaseShortKeymap,
+    phaseUnsealedKeymap,
     phaseLayout,
     phaseLeave,
     phaseStray,
@@ -270,6 +272,7 @@ static bool Ready(const Program* program)
     case phaseArrow:
     case phaseShortKeymap:
         return CountOf(program, mwin_eventKeyUp, false) >= 1;
+    case phaseUnsealedKeymap:
     case phaseLayout:
         return First(program, mwin_eventKeyboardLayoutChanged) != nullptr;
     case phaseLeave:
@@ -707,6 +710,10 @@ static void Advance(Program* program, mwinContext* context)
     case phaseShortKeymap:
         CHECK(First(program, mwin_eventKeyboardLayoutChanged) == nullptr && TextIs(program, "a"),
               "a keymap that claims more than its file holds is left out, the layout kept");
+        ServerSendUnsealedKeymap(server);
+        break;
+    case phaseUnsealedKeymap:
+        // Taken from the library's own copy: the layout changes.
         ServerModifiers(server, 0, 1);
         break;
     case phaseLayout:

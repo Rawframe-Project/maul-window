@@ -119,8 +119,9 @@ target_compile_definitions(maul-window PRIVATE MAUL_WINDOW_WAYLAND)
 # poll, clock_gettime and dlopen are POSIX, outside strict C.
 set_source_files_properties(${MWIN_WAYLAND_SOURCES} PROPERTIES
     COMPILE_DEFINITIONS _POSIX_C_SOURCE=200809L)
-# memfd_create and pipe2 are GNU extensions, in glibc and musl.
-set_property(SOURCE src/wayland_frame.c src/wayland_pipe.c APPEND PROPERTY
+# memfd_create, pipe2 and file seals are GNU extensions, in glibc and
+# musl.
+set_property(SOURCE src/wayland_frame.c src/wayland_keyboard.c src/wayland_pipe.c APPEND PROPERTY
     COMPILE_DEFINITIONS _GNU_SOURCE)
 target_link_libraries(maul-window PRIVATE ${CMAKE_DL_LIBS})
 if(CMAKE_DL_LIBS)

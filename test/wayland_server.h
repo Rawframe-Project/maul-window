@@ -481,6 +481,33 @@ static inline void ServerSendKeymap(Server* server)
     close(fd);
 }
 
+// Sends a keymap that claims a page more than its file holds, a page of
+// text with no NUL, as a broken or hostile compositor might: a client
+// that reads all it was told reads past the file's end.
+static inline void ServerSendShortKeymap(Server* server)
+{
+    pthread_mutex_lock(&server->lock);
+    long page = sysconf(_SC_PAGESIZE);
+    int fd = memfd_create("keymap", MFD_CLOEXEC);
+    if (fd >= 0 && page > 0 && ftruncate(fd, (off_t)page) == 0)
+    {
+        void* map = mmap(nullptr, (size_t)page, PROT_WRITE, MAP_SHARED, fd, 0);
+        if (map != MAP_FAILED)
+        {
+            memset(map, 'x', (size_t)page);
+            munmap(map, (size_t)page);
+            wl_keyboard_send_keymap(server->keyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd,
+                                    (uint32_t)page * 2u);
+            wl_display_flush_clients(server->display);
+        }
+    }
+    if (fd >= 0)
+    {
+        close(fd);
+    }
+    pthread_mutex_unlock(&server->lock);
+}
+
 static inline void ServerGetKeyboard(struct wl_client* client, struct wl_resource* resource,
                                      uint32_t id)
 {

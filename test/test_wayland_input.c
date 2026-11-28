@@ -5,10 +5,12 @@
 // wayland_server.h. The keyboard: keys with their codes, meanings and
 // text (a space's too), the modifiers, repeat, a compose sequence (a
 // dead key), a composed text longer than 64 bytes typed whole and one
-// past the window's text room lost with a reset, a change of layout group with its record and new
-// meanings, and the reset when focus goes while a key is held. A released key repeats no
-// more, a key without text types nothing, and a key pressed before the
-// focus came and released while it is here leaves nothing to reset. The
+// past the window's text room lost with a reset, a keymap that claims
+// more than its file holds left out with the layout kept, a change of
+// layout group with its record and new meanings, and the reset when
+// focus goes while a key is held. A released key repeats no more, a key
+// without text types nothing, and a key pressed before the focus came
+// and released while it is here leaves nothing to reset. The
 // pointer: entering, the last motion of a frame, quick clicks counted,
 // high-resolution wheel steps counted once, to the right too, an older
 // compositor's discrete steps, a continuous distance to the right, and
@@ -60,6 +62,7 @@ typedef enum Phase
     phaseCompose,
     phaseComposeFit,
     phaseComposePast,
+    phaseShortKeymap,
     phaseLayout,
     phaseLeave,
     phaseStray,
@@ -265,6 +268,7 @@ static bool Ready(const Program* program)
         return CountOf(program, mwin_eventKeyUp, false) >= 1 &&
                NowNs() - program->startNs >= 150000000u;
     case phaseArrow:
+    case phaseShortKeymap:
         return CountOf(program, mwin_eventKeyUp, false) >= 1;
     case phaseLayout:
         return First(program, mwin_eventKeyboardLayoutChanged) != nullptr;
@@ -696,6 +700,13 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(program->textLength == 0 && First(program, mwin_eventKeyDown) != nullptr &&
                   First(program, mwin_eventInputStateReset) > First(program, mwin_eventKeyDown),
               "a composed text past the window's text room is lost with a reset after its key");
+        // A keymap that claims more than its file holds, then a key.
+        ServerSendShortKeymap(server);
+        Press(server, KEY_A);
+        break;
+    case phaseShortKeymap:
+        CHECK(First(program, mwin_eventKeyboardLayoutChanged) == nullptr && TextIs(program, "a"),
+              "a keymap that claims more than its file holds is left out, the layout kept");
         ServerModifiers(server, 0, 1);
         break;
     case phaseLayout:

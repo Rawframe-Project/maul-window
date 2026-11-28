@@ -19,6 +19,7 @@
 #define MAUL_WINDOW_TEST_WAYLAND_SERVER_H
 
 #include <cursor-shape-v1-server-protocol.h>
+#include <fractional-scale-v1-server-protocol.h>
 #include <pointer-constraints-unstable-v1-server-protocol.h>
 #include <pthread.h>
 #include <relative-pointer-unstable-v1-server-protocol.h>
@@ -126,6 +127,9 @@ typedef struct Server
     // released, and the seats released.
     struct wl_global* seatGlobal;
     struct wl_global* shapesGlobal;
+    // The compositor's global, and the window's fractional scale object.
+    struct wl_global* compositorGlobal;
+    struct wl_resource* fractionalScale;
     struct wl_resource* seat;
     int devicesMade;
     int devicesReleased;
@@ -982,6 +986,80 @@ static inline void ServerAddViewporter(Server* server)
     pthread_mutex_unlock(&server->lock);
 }
 
+// Offers wl_compositor 6, whose surfaces hear a preferred buffer scale,
+// in place of 4, before the client connects.
+static inline void ServerOfferCompositor6(Server* server)
+{
+    pthread_mutex_lock(&server->lock);
+    wl_global_destroy(server->compositorGlobal);
+    server->compositorGlobal = wl_global_create(server->display, &wl_compositor_interface, 6,
+                                                server, ServerBindCompositor);
+    pthread_mutex_unlock(&server->lock);
+}
+
+static const struct wp_fractional_scale_v1_interface s_serverFractionalScale = {
+    .destroy = ServerDestroyResource,
+};
+
+static inline void ServerGetFractionalScale(struct wl_client* client, struct wl_resource* resource,
+                                            uint32_t id, struct wl_resource* surface)
+{
+    (void)surface;
+    Server* server = wl_resource_get_user_data(resource);
+    server->fractionalScale = wl_resource_create(client, &wp_fractional_scale_v1_interface,
+                                                 wl_resource_get_version(resource), id);
+    wl_resource_set_implementation(server->fractionalScale, &s_serverFractionalScale, server,
+                                   nullptr);
+}
+
+static const struct wp_fractional_scale_manager_v1_interface s_serverFractionalManager = {
+    .destroy = ServerDestroyResource,
+    .get_fractional_scale = ServerGetFractionalScale,
+};
+
+static inline void ServerBindFractionalManager(struct wl_client* client, void* data,
+                                               uint32_t version, uint32_t id)
+{
+    struct wl_resource* resource =
+        wl_resource_create(client, &wp_fractional_scale_manager_v1_interface, (int)version, id);
+    wl_resource_set_implementation(resource, &s_serverFractionalManager, data, nullptr);
+}
+
+// Offers fractional scaling, for a test that wants it, before the client
+// connects; the client uses it only with the viewporter.
+static inline void ServerAddFractionalScale(Server* server)
+{
+    pthread_mutex_lock(&server->lock);
+    wl_global_create(server->display, &wp_fractional_scale_manager_v1_interface, 1, server,
+                     ServerBindFractionalManager);
+    pthread_mutex_unlock(&server->lock);
+}
+
+// Tells the window its preferred scale in 120ths, through fractional
+// scaling.
+static inline void ServerPreferScale(Server* server, uint32_t scale120)
+{
+    pthread_mutex_lock(&server->lock);
+    if (server->fractionalScale != nullptr)
+    {
+        wp_fractional_scale_v1_send_preferred_scale(server->fractionalScale, scale120);
+        wl_display_flush_clients(server->display);
+    }
+    pthread_mutex_unlock(&server->lock);
+}
+
+// Tells the window's surface its preferred buffer scale (wl_compositor 6).
+static inline void ServerPreferBufferScale(Server* server, int32_t factor)
+{
+    pthread_mutex_lock(&server->lock);
+    if (server->surface != nullptr && wl_resource_get_version(server->surface) >= 6)
+    {
+        wl_surface_send_preferred_buffer_scale(server->surface, factor);
+        wl_display_flush_clients(server->display);
+    }
+    pthread_mutex_unlock(&server->lock);
+}
+
 // Takes the cursor shape protocol away, for a test that wants cursors
 // from a theme, before the client connects.
 static inline void ServerRemoveShapes(Server* server)
@@ -1021,7 +1099,8 @@ static inline bool ServerStart(Server* server, const char* layout, const char* v
         return ServerAbandon(server);
     }
     server->loop = wl_display_get_event_loop(server->display);
-    wl_global_create(server->display, &wl_compositor_interface, 4, server, ServerBindCompositor);
+    server->compositorGlobal = wl_global_create(server->display, &wl_compositor_interface, 4,
+                                                server, ServerBindCompositor);
     server->shellGlobal =
         wl_global_create(server->display, &xdg_wm_base_interface, 5, server, ServerBindWmBase);
     server->seatGlobal =

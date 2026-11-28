@@ -6,7 +6,10 @@
 // the test's own that XCURSOR_PATH, XCURSOR_THEME and XCURSOR_SIZE
 // name: the default shape at the size asked, of the two the theme has,
 // with its hotspot; a shape the theme has only under its older X11
-// name. Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
+// name; and the default shape again after the compositor prefers a
+// fractional scale near the largest it can say, which rounds up to a
+// whole scale instead of wrapping to 0. Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb
+// data.
 
 #include "test_harness.h"
 #include "wayland_server.h"
@@ -14,6 +17,7 @@
 #include "maul-window/event.h"
 #include "maul-window/input.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -35,6 +39,8 @@ typedef enum Phase
     phaseCreate,
     phaseDefault,
     phaseLegacy,
+    phaseScaled,
+    phaseHugeScale,
     phaseDone,
 } Phase;
 
@@ -45,6 +51,7 @@ typedef struct Program
     uint64_t startNs;
     mwinWindowId window;
     bool created;
+    bool scaled;
     bool timedOut;
 } Program;
 
@@ -136,6 +143,10 @@ static bool Ready(const Program* program)
         return cursor.images >= 1;
     case phaseLegacy:
         return cursor.images >= 2;
+    case phaseScaled:
+        return program->scaled;
+    case phaseHugeScale:
+        return cursor.images >= 3;
     default:
         return false;
     }
@@ -157,9 +168,19 @@ static void Advance(Program* program, mwinContext* context)
                   mwin_success,
               "the text shape");
         break;
-    default:
+    case phaseLegacy:
         CHECK(cursor.surfaceShown && cursor.width == 16 && cursor.pixel == XTERM_16,
               "the text shape under its older name");
+        ServerPreferScale(program->server, UINT32_MAX);
+        break;
+    case phaseScaled:
+        CHECK(mwinWindow_RequestCursorShape(context, program->window, mwin_shapeDefault, nullptr) ==
+                  mwin_success,
+              "the default shape again, at the new scale");
+        break;
+    default:
+        CHECK(cursor.surfaceShown && cursor.scale >= 1,
+              "the default shape at a huge fractional scale, its buffer scale whole");
         break;
     }
     program->phase += 1;
@@ -181,6 +202,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     while (mwinContext_NextEvent(context, &event) == mwin_success)
     {
         program->created = program->created || event.kind == mwin_eventWindowCreated;
+        program->scaled = program->scaled || event.kind == mwin_eventScaleChanged;
     }
     if (Ready(program))
     {
@@ -222,6 +244,9 @@ int main(void)
         return 1;
     }
     ServerRemoveShapes(&server);
+    // Fractional scaling, which the client uses with the viewporter.
+    ServerAddViewporter(&server);
+    ServerAddFractionalScale(&server);
     (void)setenv("XCURSOR_PATH", s_directory, 1);
     (void)setenv("XCURSOR_THEME", "test", 1);
     (void)setenv("XCURSOR_SIZE", "16", 1);

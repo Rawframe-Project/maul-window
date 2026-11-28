@@ -17,7 +17,13 @@
 //   minimize, is answered once: a clipboard read that takes its slot
 //   is answered by its pipe, not by the next configure. Reads of the
 //   offered text go first until one finds it, so the client has heard
-//   of the offer.
+//   of the offer;
+// - configures whose sizes are out of range, a height near the
+//   smallest a compositor can say and sides of the largest, change
+//   nothing, and a valid one after them resizes the window;
+// - a preferred buffer scale of the largest a compositor can say is
+//   told as the window's scale, its frame left undrawn rather than
+//   overflowing.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
 #include "test_harness.h"
@@ -27,6 +33,7 @@
 #include "maul-window/event.h"
 
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -54,6 +61,7 @@ typedef enum Phase
     phaseSuperseded,
     phaseOffered,
     phaseForgotten,
+    phaseHugeScale,
     phaseDone,
 } Phase;
 
@@ -175,6 +183,8 @@ static bool Ready(const Program* program)
         return ServerShell(program->server).maximizes >= 2;
     case phaseMaximized:
         return Find(program, mwin_eventRequestCompleted) != nullptr;
+    case phaseHugeScale:
+        return Find(program, mwin_eventScaleChanged) != nullptr;
     default:
         return false;
     }
@@ -209,13 +219,17 @@ static void Advance(Program* program, mwinContext* context)
         break;
     case phaseLimits:
         CHECK(ServerShell(program->server).maxSize[1] == 0, "a free height left free");
+        // Out of range: a height that leaves less than nothing once the
+        // caption is taken, and sides no window's size holds exactly.
+        Configure(program, 640, INT32_MIN, s_activated, 1);
+        Configure(program, INT32_MAX, INT32_MAX, s_activated, 1);
         Configure(program, 640, 400 + CAPTION, s_activated, 1);
         break;
     case phaseResized:
     {
         const mwinEvent* resized = Find(program, mwin_eventResized);
         CHECK(resized->data.size.width == 640.0f && resized->data.size.height == 400.0f,
-              "a configure that changes the height alone resizes the window");
+              "configures out of range change nothing, and a valid one resizes the window");
         Configure(program, 0, 0, s_suspended, 2);
         break;
     }
@@ -292,11 +306,16 @@ static void Advance(Program* program, mwinContext* context)
               "a clipboard read in the maximize's slot");
         Configure(program, 0, 0, s_activated, 1);
         break;
-    default:
+    case phaseForgotten:
         CHECK(OutcomeOf(program, program->read) == mwin_outcomeDone &&
                   Found(context, program->read, "paste", 5) && CountCompletions(program) == 1,
               "the configure answers nothing: the read is done with the offered text");
         CHECK(ModeIs(program, mwin_modeWindowed), "the configure restores the window");
+        ServerPreferBufferScale(program->server, INT32_MAX);
+        break;
+    default:
+        CHECK(Find(program, mwin_eventScaleChanged)->data.scale.scale == (float)INT32_MAX,
+              "a preferred buffer scale of the largest is the window's scale");
         break;
     }
     program->phase += 1;
@@ -356,6 +375,8 @@ int main(void)
         printf("FAIL: the stand-in compositor did not start\n");
         return 1;
     }
+    // Surfaces that hear a preferred buffer scale.
+    ServerOfferCompositor6(&server);
     DataStart(&data, &server);
     // The data server writes as another client would: a read the program
     // dropped costs that writer EPIPE, and the checks say what went wrong.

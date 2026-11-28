@@ -8,6 +8,7 @@
 #include "cursor.h"
 #include "icon.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -107,9 +108,15 @@ MWIN_NODISCARD static bool LoadTheme(mwinWaylandPlatform* platform, int32_t scal
     if (theme->theme != nullptr)
     {
         api->cursorThemeDestroy(theme->theme);
+        theme->theme = nullptr;
     }
-    theme->theme =
-        api->cursorThemeLoad(getenv("XCURSOR_THEME"), CursorSize() * scale, platform->shm);
+    // A size the loader's int cannot take is not asked for.
+    int64_t size = (int64_t)CursorSize() * scale;
+    if (size > INT_MAX)
+    {
+        return false;
+    }
+    theme->theme = api->cursorThemeLoad(getenv("XCURSOR_THEME"), (int)size, platform->shm);
     theme->scale = scale;
     return theme->theme != nullptr;
 }

@@ -5,7 +5,8 @@
 // wayland_server.h with the tablet of wayland_tablet_server.h: a pen
 // coming near the window moves, hovering without pressure, tilted, with
 // the window's cursor shape set for it; it presses down with half the
-// pressure, clicks its barrel button, and lifts, the button's release
+// pressure, a pressure and tilts past the protocol's ranges are held to
+// full pressure and a quarter turn, it clicks its barrel button, and lifts, the button's release
 // before the lift; the eraser comes near with its flag and no tilt, and
 // leaving while down lifts it; motion alone and coming near alone are
 // told; a puck has no tilt and presses fully; a tool removed while down
@@ -33,6 +34,7 @@ typedef enum Phase
     phaseCreate,
     phaseNear,
     phaseDown,
+    phaseExcess,
     phaseBarrel,
     phaseUp,
     phaseEraser,
@@ -117,6 +119,7 @@ static bool Ready(const Program* program)
     case phaseLeft:
     case phaseRemoved:
         return Find(program, mwin_eventPenUp) >= 0;
+    case phaseExcess:
     case phaseHover:
     case phaseMoved:
     case phaseNearOnly:
@@ -294,6 +297,18 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(pen->flags == mwin_penContact && Near(pen->pressure, 0.5f) &&
                   Near(pen->position.x, 12.0f),
               "down with half the pressure");
+        change.moves = true;
+        change.x = 13.0;
+        change.y = 23.0;
+        change.pressure = 200000;
+        change.tiltX = 200.0;
+        change.tiltY = -200.0;
+        TabletSend(&program->tablet, tabletPen, change);
+        break;
+    case phaseExcess:
+        pen = PenOf(program, mwin_eventPenMoved);
+        CHECK(pen->pressure == 1.0f && pen->tiltX == 90.0f && pen->tiltY == -90.0f,
+              "pressure and tilts past their ranges held to full and a quarter turn");
         change.button = BTN_STYLUS;
         change.pressed = true;
         TabletSend(&program->tablet, tabletPen, change);

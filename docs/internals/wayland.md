@@ -34,7 +34,7 @@ A popup is an `xdg_popup` of its owner's surface with a positioner anchored at t
 - The first seat's pointer events are gathered into frames, so a frame posts at most one motion, before its buttons, and one wheel record. A wheel turn counts high-resolution steps (120ths of a detent), else discrete steps, else continuous distance at ten units to a detent, never adding the kinds together.
 - Held keys repeat at the compositor's rate from the pump, at most eight per pump after a stall.
 - A captured cursor is a locked pointer with the relative pointer's unaccelerated motion; a confined one a confined pointer. Constraints are persistent, so the compositor applies them again whenever the pointer returns.
-- Pens come from the tablet protocol: once a client binds the tablet seat, the compositor stops emulating the pointer for its tools. Tablets are kept until removed, since a compositor tells a tool near a surface only to a client that kept its tablet.
+- Pens come from the tablet protocol: once a client binds the tablet seat, the compositor stops emulating the pointer for its tools. Tablets are kept until removed, since a compositor tells a tool near a surface only to a client that kept its tablet. A pressure past the protocol's 65535 is held to full pressure, and tilts to 90 degrees from upright, as on X11.
 - Cursor shapes use the cursor shape protocol, or else the cursor theme through `libwayland-cursor`.
 
 ## The pump

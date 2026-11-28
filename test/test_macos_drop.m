@@ -9,8 +9,10 @@
 // surrogate, from a pasteboard of the test's that answers what the
 // backend asks: the text arrives with U+FFFD in its place, not truncated. Then a drop of a file,
 // two texts and an image: the file and the first text, the second text and the image left out
-// and the drop marked truncated. No drag can be made on the runner, so the test hands the view a
-// drag of its own: a private pasteboard and a place, what the backend asks a drag for.
+// and the drop marked truncated. Then a drop of more files than droppedFiles, then text: the
+// first droppedFiles files and the text, the files past them left out unread and the drop marked
+// truncated. No drag can be made on the runner, so the test hands the view a drag of its own: a
+// private pasteboard and a place, what the backend asks a drag for.
 
 #include "test_harness.h"
 
@@ -71,6 +73,61 @@
     return [type isEqualToString:NSPasteboardTypeString]
                ? [NSString stringWithCharacters:units length:3]
                : nil;
+}
+@end
+
+// The files a drop holds in this test, and the files the many-files
+// drag carries past them.
+#define DROPPED_FILES 2
+#define EXTRA_FILES   3
+
+// The file URLs the backend read from the many-files drag.
+static int s_fileReads;
+
+// An item of a pasteboard that answers what the backend asks: a file URL
+// or text, each read counted.
+@interface FakeItem : NSObject
+{
+  @public
+    NSString* address;
+    NSString* text;
+}
+@end
+
+@implementation FakeItem
+- (NSPasteboardType)availableTypeFromArray:(NSArray<NSPasteboardType>*)types
+{
+    if (address != nil && [types containsObject:NSPasteboardTypeFileURL])
+    {
+        return NSPasteboardTypeFileURL;
+    }
+    return text != nil && [types containsObject:NSPasteboardTypeString] ? NSPasteboardTypeString
+                                                                        : nil;
+}
+
+- (NSString*)stringForType:(NSPasteboardType)type
+{
+    if ([type isEqualToString:NSPasteboardTypeFileURL])
+    {
+        s_fileReads += address != nil ? 1 : 0;
+        return address;
+    }
+    return [type isEqualToString:NSPasteboardTypeString] ? text : nil;
+}
+@end
+
+// A pasteboard of fake items.
+@interface FakeItemsPasteboard : NSObject
+{
+  @public
+    NSArray* items;
+}
+@end
+
+@implementation FakeItemsPasteboard
+- (NSArray*)pasteboardItems
+{
+    return items;
 }
 @end
 
@@ -250,6 +307,43 @@ static void CheckMore(const Program* program, mwinContext* context)
           "marked truncated");
 }
 
+// Drops more files than the drop holds, then text.
+static void DropMany(const Program* program, NSView<NSDraggingDestination>* view)
+{
+    NSMutableArray* items = [NSMutableArray array];
+    NSString* address = [NSURL fileURLWithPath:@(program->path)].absoluteString;
+    for (int i = 0; i < DROPPED_FILES + EXTRA_FILES; i++)
+    {
+        FakeItem* item = [[[FakeItem alloc] init] autorelease];
+        item->address = address;
+        [items addObject:item];
+    }
+    FakeItem* text = [[[FakeItem alloc] init] autorelease];
+    text->text = @"words";
+    [items addObject:text];
+    FakeDrag* drag = [[FakeDrag alloc] init];
+    FakeItemsPasteboard* pasteboard = [[FakeItemsPasteboard alloc] init];
+    pasteboard->items = items;
+    drag->pasteboard = (NSPasteboard*)pasteboard;
+    s_fileReads = 0;
+    CHECK([view draggingEntered:At(drag, view, 10.0, 10.0)] == NSDragOperationCopy &&
+              [view performDragOperation:At(drag, view, 10.0, 10.0)],
+          "a drag of more files than a drop holds, then text, taken and dropped");
+    [pasteboard release];
+    [drag release];
+}
+
+static void CheckMany(const Program* program)
+{
+    const mwinDropEvent* drop = program->count == 2 && program->records[1].kind == mwin_eventDropped
+                                    ? &program->records[1].data.drop
+                                    : nullptr;
+    CHECK(drop != nullptr && drop->fileCount == DROPPED_FILES && drop->textLength == 5 &&
+              drop->truncated && s_fileReads == DROPPED_FILES,
+          "the files a drop holds and the text, the files past them left out unread and the "
+          "drop marked truncated");
+}
+
 static mwinResult Init(mwinContext* context, void* user)
 {
     Program* program = user;
@@ -287,9 +381,15 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
                 program->count = 0;
                 DropMore(program, (NSView<NSDraggingDestination>*)handles.handles.apple.view);
             }
-            else
+            else if (program->phase == 3)
             {
                 CheckMore(program, context);
+                program->count = 0;
+                DropMany(program, (NSView<NSDraggingDestination>*)handles.handles.apple.view);
+            }
+            else
+            {
+                CheckMany(program);
             }
         }
         program->phase += 1;
@@ -299,7 +399,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         program->timedOut = true;
         return mwin_frameStop;
     }
-    return program->phase == 4 ? mwin_frameStop : mwin_frameContinue;
+    return program->phase == 5 ? mwin_frameStop : mwin_frameContinue;
 }
 
 int main(void)
@@ -317,8 +417,9 @@ int main(void)
     def.init = Init;
     def.frame = Frame;
     def.user = &program;
+    def.context.limits.droppedFiles = DROPPED_FILES;
     CHECK(mwinRun(&def) == mwin_success, "the program runs on macOS");
     CHECK(!program.timedOut, "the window shows in time");
-    CHECK(program.phase == 4, "every phase ran");
+    CHECK(program.phase == 5, "every phase ran");
     return s_failures == 0 ? 0 : 1;
 }

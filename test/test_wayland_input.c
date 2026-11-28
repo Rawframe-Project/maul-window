@@ -6,7 +6,8 @@
 // text (a space's too), the modifiers, repeat, a compose sequence (a
 // dead key), a composed text longer than 64 bytes typed whole and one
 // past the window's text room lost with a reset, a keymap that claims
-// more than its file holds left out with the layout kept, a keymap from
+// more than its file holds left out with the layout kept, so is one
+// past MWIN_MAX_KEYMAP_BYTES from a sparse unsealed file, a keymap from
 // an unsealed file, as older compositors send, taken, a change of
 // layout group with its record and new meanings, and the reset when
 // focus goes while a key is held. A released key repeats no more, a key
@@ -66,6 +67,7 @@ typedef enum Phase
     phaseComposeFit,
     phaseComposePast,
     phaseShortKeymap,
+    phaseHugeKeymap,
     phaseUnsealedKeymap,
     phaseLayout,
     phaseLeave,
@@ -274,6 +276,7 @@ static bool Ready(const Program* program)
                NowNs() - program->startNs >= 150000000u;
     case phaseArrow:
     case phaseShortKeymap:
+    case phaseHugeKeymap:
         return CountOf(program, mwin_eventKeyUp, false) >= 1;
     case phaseUnsealedKeymap:
     case phaseLayout:
@@ -721,6 +724,13 @@ static void Advance(Program* program, mwinContext* context)
     case phaseShortKeymap:
         CHECK(First(program, mwin_eventKeyboardLayoutChanged) == nullptr && TextIs(program, "a"),
               "a keymap that claims more than its file holds is left out, the layout kept");
+        // A sparse unsealed file a byte past the bound, then a key.
+        ServerSendSparseKeymap(server, MWIN_MAX_KEYMAP_BYTES + 1u);
+        Press(server, KEY_A);
+        break;
+    case phaseHugeKeymap:
+        CHECK(First(program, mwin_eventKeyboardLayoutChanged) == nullptr && TextIs(program, "a"),
+              "a keymap past MWIN_MAX_KEYMAP_BYTES is left out, the layout kept");
         ServerSendUnsealedKeymap(server);
         break;
     case phaseUnsealedKeymap:

@@ -16,7 +16,7 @@ A key record names two things:
 - its **code**, the physical key by its USB HID usage, named as the W3C `KeyboardEvent.code` values name it. `mwin_codeKeyQ` is the key right of Tab on every layout, so bindings by code survive a change of layout.
 - its **key**, what the current layout makes of it: the code point it types with no modifier, or `MWIN_KEY_NAMED` for a key that types nothing.
 
-`mwinContext_MapKeyCode` asks the layout what a code types, `mwinContext_GetKeyboardLayout` gives the layout's name, and `mwin_eventKeyboardLayoutChanged` says it changed. On iOS and Android a printing key's meaning is known only once it has been pressed under the current layout.
+`mwinContext_MapKeyCode` asks the layout what a code types, `mwinContext_GetKeyboardLayout` gives the layout's name, and `mwin_eventKeyboardLayoutChanged` says it changed. On Wayland a keymap the compositor sends of more than `MWIN_MAX_KEYMAP_BYTES` is left out, and the layout stays as it was. On iOS and Android a printing key's meaning is known only once it has been pressed under the current layout.
 
 Some chords never reach a program: Alt+Tab and Control+Alt+Delete on Windows, Command+Tab on Apple's systems, Control+W in Chromium. `mwinContext_GetKeyReach` answers, for a key with modifiers, whether it is delivered, shared (the records arrive and the platform acts too, as Alt+F4 on Windows), uncertain (the desktop's configurable shortcuts may take it) or never delivered, so a rebinding screen can refuse or warn. The answers come from tables of what each platform keeps; a desktop may keep more.
 

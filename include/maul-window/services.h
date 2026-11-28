@@ -183,9 +183,11 @@ extern "C"
     ///                     one: its close button or Escape on X11, an
     ///                     alert the system took away on iOS, OK alone
     ///                     closed under zenity or kdialog. Win32 and
-    ///                     macOS give a box no way out but a button, and
-    ///                     Escape there answers Cancel or No where the box
-    ///                     has it (Win32 OK alone, too). Under zenity,
+    ///                     macOS give a box no way out but a button. On
+    ///                     Win32 Escape answers Cancel, or OK when it is
+    ///                     the only button, and does nothing in a Yes and
+    ///                     No box; on macOS it answers the second button,
+    ///                     Cancel or No. Under zenity,
     ///                     kdialog and on the web a closed question cannot
     ///                     be told from its second button, and answers
     ///                     that button; the web's alert answers OK. May be

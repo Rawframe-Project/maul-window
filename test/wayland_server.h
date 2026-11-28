@@ -1291,6 +1291,18 @@ static inline void ServerAxisTurn(Server* server, uint32_t axis, int32_t value12
     pthread_mutex_unlock(&server->lock);
 }
 
+// Two high-resolution wheel turns in one frame, each of steps120.
+static inline void ServerWheelTwice(Server* server, int32_t steps120)
+{
+    pthread_mutex_lock(&server->lock);
+    wl_pointer_send_axis_source(server->pointer, WL_POINTER_AXIS_SOURCE_WHEEL);
+    wl_pointer_send_axis_value120(server->pointer, WL_POINTER_AXIS_VERTICAL_SCROLL, steps120);
+    wl_pointer_send_axis_value120(server->pointer, WL_POINTER_AXIS_VERTICAL_SCROLL, steps120);
+    wl_pointer_send_frame(server->pointer);
+    wl_display_flush_clients(server->display);
+    pthread_mutex_unlock(&server->lock);
+}
+
 // A touch goes down, moves and lifts.
 static inline void ServerTouchStroke(Server* server, int32_t id)
 {

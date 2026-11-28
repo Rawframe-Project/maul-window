@@ -185,10 +185,12 @@ typedef struct mwinWaylandPointer
     // Gathered until the frame event: motion, and per axis (0 vertical,
     // 1 horizontal) high-resolution steps (120ths of a detent), discrete
     // steps and continuous distance, of which the first present counts.
+    // The steps are summed in 64 bits: a frame may hold any number of
+    // the compositor's 32-bit steps.
     bool moved;
     uint64_t timeNs;
-    int32_t steps120[2];
-    int32_t steps[2];
+    int64_t steps120[2];
+    int64_t steps[2];
     double distance[2];
     uint8_t axisKinds[2];
     // The last press, for counting quick clicks.

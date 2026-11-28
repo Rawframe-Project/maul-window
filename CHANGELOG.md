@@ -5,6 +5,22 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.15.2](https://github.com/Rawframe-Project/maul-window/compare/v0.15.1...v0.15.2) (2026-11-28)
+
+### Fixed
+
+- On Android, a program whose activity declares `configChanges` now
+  follows a change of the night mode that Android hands its activity
+  instead of making it anew: the theme changes and
+  `mwin_eventThemeChanged` comes. Before, the library read the changed
+  configuration from the asset manager the activity started with,
+  which Android leaves at the old configuration, so the theme stayed
+  as it was; the scale read from the same configuration's density
+  would have stayed too after a change of the display size. Programs
+  that declare no `configChanges`, whose activity Android makes anew,
+  were not affected
+  ([#526](https://github.com/Rawframe-Project/maul-window/pull/526)).
+
 ## [0.15.1](https://github.com/Rawframe-Project/maul-window/compare/v0.15.0...v0.15.1) (2026-11-28)
 
 The iOS device check, that a window shows no flash against the launch

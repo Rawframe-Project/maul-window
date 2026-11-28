@@ -17,7 +17,9 @@
 // high-resolution wheel steps counted once, to the right too, an older
 // compositor's discrete steps, a continuous distance to the right, two
 // of the largest steps in one frame summed without overflow, and
-// leaving with a button held reset; and a touch stroke. The cursor: a
+// leaving with a button held reset; and a touch stroke, and more
+// touches at once than the backend follows, the one past them lost with
+// a reset in its place. The cursor: a
 // shape through the cursor shape protocol, a cursor made from images on
 // a surface of shared memory sized by a viewport, the default shape
 // once it is destroyed, hiding, capture as a locked pointer with raw
@@ -47,7 +49,10 @@
 
 #define DEADLINE_NS 5000000000ull
 #define MAX_RECORDS 256
-#define TEXT_BYTES  1024
+// Touches at once, one more than the backend follows (wayland.h's
+// MWIN_WAYLAND_TOUCHES).
+#define MANY_TOUCHES 17
+#define TEXT_BYTES   1024
 // The window's text room, and composed texts within it and past it.
 #define TEXT_ROOM 128
 #define FIT_TEXT                                                                                   \
@@ -81,6 +86,7 @@ typedef enum Phase
     phaseSideScroll,
     phaseHugeWheel,
     phaseTouch,
+    phaseManyTouches,
     phaseShape,
     phaseImage,
     phaseShapeAgain,
@@ -298,6 +304,8 @@ static bool Ready(const Program* program)
         return First(program, mwin_eventWheel) != nullptr;
     case phaseTouch:
         return First(program, mwin_eventTouchUp) != nullptr;
+    case phaseManyTouches:
+        return CountOf(program, mwin_eventTouchUp, false) >= MANY_TOUCHES - 1;
     case phaseDestroyed:
         // No request: the destroyed cursor's window shows the default.
         return ServerCursor(program->server).shape == WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
@@ -638,11 +646,18 @@ static void AdvancePointer(Program* program, mwinContext* context)
                   down->data.touch.position.y == 2.0f && motion->data.touch.position.x == 3.0f &&
                   up->data.touch.id == 7 && down->data.touch.pressure == -1.0f,
               "a touch goes down, moves and lifts");
+        ServerTouchMany(server, MANY_TOUCHES);
+        break;
+    }
+    case phaseManyTouches:
+        CHECK(CountOf(program, mwin_eventTouchDown, false) == MANY_TOUCHES - 1 &&
+                  CountOf(program, mwin_eventTouchUp, false) == MANY_TOUCHES - 1 &&
+                  First(program, mwin_eventInputStateReset) != nullptr,
+              "a touch past the ones followed is lost with a reset in its place");
         CHECK(mwinWindow_RequestCursorShape(context, program->window, mwin_shapeText, nullptr) ==
                   mwin_success,
               "a text cursor");
         break;
-    }
     default:
         AdvanceCursor(program, context);
         break;

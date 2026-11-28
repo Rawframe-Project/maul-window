@@ -380,14 +380,23 @@ static void OnTouchDown(void* data, struct wl_touch* object, uint32_t serial, ui
     platform->inputSerial = serial;
     mwinWaylandTouch* touch = &platform->touch;
     int32_t slot = mwinWaylandSlotOf(platform, surface);
-    // A touch past the ones followed is left out, all its life.
     int index = -1;
     for (int i = 0; i < MWIN_WAYLAND_TOUCHES && index < 0; i++)
     {
         index = touch->points[i].active ? -1 : i;
     }
-    if (index < 0 || slot < 0 || FindPoint(touch, id) >= 0)
+    if (slot < 0 || FindPoint(touch, id) >= 0)
     {
+        return;
+    }
+    if (index < 0)
+    {
+        // A touch past the ones followed is left out, all its life, and
+        // a discrete record lost leaves a reset in its place.
+        mwinEvent reset = {0};
+        reset.kind = mwin_eventInputStateReset;
+        reset.timeNs = mwinMonotonicFromMilliseconds(time);
+        mwinPost(platform->context, (uint32_t)slot, &reset);
         return;
     }
     touch->points[index].id = id;

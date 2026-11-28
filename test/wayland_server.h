@@ -1338,6 +1338,26 @@ static inline void ServerTouchStroke(Server* server, int32_t id)
     pthread_mutex_unlock(&server->lock);
 }
 
+// Touches with the ids from 1 to count go down in one frame, then lift
+// in another.
+static inline void ServerTouchMany(Server* server, int32_t count)
+{
+    pthread_mutex_lock(&server->lock);
+    for (int32_t id = 1; id <= count; id++)
+    {
+        wl_touch_send_down(server->touch, ++server->serial, 1000, server->surface, id,
+                           wl_fixed_from_int(id), wl_fixed_from_int(id));
+    }
+    wl_touch_send_frame(server->touch);
+    for (int32_t id = 1; id <= count; id++)
+    {
+        wl_touch_send_up(server->touch, ++server->serial, 1000, id);
+    }
+    wl_touch_send_frame(server->touch);
+    wl_display_flush_clients(server->display);
+    pthread_mutex_unlock(&server->lock);
+}
+
 // Relative motion: accelerated by half again, and the raw distance.
 static inline void ServerRelativeMotion(Server* server, double dx, double dy)
 {

@@ -10,6 +10,7 @@
 
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 // The most repeats one pump posts after a stall; the rest are dropped.
@@ -30,7 +31,11 @@ static void OnKeymap(void* data, struct wl_keyboard* object, uint32_t format, in
     mwinWaylandPlatform* platform = data;
     const mwinXkbApi* xkb = &platform->xkb;
     mwinWaylandKeyboard* keyboard = &platform->keyboard;
-    if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || keyboard->xkb.context == nullptr || size == 0)
+    // The file must hold all the size claims: the map's pages past the
+    // file's end fault when read (SIGBUS) rather than read as nothing.
+    struct stat file;
+    if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || keyboard->xkb.context == nullptr ||
+        size == 0 || fstat(fd, &file) != 0 || !S_ISREG(file.st_mode) || file.st_size < (off_t)size)
     {
         close(fd);
         return;

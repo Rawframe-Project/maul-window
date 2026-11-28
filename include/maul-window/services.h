@@ -112,6 +112,19 @@ extern "C"
         mwin_choiceYesNo = 2,
     };
 
+    // The button a message box was answered with, or none.
+    typedef int32_t mwinMessageAnswer;
+
+    enum
+    {
+        // The box was closed without a button.
+        mwin_answerClosed = 0,
+        mwin_answerOk = 1,
+        mwin_answerCancel = 2,
+        mwin_answerYes = 3,
+        mwin_answerNo = 4,
+    };
+
     // A message box. Build it with mwinDefaultMessageBoxDef.
     typedef struct mwinMessageBoxDef
     {
@@ -165,9 +178,18 @@ extern "C"
     /// a program could wait for: it forbids waiting on the main thread.
     ///
     /// @param def          The message box.
-    /// @param acceptedOut  Receives true for OK or Yes, false for Cancel,
-    ///                     No or a closed box. May be NULL. Left as it was
-    ///                     on failure.
+    /// @param answerOut    Receives the button the user chose, or
+    ///                     `mwin_answerClosed` for a box closed without
+    ///                     one: its close button or Escape on X11, an
+    ///                     alert the system took away on iOS, OK alone
+    ///                     closed under zenity or kdialog. Win32 and
+    ///                     macOS give a box no way out but a button, and
+    ///                     Escape there answers Cancel or No where the box
+    ///                     has it (Win32 OK alone, too). Under zenity,
+    ///                     kdialog and on the web a closed question cannot
+    ///                     be told from its second button, and answers
+    ///                     that button; the web's alert answers OK. May be
+    ///                     NULL. Left as it was on failure.
     /// @return `mwin_success`; `mwin_errorVersion` for a def built from
     ///         another release's headers, checked first;
     ///         `mwin_errorUnsupported` where the platform
@@ -181,7 +203,7 @@ extern "C"
     /// @par Thread safety
     /// Main thread only.
     MWIN_NODISCARD MWIN_API mwinResult mwinShowMessageBox(const mwinMessageBoxDef* def,
-                                                          bool* acceptedOut);
+                                                          mwinMessageAnswer* answerOut);
 
 #ifdef __cplusplus
 }

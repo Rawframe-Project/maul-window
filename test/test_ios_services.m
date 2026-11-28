@@ -110,7 +110,7 @@ static void Answer(bool press)
     });
 }
 
-static bool Box(bool press)
+static mwinMessageAnswer Box(bool press)
 {
     mwinMessageBoxDef def = mwinDefaultMessageBoxDef();
     def.title = "Maul";
@@ -118,10 +118,10 @@ static bool Box(bool press)
     def.message = "A question";
     def.messageLength = 10;
     def.choice = mwin_choiceOkCancel;
-    bool accepted = !press;
+    mwinMessageAnswer answer = mwin_answerCancel;
     Answer(press);
-    CHECK(mwinShowMessageBox(&def, &accepted) == mwin_success, "a message box shown");
-    return accepted;
+    CHECK(mwinShowMessageBox(&def, &answer) == mwin_success, "a message box shown");
+    return answer;
 }
 
 static const uint8_t s_png[] = {0x89, 'P', 'N', 'G', 0, '\r', '\n'};
@@ -195,8 +195,8 @@ static void Advance(Program* program, mwinContext* context)
     case 3:
         CHECK(program->outcomes[0] == mwin_outcomeFailed,
               "no program for it, answered when UIKit says");
-        CHECK(!Box(false), "a box taken away reads as closed");
-        CHECK(Box(true), "OK accepted");
+        CHECK(Box(false) == mwin_answerClosed, "a box taken away reads as closed");
+        CHECK(Box(true) == mwin_answerOk, "OK answered OK");
         CheckData(context, window);
         break;
     case 4:

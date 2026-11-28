@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // macOS file dialogs and the message box against AppKit (a CI runner's
-// session). A message box before any context, answered No and then
-// Yes; one shown inside a frame, while frames stay out of it. A save
+// session). A message box before any context, answered No, then Yes,
+// then ended without a button (closed); one shown inside a frame, while
+// frames stay out of it. A save
 // panel as a sheet with its title, folder, name and filters, its menu
 // changing the allowed types, confirmed, and the path read back; an
 // open panel cancelled; a folder panel whose window is destroyed,
@@ -51,7 +52,7 @@ static uint64_t NowNs(void)
 }
 
 // Shows a message box that a timer in the modal loop answers.
-static bool Answered(NSModalResponse answer, mwinMessageChoice choice)
+static mwinMessageAnswer Answered(NSModalResponse answer, mwinMessageChoice choice)
 {
     NSTimer* timer = [NSTimer timerWithTimeInterval:0.3
                                             repeats:NO
@@ -67,9 +68,9 @@ static bool Answered(NSModalResponse answer, mwinMessageChoice choice)
     def.messageLength = 6;
     def.kind = mwin_messageWarning;
     def.choice = choice;
-    bool accepted = true;
-    CHECK(mwinShowMessageBox(&def, &accepted) == mwin_success, "a message box shows");
-    return accepted;
+    mwinMessageAnswer answered = mwin_answerClosed;
+    CHECK(mwinShowMessageBox(&def, &answered) == mwin_success, "a message box shows");
+    return answered;
 }
 
 static void Collect(Program* program, mwinContext* context)
@@ -176,7 +177,7 @@ static void Advance(Program* program, mwinContext* context)
     switch (program->phase)
     {
     case 0:
-        CHECK(Answered(NSAlertFirstButtonReturn, mwin_choiceOkCancel),
+        CHECK(Answered(NSAlertFirstButtonReturn, mwin_choiceOkCancel) == mwin_answerOk,
               "inside a frame too, with no frame inside it");
         CHECK(Ask(program, context, mwin_dialogSave) == mwin_success, "a save dialog");
         break;
@@ -262,8 +263,11 @@ int main(void)
     (void)snprintf(program.name, sizeof(program.name), "maul-save-%d.txt", (int)getpid());
     @autoreleasepool
     {
-        CHECK(!Answered(NSAlertSecondButtonReturn, mwin_choiceYesNo), "No, before any context");
-        CHECK(Answered(NSAlertFirstButtonReturn, mwin_choiceYesNo), "Yes");
+        CHECK(Answered(NSAlertSecondButtonReturn, mwin_choiceYesNo) == mwin_answerNo,
+              "No, before any context");
+        CHECK(Answered(NSAlertFirstButtonReturn, mwin_choiceYesNo) == mwin_answerYes, "Yes");
+        CHECK(Answered(NSModalResponseStop, mwin_choiceYesNo) == mwin_answerClosed,
+              "ended without a button: closed");
     }
     mwinAppDef def = mwinDefaultAppDef();
     def.init = Init;

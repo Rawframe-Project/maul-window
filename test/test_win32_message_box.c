@@ -3,8 +3,8 @@
 //
 // The message box on Win32, answered from a second thread as a user
 // would: its title and message as given (outside ASCII too, and of the
-// longest a def holds), the buttons its def asks for and no others; OK
-// and Yes accepted, Cancel and No not.
+// longest a def holds), the buttons its def asks for and no others; each
+// button pressed as its own answer.
 
 #include "test_harness.h"
 
@@ -153,9 +153,9 @@ static DWORD WINAPI Answer(void* data)
 }
 
 // Shows the box, the second thread answering it: whether it was shown as
-// asked and accepted as expected.
+// asked and answered as expected.
 static bool Shows(const char* title, const char* message, mwinMessageChoice buttons, Box* asked,
-                  bool accepted)
+                  mwinMessageAnswer expected)
 {
     mwinMessageBoxDef def = mwinDefaultMessageBoxDef();
     def.title = title;
@@ -166,26 +166,28 @@ static bool Shows(const char* title, const char* message, mwinMessageChoice butt
     def.choice = buttons;
     asked->thread = GetCurrentThreadId();
     HANDLE thread = CreateThread(nullptr, 0, Answer, asked, 0, nullptr);
-    bool answered = !accepted;
+    mwinMessageAnswer answered = mwin_answerClosed;
     mwinResult result = mwinShowMessageBox(&def, &answered);
     WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
-    return result == mwin_success && asked->shown && answered == accepted;
+    return result == mwin_success && asked->shown && answered == expected;
 }
 
 int main(void)
 {
     Box ok = {L"Saved", L"Café ☃", {IDOK, IDOK}, IDOK, 0, false};
-    CHECK(Shows("Saved", "Caf\xC3\xA9 \xE2\x98\x83", mwin_choiceOk, &ok, true),
-          "OK alone, the text outside ASCII as given, accepted");
+    CHECK(Shows("Saved", "Caf\xC3\xA9 \xE2\x98\x83", mwin_choiceOk, &ok, mwin_answerOk),
+          "OK alone, the text outside ASCII as given, answered OK");
     Box cancel = {L"Quit", L"Leave?", {IDOK, IDCANCEL}, IDCANCEL, 0, false};
-    CHECK(Shows("Quit", "Leave?", mwin_choiceOkCancel, &cancel, false), "Cancel not accepted");
+    CHECK(Shows("Quit", "Leave?", mwin_choiceOkCancel, &cancel, mwin_answerCancel),
+          "Cancel answered Cancel");
     Box okay = {L"Quit", L"Leave?", {IDOK, IDCANCEL}, IDOK, 0, false};
-    CHECK(Shows("Quit", "Leave?", mwin_choiceOkCancel, &okay, true), "OK beside Cancel accepted");
+    CHECK(Shows("Quit", "Leave?", mwin_choiceOkCancel, &okay, mwin_answerOk),
+          "OK beside Cancel answered OK");
     Box yes = {L"Keep", L"Keep it?", {IDYES, IDNO}, IDYES, 0, false};
-    CHECK(Shows("Keep", "Keep it?", mwin_choiceYesNo, &yes, true), "Yes accepted");
+    CHECK(Shows("Keep", "Keep it?", mwin_choiceYesNo, &yes, mwin_answerYes), "Yes answered Yes");
     Box no = {L"Keep", L"Keep it?", {IDYES, IDNO}, IDNO, 0, false};
-    CHECK(Shows("Keep", "Keep it?", mwin_choiceYesNo, &no, false), "No not accepted");
+    CHECK(Shows("Keep", "Keep it?", mwin_choiceYesNo, &no, mwin_answerNo), "No answered No");
     // The longest title and message a def holds, in ASCII, shown whole.
     static char title[MWIN_MAX_MESSAGE_TITLE_BYTES + 1];
     static char message[MWIN_MAX_MESSAGE_BYTES + 1];
@@ -196,7 +198,7 @@ int main(void)
     wmemset(wideTitle, L't', MWIN_MAX_MESSAGE_TITLE_BYTES);
     wmemset(wideMessage, L'm', MWIN_MAX_MESSAGE_BYTES);
     Box longest = {wideTitle, wideMessage, {IDOK, IDOK}, IDOK, 0, false};
-    CHECK(Shows(title, message, mwin_choiceOk, &longest, true),
+    CHECK(Shows(title, message, mwin_choiceOk, &longest, mwin_answerOk),
           "the longest title and message whole");
     return s_failures == 0 ? 0 : 1;
 }

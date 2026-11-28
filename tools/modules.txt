@@ -185,7 +185,7 @@ x11_cursor: allocator core cursor icon x11 x11_api x11_reply
 x11_drop: allocator core monotonic uri_list x11 x11_api x11_reply
 x11_icon: allocator core icon x11 x11_api
 x11_input: allocator core evdev linux_ime x11 x11_api x11_chrome x11_pen x11_reply x11_scroll x11_touch xkb_api xkb_keyboard
-x11_message_box: allocator x11_api x11_reply
+x11_message_box: allocator message_box x11_api x11_reply
 x11_output: allocator core edid x11 x11_api x11_reply
 x11_window: allocator core x11 x11_api x11_chrome x11_clipboard x11_cursor x11_drop x11_icon x11_input x11_output x11_reply
 xkb_api:

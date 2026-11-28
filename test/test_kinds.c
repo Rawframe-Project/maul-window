@@ -114,12 +114,12 @@ static void Defs(mwinContext* context, mwinWindowId window)
         // No context: refused, counted nowhere.
         mwinMessageBoxDef box = mwinDefaultMessageBoxDef();
         box.kind = v;
-        bool accepted = true;
-        CHECK(mwinShowMessageBox(&box, &accepted) == mwin_errorInvalid,
+        mwinMessageAnswer answer = mwin_answerClosed;
+        CHECK(mwinShowMessageBox(&box, &answer) == mwin_errorInvalid,
               "a message box def's kind below the range");
         box = mwinDefaultMessageBoxDef();
         box.choice = v;
-        CHECK(mwinShowMessageBox(&box, &accepted) == mwin_errorInvalid,
+        CHECK(mwinShowMessageBox(&box, &answer) == mwin_errorInvalid,
               "a message box def's choice below the range");
     }
     mwinWindowDef def = mwinDefaultWindowDef();

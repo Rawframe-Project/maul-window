@@ -9,7 +9,8 @@
 // notification keeping the records after it in place, a composition of
 // the most segments, touches merged only with their own, refused
 // records, the keyboard layout, cursor requests, and the chords the
-// platform keeps.
+// platform keeps. A window whose text limit is past 16 bits takes a
+// commit longer than 65,535 bytes whole.
 
 #include "test_program.h"
 
@@ -160,6 +161,49 @@ static void TestTextStorage(void)
     Program program = {.step = WrapStep};
     mwinContextDef def = mwinDefaultContextDef();
     def.limits.textBytesPerWindow = 16;
+    CHECK(RunWith(&program, def) == mwin_success, "the program runs");
+}
+
+// A commit longer than 16 bits count, under a limit past them.
+#define LONG_TEXT  70000
+#define LONG_LIMIT (128u * 1024u)
+
+static char s_longText[LONG_TEXT];
+
+static void LongTextStep(Program* program, mwinContext* context, int step)
+{
+    if (step == 0)
+    {
+        program->windows[0] = Create(context, nullptr);
+        return;
+    }
+    if (step == 1)
+    {
+        Drain(program, context);
+        memset(s_longText, 'x', sizeof(s_longText));
+        mwinEvent text = {.kind = mwin_eventTextInput, .window = program->windows[0]};
+        text.data.text.text = s_longText;
+        text.data.text.length = sizeof(s_longText);
+        CHECK(mwinContext_PostTestEvent(context, &text) == mwin_success,
+              "a commit of 70,000 bytes posted");
+        return;
+    }
+    bool whole = false;
+    mwinEvent event = {0};
+    while (mwinContext_NextEvent(context, &event) == mwin_success)
+    {
+        whole |= event.kind == mwin_eventTextInput && event.data.text.length == LONG_TEXT &&
+                 memcmp(event.data.text.text, s_longText, LONG_TEXT) == 0;
+    }
+    CHECK(whole, "a commit past 65,535 bytes arrives whole");
+    program->done = true;
+}
+
+static void TestLongText(void)
+{
+    Program program = {.step = LongTextStep};
+    mwinContextDef def = mwinDefaultContextDef();
+    def.limits.textBytesPerWindow = LONG_LIMIT;
     CHECK(RunWith(&program, def) == mwin_success, "the program runs");
 }
 
@@ -581,6 +625,7 @@ int main(void)
     TestKeysAndText();
     TestFullReport();
     TestTextStorage();
+    TestLongText();
     TestOverflow();
     TestPenButtonOverflow();
     TestReplacedNotification();

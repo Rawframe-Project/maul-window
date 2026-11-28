@@ -40,6 +40,10 @@ extern "C"
         mwin_backendTest = 1,
     };
 
+// The most textBytesPerWindow may be, so that every length of text fits
+// the signed 32-bit counts the platforms hand over.
+#define MWIN_MAX_TEXT_BYTES_PER_WINDOW 0x7FFFFFFEu
+
     // The named limits of a context. A request past one is refused with
     // mwin_errorCapacity.
     typedef struct mwinLimits
@@ -56,8 +60,9 @@ extern "C"
         // Input records waiting per window and class (discrete, motion,
         // raw deltas, wheel).
         uint16_t inputPerWindow;
-        // Bytes of text waiting per window.
-        uint16_t textBytesPerWindow;
+        // Bytes of text waiting per window, which bound a single commit
+        // or composition too; at most MWIN_MAX_TEXT_BYTES_PER_WINDOW.
+        uint32_t textBytesPerWindow;
         // Monitors connected at once.
         uint16_t monitors;
         // Bytes of the preferred locales list.
@@ -210,8 +215,10 @@ extern "C"
     ///         `mwin_errorCapacity` when the allocator cannot give the
     ///         context its memory; `mwin_errorUnsupported` for a backend
     ///         this build lacks; `mwin_errorPlatform` when the window
-    ///         system cannot be reached; `mwin_errorInvalid` for a missing
-    ///         function, a bad cookie or a zero limit.
+    ///         system cannot be reached; `mwin_errorLimit` for a
+    ///         textBytesPerWindow past MWIN_MAX_TEXT_BYTES_PER_WINDOW;
+    ///         `mwin_errorInvalid` for a missing function, a bad cookie or
+    ///         a zero limit.
     /// @par Thread safety
     /// Main thread only.
     MWIN_NODISCARD MWIN_API mwinResult mwinRun(const mwinAppDef* def);

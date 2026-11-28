@@ -718,12 +718,17 @@ static void TestRunAndMemory(void)
     def.limits.notificationsPerWindow = UINT16_MAX;
     def.limits.inputPerWindow = UINT16_MAX;
     def.limits.titleBytes = UINT16_MAX;
-    def.limits.textBytesPerWindow = UINT16_MAX;
+    def.limits.textBytesPerWindow = MWIN_MAX_TEXT_BYTES_PER_WINDOW;
     def.limits.localeBytes = UINT16_MAX;
     CHECK(RunWith(&program, def) == mwin_errorCapacity &&
               (sizeof(size_t) > 4 || counter.calls == 0),
           "limits past memory");
-    def.limits = mwinDefaultContextDef().limits;
+    def = mwinDefaultContextDef();
+    def.limits.textBytesPerWindow = MWIN_MAX_TEXT_BYTES_PER_WINDOW + 1u;
+    counter = (Counter){.failAfter = 100};
+    def.allocator = (mwinAllocator){CountAlloc, CountFree, &counter};
+    CHECK(RunWith(&program, def) == mwin_errorLimit && counter.calls == 0,
+          "a text limit past its named bound, refused before any memory");
     def = mwinDefaultContextDef();
     def.limits.notificationsPerWindow = 20;
     CHECK(RunWith(&program, def) == mwin_errorInvalid, "limits below the bound");

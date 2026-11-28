@@ -50,7 +50,7 @@ static float AxisValue(const mwinPadControls* pad, mwinPadSource source, bool tr
 static void PostRaw(mwinContext* context, uint32_t slot, const mwinPadControls* pad,
                     uint64_t timeNs)
 {
-    for (uint8_t i = 0; i < pad->buttonCount && i < MWIN_GAMEPAD_RAW_BUTTONS; i++)
+    for (uint8_t i = 0; i < pad->buttonCount; i++)
     {
         mwinPostGamepadButton(context, slot, i, pad->buttons[i], timeNs);
     }

@@ -18,7 +18,7 @@ A pad the platform or the SDL_GameControllerDB data knows is **mapped** onto a l
 - the d-pad, four face buttons by compass point (`mwin_padFaceSouth` is A on an Xbox pad and Cross on a PlayStation pad), the shoulders, the stick clicks, start, select and guide;
 - two sticks from -1 to 1, right and down positive, and two triggers from 0 to 1.
 
-Any other pad is **raw**: up to 32 numbered buttons and 16 numbered axes, each hat as two axes. Nothing is filtered, so dead zones and curves are the program's.
+Any other pad is **raw**: numbered buttons and axes, each hat as two axes, as many as the device has up to the context's `rawButtonsPerGamepad` and `rawAxesPerGamepad` limits (64 and 16 by default), which `rawButtonCount` and `rawAxisCount` in its facts give. `mwinGamepad_GetRawButtons` and `mwinGamepad_GetRawAxes` read them by number, while `mwinGamepad_GetState` holds only a mapped pad's controls. Nothing is filtered, so dead zones and curves are the program's.
 
 ## Rumble and motion
 

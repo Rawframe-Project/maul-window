@@ -112,19 +112,29 @@ static void PostShort(mwinContext* context)
     mwinPostPadControls(context, (uint32_t)s_shortRaw, &raw, 1);
 }
 
+// A raw gamepad's buttons and axes, by number: whether they were read.
+static bool RawOf(const mwinContext* context, int32_t slot, bool buttons[8], float axes[8])
+{
+    size_t buttonCount = 0;
+    size_t axisCount = 0;
+    mwinGamepadId id = mwinGamepadIdOf(context, (uint32_t)slot);
+    return mwinGamepad_GetRawButtons(context, id, buttons, 8, &buttonCount) == mwin_success &&
+           mwinGamepad_GetRawAxes(context, id, axes, 8, &axisCount) == mwin_success;
+}
+
 static void CheckShort(const mwinContext* context)
 {
     mwinGamepadState mapped;
-    mwinGamepadState raw;
+    bool buttons[8] = {0};
+    float axes[8] = {0};
     CHECK(mwinGamepad_GetState(context, mwinGamepadIdOf(context, (uint32_t)s_shortMapped),
                                &mapped) == mwin_success &&
-              mwinGamepad_GetState(context, mwinGamepadIdOf(context, (uint32_t)s_shortRaw), &raw) ==
-                  mwin_success,
+              RawOf(context, s_shortRaw, buttons, axes),
           "states");
     CHECK(mapped.buttons == 0 && Near(mapped.axes[mwin_padStickLeftX], 0.0f),
           "a mapping past the device's buttons and axes reads nothing");
-    CHECK(raw.buttons == 2u && Near(raw.axes[0], 0.5f) && Near(raw.axes[1], -0.25f) &&
-              Near(raw.axes[2], 0.0f) && Near(raw.axes[3], 0.0f),
+    CHECK(!buttons[0] && buttons[1] && !buttons[2] && !buttons[3] && Near(axes[0], 0.5f) &&
+              Near(axes[1], -0.25f) && Near(axes[2], 0.0f) && Near(axes[3], 0.0f),
           "a raw pad's controls past its counts read nothing");
 }
 
@@ -150,12 +160,11 @@ static void CheckMapped(const mwinContext* context)
 
 static void CheckRaw(const mwinContext* context)
 {
-    mwinGamepadState state;
-    CHECK(mwinGamepad_GetState(context, mwinGamepadIdOf(context, (uint32_t)s_raw), &state) ==
-              mwin_success,
-          "state");
-    CHECK(state.buttons == 2u && Near(state.axes[0], 0.5f) && Near(state.axes[1], -0.25f) &&
-              Near(state.axes[2], 1.0f) && Near(state.axes[3], 1.0f),
+    bool buttons[8] = {0};
+    float axes[8] = {0};
+    CHECK(RawOf(context, s_raw, buttons, axes), "state");
+    CHECK(!buttons[0] && buttons[1] && !buttons[2] && Near(axes[0], 0.5f) &&
+              Near(axes[1], -0.25f) && Near(axes[2], 1.0f) && Near(axes[3], 1.0f),
           "a raw gamepad's buttons and axes, and its hat as two axes after them");
 }
 

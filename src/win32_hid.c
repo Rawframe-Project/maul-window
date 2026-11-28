@@ -254,15 +254,12 @@ void mwinWin32HidArrive(mwinWin32Hid* hid, HANDLE device, uint64_t timeNs)
                            ? database->halves[mapping->halves - 1]
                            : nullptr;
     int raw = controls->axisCount + 2 * controls->hatCount;
-    mwinGamepadInfo info = {
-        .vendor = (uint16_t)facts->dwVendorId,
-        .product = (uint16_t)facts->dwProductId,
-        .mapped = mapping != nullptr,
-        .rawButtonCount = controls->buttonCount < MWIN_GAMEPAD_RAW_BUTTONS
-                              ? controls->buttonCount
-                              : MWIN_GAMEPAD_RAW_BUTTONS,
-        .rawAxisCount = (uint8_t)(raw < MWIN_GAMEPAD_RAW_AXES ? raw : MWIN_GAMEPAD_RAW_AXES),
-        .battery = -1};
+    mwinGamepadInfo info = {.vendor = (uint16_t)facts->dwVendorId,
+                            .product = (uint16_t)facts->dwProductId,
+                            .mapped = mapping != nullptr,
+                            .rawButtonCount = controls->buttonCount,
+                            .rawAxisCount = (uint32_t)raw,
+                            .battery = -1};
     NameOf(hid, path, &info);
     int32_t slot = mwinAddGamepad(hid->context, &info, timeNs);
     if (slot < 0)

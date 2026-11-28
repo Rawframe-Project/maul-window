@@ -32,15 +32,21 @@ static void Take(void* out, size_t bytes)
 
 static void Check(const mwinContext* context, uint32_t slot, const mwinPadControls* controls)
 {
-    const mwinGamepadState* state = &context->gamepads[slot].state;
-    uint32_t buttons = controls->mapping != nullptr ? MWIN_GAMEPAD_BUTTONS
-                                                    : context->gamepads[slot].info.rawButtonCount;
-    Expect(buttons == 32 || (state->buttons >> buttons) == 0);
-    for (int i = 0; i < MWIN_GAMEPAD_RAW_AXES; i++)
+    const mwinGamepad* gamepad = &context->gamepads[slot];
+    const mwinGamepadState* state = &gamepad->state;
+    bool mapped = controls->mapping != nullptr;
+    Expect(mapped || (state->buttons == 0 && state->axes[0] == 0.0f));
+    Expect((state->buttons >> MWIN_GAMEPAD_BUTTONS) == 0);
+    for (int i = 0; i < MWIN_GAMEPAD_AXES; i++)
     {
         float value = state->axes[i];
-        bool trigger = controls->mapping != nullptr && i >= mwin_padTriggerLeft;
+        bool trigger = i >= mwin_padTriggerLeft;
         Expect(isfinite(value) && value >= (trigger ? 0.0f : -1.0f) && value <= 1.0f);
+    }
+    for (uint32_t i = 0; i < gamepad->info.rawAxisCount; i++)
+    {
+        float value = gamepad->rawAxes[i];
+        Expect(isfinite(value) && value >= -1.0f && value <= 1.0f);
     }
 }
 
@@ -86,11 +92,10 @@ static mwinResult Init(mwinContext* context, void* user)
         .hatCount = (uint8_t)(shape[3] % (MWIN_PAD_NUMBERED_HATS + 1)),
     };
     int raw = controls.axisCount + 2 * controls.hatCount;
-    mwinGamepadInfo info = {
-        .mapped = mapped,
-        .rawButtonCount = controls.buttonCount,
-        .rawAxisCount = (uint8_t)(raw < MWIN_GAMEPAD_RAW_AXES ? raw : MWIN_GAMEPAD_RAW_AXES),
-        .battery = -1};
+    mwinGamepadInfo info = {.mapped = mapped,
+                            .rawButtonCount = controls.buttonCount,
+                            .rawAxisCount = (uint32_t)raw,
+                            .battery = -1};
     int32_t slot = mwinAddGamepad(context, &info, 0);
     Expect(slot >= 0);
     while (s_size > 0)

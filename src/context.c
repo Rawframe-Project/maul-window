@@ -123,6 +123,18 @@ static void Plan(mwinLayout* layout, const mwinLimits* limits, unsigned char* bl
     size_t locales = mwinLayoutAdd(layout, limits->localeBytes, 1, PART);
     size_t monitors = mwinLayoutAdd(layout, limits->monitors, sizeof(mwinMonitor), PART);
     size_t gamepads = mwinLayoutAdd(layout, limits->gamepads, sizeof(mwinGamepad), PART);
+    size_t rawButtons = 0;
+    size_t rawAxes = 0;
+    if (!ckd_mul(&rawButtons, (size_t)limits->gamepads, (size_t)limits->rawButtonsPerGamepad) &&
+        !ckd_mul(&rawAxes, (size_t)limits->gamepads, (size_t)limits->rawAxesPerGamepad))
+    {
+        rawButtons = mwinLayoutAdd(layout, rawButtons, sizeof(bool), PART);
+        rawAxes = mwinLayoutAdd(layout, rawAxes, sizeof(float), PART);
+    }
+    else
+    {
+        layout->overflow = true;
+    }
     size_t windows = mwinLayoutAdd(layout, limits->windows, sizeof(mwinWindow), PART);
     size_t cursors = mwinLayoutAdd(layout, limits->cursors, sizeof(mwinCursor), PART);
     if (block != nullptr)
@@ -131,6 +143,13 @@ static void Plan(mwinLayout* layout, const mwinLimits* limits, unsigned char* bl
         context->locales = (char*)(block + locales);
         context->monitors = (mwinMonitor*)(block + monitors);
         context->gamepads = (mwinGamepad*)(block + gamepads);
+        for (uint32_t i = 0; i < limits->gamepads; i++)
+        {
+            context->gamepads[i].rawButtons =
+                (bool*)(block + rawButtons) + (size_t)i * limits->rawButtonsPerGamepad;
+            context->gamepads[i].rawAxes =
+                (float*)(block + rawAxes) + (size_t)i * limits->rawAxesPerGamepad;
+        }
         context->windows = (mwinWindow*)(block + windows);
     }
     for (uint32_t i = 0; i < limits->windows && !layout->overflow; i++)

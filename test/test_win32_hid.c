@@ -48,6 +48,9 @@
 #define LARGE    ((HANDLE)0x88)
 #define BOX      ((HANDLE)0x99)
 
+// The box's buttons the backend reads: its numbered controls' room.
+#define BOX_READ 64
+
 // A report of the stand-in's: the Button page's usages down, as bits
 // from usage 1 and then from usage 65, and each Generic Desktop value by
 // usage from X.
@@ -511,8 +514,8 @@ static void CheckFound(const mwinContext* context, const mwinGamepadId ids[4], i
           "of the devices, the pad, the stick, the wheel, whose report fills a raw input read, "
           "and the box gamepads, once, and not the one whose report a raw input read cannot "
           "hold");
-    CHECK(!box.mapped && box.rawButtonCount == MWIN_GAMEPAD_RAW_BUTTONS && box.rawAxisCount == 4,
-          "the box raw, as many buttons as a raw gamepad has");
+    CHECK(!box.mapped && box.rawButtonCount == BOX_READ && box.rawAxisCount == 4,
+          "the box raw, with as many buttons as the backend reads of it");
     CHECK(!wheel.mapped && wheel.rawButtonCount == 0 && wheel.rawAxisCount == 6,
           "the wheel raw: four axes and a hat, no buttons");
     CHECK(s_opened >= 1 && s_closed == s_opened, "the pad's file closed once named");
@@ -542,33 +545,51 @@ static void CheckPad(const mwinContext* context, mwinGamepadId id)
           "its triggers from whole axes");
 }
 
+// A raw gamepad's buttons and axes, by number: whether they were read.
+static bool RawOf(const mwinContext* context, mwinGamepadId id, bool buttons[BOX_READ],
+                  float axes[8])
+{
+    size_t count = 0;
+    return mwinGamepad_GetRawButtons(context, id, buttons, BOX_READ, &count) == mwin_success &&
+           mwinGamepad_GetRawAxes(context, id, axes, 8, &count) == mwin_success;
+}
+
 static void CheckStick(const mwinContext* context, mwinGamepadId id)
 {
-    mwinGamepadState state;
-    CHECK(mwinGamepad_GetState(context, id, &state) == mwin_success && state.buttons == 0x5u &&
-              Near(state.axes[0], -1.0f) && Near(state.axes[1], 1.0f) &&
-              Near(state.axes[2], 0.0f) && Near(state.axes[3], 0.0f),
+    bool buttons[BOX_READ] = {0};
+    float axes[8] = {0};
+    CHECK(RawOf(context, id, buttons, axes) && buttons[0] && !buttons[1] && buttons[2] &&
+              Near(axes[0], -1.0f) && Near(axes[1], 1.0f) && Near(axes[2], 0.0f) &&
+              Near(axes[3], 0.0f),
           "the stick's buttons in usage order, its signed axes, and its centred hat");
 }
 
 static void CheckWheel(const mwinContext* context, mwinGamepadId id)
 {
-    mwinGamepadState state;
-    CHECK(mwinGamepad_GetState(context, id, &state) == mwin_success && Near(state.axes[0], 1.0f) &&
-              Near(state.axes[1], -1.0f) && Near(state.axes[2], 1.0f) && Near(state.axes[3], 0.0f),
+    bool buttons[BOX_READ] = {0};
+    float axes[8] = {0};
+    CHECK(RawOf(context, id, buttons, axes) && Near(axes[0], 1.0f) && Near(axes[1], -1.0f) &&
+              Near(axes[2], 1.0f) && Near(axes[3], 0.0f),
           "the wheel's X and Rz, then its slider and its dial of one value, centred");
     // 0 is the middle of the hat's range: the fifth of its eight steps,
     // down.
-    CHECK(Near(state.axes[4], 0.0f) && Near(state.axes[5], 1.0f),
+    CHECK(Near(axes[4], 0.0f) && Near(axes[5], 1.0f),
           "a hat whose range spans 32 bits read in the right step");
 }
 
-// Buttons 1 and 3 down, and all of 65 to 128: more than the library
-// numbers.
+// Buttons 1 and 3 down, and all of 65 to 128: past what the backend
+// reads of it.
 static void CheckBox(const mwinContext* context, mwinGamepadId id)
 {
-    mwinGamepadState state;
-    CHECK(mwinGamepad_GetState(context, id, &state) == mwin_success && state.buttons == 0x5u,
+    bool buttons[BOX_READ] = {0};
+    float axes[8] = {0};
+    bool others = false;
+    bool read = RawOf(context, id, buttons, axes);
+    for (int i = 3; i < BOX_READ; i++)
+    {
+        others = others || buttons[i];
+    }
+    CHECK(read && buttons[0] && !buttons[1] && buttons[2] && !others,
           "the box's buttons read with 66 of them down");
 }
 

@@ -260,7 +260,7 @@ extern "C"
     /// @param button   An mwinGamepadButton, or a raw button's number.
     /// @param down     true to press it.
     /// @return As mwinRemoveTestGamepad; `mwin_errorInvalid` for a button
-    ///         below 0 or past 255.
+    ///         below 0. One past the gamepad's own posts nothing.
     /// @par Thread safety
     /// Main thread only.
     MWIN_NODISCARD MWIN_API mwinResult mwinGamepad_SetTestButton(mwinContext* context,
@@ -276,7 +276,7 @@ extern "C"
     /// @param axis     An mwinGamepadAxis, or a raw axis's number.
     /// @param value    Where it is.
     /// @return As mwinRemoveTestGamepad; `mwin_errorInvalid` for an axis
-    ///         below 0 or past 255.
+    ///         below 0. One past the gamepad's own posts nothing.
     /// @par Thread safety
     /// Main thread only.
     MWIN_NODISCARD MWIN_API mwinResult mwinGamepad_SetTestAxis(mwinContext* context,

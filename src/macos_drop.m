@@ -5,9 +5,11 @@
 // destination for file URLs and text, taking a drag that carries either
 // with the copy operation and reporting a drag over that has moved. Each
 // item of a drop's pasteboard that carries a file URL is a file, its
-// path; the first other item that carries a string is its text. Any
-// other item, text after the first or neither, is left out and the drop
-// marked truncated.
+// path, up to droppedFiles of them; the first other item that carries a
+// string is its text. Any other item, a file past them, text after the
+// first or neither, is left out unread and the drop marked truncated:
+// another program decides how many items a drag carries, so the work a
+// drop takes stays within the files it can deliver.
 
 #include "apple_text.h"
 #include "macos.h"
@@ -26,6 +28,10 @@ static mwinDragContents ContentsOf(NSPasteboard* pasteboard)
         else if ([item availableTypeFromArray:@[ NSPasteboardTypeString ]] != nil)
         {
             contents |= mwin_dragText;
+        }
+        if (contents == (mwin_dragFiles | mwin_dragText))
+        {
+            break;
         }
     }
     return contents;
@@ -98,11 +104,24 @@ bool mwinMacDrop(mwinMacPlatform* platform, uint32_t slot, id<NSDraggingInfo> dr
     window->dragContents = 0;
     mwinBeginDrop(context);
     bool texted = false;
+    uint32_t files = 0;
     for (NSPasteboardItem* item in drag.draggingPasteboard.pasteboardItems)
     {
-        NSString* address = [item stringForType:NSPasteboardTypeFileURL];
-        NSString* text =
-            address == nil && !texted ? [item stringForType:NSPasteboardTypeString] : nil;
+        bool full = files >= context->limits.droppedFiles;
+        if (full && texted)
+        {
+            context->dropping.truncated = true;
+            break;
+        }
+        bool fileItem = [item availableTypeFromArray:@[ NSPasteboardTypeFileURL ]] != nil;
+        if (fileItem && full)
+        {
+            context->dropping.truncated = true;
+            continue;
+        }
+        files += fileItem ? 1 : 0;
+        NSString* address = fileItem ? [item stringForType:NSPasteboardTypeFileURL] : nil;
+        NSString* text = !fileItem && !texted ? [item stringForType:NSPasteboardTypeString] : nil;
         if (address != nil)
         {
             // Another program's URL may not be a file's, or name a path

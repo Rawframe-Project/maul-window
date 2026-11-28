@@ -7,8 +7,9 @@
 // window goes by; marked text with
 // two clauses, the thick-underlined one the target, comes as a
 // composition; committing ends it with the text; text typed and composed
-// with a lone surrogate arrives with U+FFFD in its place; turning text
-// input off ends a composition without committing it. With a limit of 256
+// with a lone surrogate arrives with U+FFFD in its place; a selection
+// whose end wraps past the marked text is the caret at its end; turning
+// text input off ends a composition without committing it. With a limit of 256
 // bytes of text a window, a commit and then a composition of 257 bytes
 // come as a reset each, with no text, and nothing is allocated for them.
 // No input method can be driven on the runner, so the test calls the
@@ -28,7 +29,7 @@
 
 #define DEADLINE_NS 10000000000ull
 #define MAX_RECORDS 16
-#define LAST_PHASE  10
+#define LAST_PHASE  11
 // The test's limit of text a window, and a text one byte past it.
 #define TEXT_BYTES 256
 // A text one unit, and so one byte, past the limit.
@@ -265,6 +266,18 @@ static void CheckPlain(const Program* program)
           "plain marked text: one clause to convert");
 }
 
+// A selection whose end wraps past the text: the caret at its end, as
+// the input method reads it back.
+static void CheckWrapped(const Program* program, NSView<NSTextInputClient>* view)
+{
+    size_t at = 0;
+    const Record* preedit = Find(program, &at, mwin_eventImePreedit);
+    CHECK(Is(preedit, "ab") && preedit->caret == 2 && preedit->selectionStart == 2 &&
+              preedit->selectionEnd == 2 && view.selectedRange.location == 2 &&
+              view.selectedRange.length == 0,
+          "a selection that wraps past the text: the caret at its end, as the method reads it");
+}
+
 // A text past the limit: a reset in its place, no record of its kind,
 // and nothing allocated while it was handed over.
 static void CheckTooLong(const Program* program, mwinEventKind kind, const char* what)
@@ -374,10 +387,17 @@ static void Advance(Program* program, mwinContext* context)
         break;
     case 9:
         CheckPlain(program);
+        // From the top of the range, three units long.
+        [view setMarkedText:@"ab"
+               selectedRange:NSMakeRange(NSUIntegerMax - 1, 3)
+            replacementRange:NSMakeRange(NSNotFound, 0)];
+        break;
+    case 10:
+        CheckWrapped(program, view);
         CHECK(mwinWindow_RequestTextInput(context, program->window, false, nullptr) == mwin_success,
               "text input off");
         break;
-    case 10:
+    case 11:
         CheckOff(program, view);
         break;
     default:

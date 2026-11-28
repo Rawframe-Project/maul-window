@@ -9,7 +9,10 @@
 // method's marked text comes as mwin_eventImePreedit,
 // its clauses from the marked clause attribute and the thick underline
 // that marks the one being converted, and the result as text. The
-// candidate window goes by the caret the program gave.
+// candidate window goes by the caret the program gave. A selection that
+// does not lie within the marked text, as an input method, another
+// program, can hand, is the caret at its end, kept so as the method
+// reads it back.
 
 #include "allocator.h"
 #include "apple_text.h"
@@ -142,6 +145,13 @@ void mwinMacSetMarkedText(mwinMacPlatform* platform, uint32_t slot, id string, N
         EndComposition(platform, slot);
         return;
     }
+    // Measured from its start, so that a location near the top of the
+    // range cannot wrap past the text.
+    if (selected.location == NSNotFound || selected.location > text.length ||
+        selected.length > text.length - selected.location)
+    {
+        selected = NSMakeRange(text.length, 0);
+    }
     [window->marked release];
     window->marked = [text copy];
     window->markedSelection = selected;
@@ -166,13 +176,8 @@ void mwinMacSetMarkedText(mwinMacPlatform* platform, uint32_t slot, id string, N
     preedit->length = (uint32_t)length;
     // The caret follows the method's selection, whose span is the
     // selection when no clause is marked as the target.
-    bool placed = selected.location != NSNotFound;
-    uint32_t start =
-        placed ? (uint32_t)mwinBytesBefore(bytes, length, muni_unitUtf16, selected.location)
-               : (uint32_t)length;
-    uint32_t end =
-        placed ? (uint32_t)mwinBytesBefore(bytes, length, muni_unitUtf16, NSMaxRange(selected))
-               : (uint32_t)length;
+    uint32_t start = (uint32_t)mwinBytesBefore(bytes, length, muni_unitUtf16, selected.location);
+    uint32_t end = (uint32_t)mwinBytesBefore(bytes, length, muni_unitUtf16, NSMaxRange(selected));
     preedit->caret = (int32_t)end;
     preedit->selectionStart = start;
     preedit->selectionEnd = end;

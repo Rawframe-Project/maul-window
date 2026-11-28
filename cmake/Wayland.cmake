@@ -144,6 +144,7 @@ function(mwin_add_wayland_server_test name)
         set(sources "")
         foreach(protocol IN ITEMS stable/xdg-shell/xdg-shell
                 staging/cursor-shape/cursor-shape-v1
+                staging/fractional-scale/fractional-scale-v1
                 unstable/tablet/tablet-unstable-v2
                 unstable/pointer-constraints/pointer-constraints-unstable-v1
                 unstable/relative-pointer/relative-pointer-unstable-v1

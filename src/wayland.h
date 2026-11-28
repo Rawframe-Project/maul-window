@@ -444,11 +444,17 @@ struct mwinWaylandPlatform
 // (wayland_frame.c).
 int mwinWaylandMapMemory(size_t bytes, void** memory);
 
+// The largest width or height a configure may give a window: its size
+// is a float (mwinSize), which holds every whole number up to 2^24 and
+// no larger one exactly. A configure past it is taken as no size.
+#define MWIN_WAYLAND_MAX_SIZE 16777216
+
 // The integer scale an image needs over a window: its scale, rounded
-// up. Cursor images and the frame are drawn at it.
+// up, in 64 bits so that no fractional scale the compositor gives wraps
+// to 0. Cursor images and the frame are drawn at it.
 static inline int32_t mwinWaylandImageScale(const mwinWaylandWindow* window)
 {
-    return window->scale120 != 0 ? (int32_t)((window->scale120 + 119u) / 120u)
+    return window->scale120 != 0 ? (int32_t)(((uint64_t)window->scale120 + 119u) / 120u)
                                  : window->bufferScale;
 }
 

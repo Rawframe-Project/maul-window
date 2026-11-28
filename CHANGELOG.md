@@ -7,10 +7,19 @@ may change the API, the ABI and the behavior.
 
 ## [0.15.2](https://github.com/Rawframe-Project/maul-window/compare/v0.15.1...v0.15.2) (2026-11-28)
 
-
 ### Fixed
 
-* **android:** follow a configuration change an activity takes itself ([#526](https://github.com/Rawframe-Project/maul-window/issues/526)) ([ef19777](https://github.com/Rawframe-Project/maul-window/commit/ef19777717abf7ef3a557ca947b4adfa3a7976b5)), closes [#525](https://github.com/Rawframe-Project/maul-window/issues/525) [#251](https://github.com/Rawframe-Project/maul-window/issues/251)
+- On Android, a program whose activity declares `configChanges` now
+  follows a change of the night mode that Android hands its activity
+  instead of making it anew: the theme changes and
+  `mwin_eventThemeChanged` comes. Before, the library read the changed
+  configuration from the asset manager the activity started with,
+  which Android leaves at the old configuration, so the theme stayed
+  as it was; the scale read from the same configuration's density
+  would have stayed too after a change of the display size. Programs
+  that declare no `configChanges`, whose activity Android makes anew,
+  were not affected
+  ([#526](https://github.com/Rawframe-Project/maul-window/pull/526)).
 
 ## [0.15.1](https://github.com/Rawframe-Project/maul-window/compare/v0.15.0...v0.15.1) (2026-11-28)
 

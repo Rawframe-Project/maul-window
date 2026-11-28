@@ -7,8 +7,9 @@
 // text reported, its selection and caret in bytes, the candidate window
 // placed at the program's caret; accepted as it is; accepted as other
 // text; a lone surrogate composed as U+FFFD; shortened by a deletion; part of it replaced, as a
-// correction does, with the caret after the new text; a selection within it set; a range past its
-// end replaced, which accepts the text in its place; dropped when the program stops taking text;
+// correction does, with the caret after the new text; a selection within it set; a selection whose
+// end wraps past the text taken as the caret at its end; a range past its end replaced, which
+// accepts the text in its place; dropped when the program stops taking text;
 // and, while it does not, composed without a record, only the text accepted posted. With a limit
 // of 256 bytes of text a window, a commit and then a composition of 257 bytes come as a reset each,
 // with no text, and nothing is allocated for them.
@@ -233,15 +234,26 @@ static void Advance(Program* program, mwinContext* context, UIView<UITextInput>*
         CHECK(strcmp(program->preedit, "aXYc") == 0 && program->last.selectionStart == 1 &&
                   program->last.selectionEnd == 3,
               "a selection within it, in bytes");
-        Mark(view, @"ab", 2, 0);
+        // A selection whose end wraps past the text: from the top of the
+        // range, three units long.
+        Mark(view, @"ab", NSUIntegerMax - 1, 3);
         break;
     case 12:
+    {
+        UITextRange* selection = view.selectedTextRange;
         CHECK(strcmp(program->preedit, "ab") == 0, "a shorter composition");
+        CHECK(program->last.caret == 2 && program->last.selectionStart == 2 &&
+                  program->last.selectionEnd == 2 &&
+                  [view offsetFromPosition:view.beginningOfDocument
+                                toPosition:selection.start] == 2 &&
+                  [view offsetFromPosition:view.beginningOfDocument toPosition:selection.end] == 2,
+              "a selection that wraps past the text: the caret at its end, as UIKit reads it");
         program->texts = 0;
         [view replaceRange:s_stale withText:@"Z"];
         [s_stale release];
         s_stale = nil;
         break;
+    }
     case 13:
         CHECK(strcmp(program->text, "Z") == 0 && program->texts == 1 && Ended(program) &&
                   view.markedTextRange == nil,

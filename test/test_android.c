@@ -30,6 +30,7 @@
 #include "maul-window/native.h"
 #include "maul-window/window.h"
 
+#include <android/api-level.h>
 #include <android/native_activity.h>
 #include <android/native_window.h>
 #include <math.h>
@@ -250,9 +251,21 @@ static void CheckMonitor(const mwinWindowState* state, mwinContext* context)
                info.heightMm, info.refreshMilliHz, (int)info.nameLength, state->pixelSize.width,
                state->pixelSize.height, (double)state->scale);
     }
-    CHECK(info.hdr.known && !info.hdr.active && info.hdr.headroom == 1.0f &&
-              info.hdr.sdrWhiteNits == 0.0f && info.variableRefresh == mwin_unknown,
-          "no HDR on the emulator's display, variable refresh unknown before Android 16");
+    bool hdr = info.hdr.known && !info.hdr.active && info.hdr.headroom == 1.0f &&
+               info.hdr.sdrWhiteNits == 0.0f;
+    CHECK(hdr, "no HDR on the emulator's display");
+    // Android 16 tells whether a display has adaptive refresh.
+    bool told = android_get_device_api_level() >= 36;
+    bool refresh = (info.variableRefresh != mwin_unknown) == told;
+    CHECK(refresh, "variable refresh known from Android 16, unknown before");
+    if (!hdr || !refresh)
+    {
+        printf("  HDR known %d, active %d, headroom %.3f, SDR white %.1f nits; variable refresh "
+               "%d on API level %d\n",
+               (int)info.hdr.known, (int)info.hdr.active, (double)info.hdr.headroom,
+               (double)info.hdr.sdrWhiteNits, (int)info.variableRefresh,
+               android_get_device_api_level());
+    }
 }
 
 // Android's own scale for the activity: its display metrics' density.

@@ -36,7 +36,7 @@ env:
 jobs:
   # Whether anything beyond documentation changed; the builds skip when not.
   changes:
-    uses: Rawframe-Project/.github/.github/workflows/changes.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/changes.yml@45596595d64ad77c8f4b42af42f4ebe712682f0f # v0.0.62
     permissions:
       pull-requests: read
 
@@ -52,12 +52,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Rawframe-Project/.github/.github/actions/docs-check@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+      - uses: Rawframe-Project/.github/.github/actions/docs-check@45596595d64ad77c8f4b42af42f4ebe712682f0f # v0.0.62
         with:
           exclude: protocols tools/gamepaddb tools/androidkeys
 
   zizmor:
-    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@45596595d64ad77c8f4b42af42f4ebe712682f0f # v0.0.62
     permissions:
       contents: read
 
@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+      image: ghcr.io/rawframe-project/ci-cpp:2026.11.28@sha256:520083ea5bca308d4a29af7af7d14231d666b1bebbecec307086b548251ce61a
       options: --init
     permissions:
       contents: read
@@ -165,7 +165,7 @@ jobs:
           - { preset: linux-minimal }
           - { preset: macos-clang, runner: macos-15 }
           - { preset: windows-clang-cl, runner: windows-2025 }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@45596595d64ad77c8f4b42af42f4ebe712682f0f # v0.0.62
     permissions:
       contents: read
     with:
@@ -207,7 +207,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+      image: ghcr.io/rawframe-project/ci-cpp:2026.11.28@sha256:520083ea5bca308d4a29af7af7d14231d666b1bebbecec307086b548251ce61a
       options: --init
     permissions:
       contents: read
@@ -268,6 +268,16 @@ jobs:
             "out/corpus/$TARGET" "${seeds[@]}" || status=$?
           cat out/fuzz-reports/*.txt 2>/dev/null || true
           exit "$status"
+      # A finding sealed to the maintainers' key (tools/fuzz_recipient.txt),
+      # which only they can open, for replaying it.
+      - name: Sealed findings
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-sealed-${{ matrix.target }}
+          path: out/fuzz-sealed/
+          retention-days: 7
+          if-no-files-found: ignore
 
   # The fuzz targets, one per test/fuzz_*.c, for the matrices of fuzz and
   # fuzz-nightly.
@@ -293,9 +303,9 @@ jobs:
   # binary. After the run the fuzzer's merge minimizes the seeds and the
   # corpus together against this binary, and the result is saved for the
   # next night, only by a run that found nothing. The summary compares the
-  # seeds' coverage with the corpus's. Nothing is uploaded: a finding, a log
-  # and a corpus hold inputs, and the Actions cache and artifacts are not
-  # secret.
+  # seeds' coverage with the corpus's. Nothing is uploaded in the clear: a
+  # finding, a log and a corpus hold inputs, and the Actions cache and
+  # artifacts are not secret; a finding goes up only sealed.
   fuzz-nightly:
     needs: fuzz-targets
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -306,7 +316,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+      image: ghcr.io/rawframe-project/ci-cpp:2026.11.28@sha256:520083ea5bca308d4a29af7af7d14231d666b1bebbecec307086b548251ce61a
       options: --init
     permissions:
       contents: read
@@ -375,6 +385,16 @@ jobs:
             echo "|---|---|---|---|---|"
             echo "| \`$TARGET\` | $restored | $seeded | $(coverage "${seeds[@]}" "out/corpus/$TARGET") | $(ls "out/corpus/$TARGET" | wc -l) |"
           } >>"$GITHUB_STEP_SUMMARY"
+      # A finding sealed to the maintainers' key (tools/fuzz_recipient.txt),
+      # which only they can open, for replaying it.
+      - name: Sealed findings
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-sealed-${{ matrix.target }}
+          path: out/fuzz-sealed/
+          retention-days: 7
+          if-no-files-found: ignore
       # Saved by a clean run on main only: a run dispatched on a branch
       # fuzzes and minimizes, and keeps nothing.
       - name: Save the corpus
@@ -402,7 +422,7 @@ jobs:
     timeout-minutes: 30
     # The CI image on Linux, as cpp.yml runs it; zizmor reads the null of the
     # macOS and Windows cells as an unpinned image.
-    container: ${{ startsWith(matrix.runner, 'ubuntu') && fromJSON('{"image":"ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e","options":"--init"}') || null }} # zizmor: ignore[unpinned-images]
+    container: ${{ startsWith(matrix.runner, 'ubuntu') && fromJSON('{"image":"ghcr.io/rawframe-project/ci-cpp:2026.11.28@sha256:520083ea5bca308d4a29af7af7d14231d666b1bebbecec307086b548251ce61a","options":"--init"}') || null }} # zizmor: ignore[unpinned-images]
     permissions:
       contents: read
     env:
@@ -453,7 +473,7 @@ jobs:
           persist-credentials: false
       - name: Virtual gamepads
         env:
-          IMAGE: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+          IMAGE: ghcr.io/rawframe-project/ci-cpp:2026.11.28@sha256:520083ea5bca308d4a29af7af7d14231d666b1bebbecec307086b548251ce61a
         run: |
           sudo modprobe uinput
           [ -c /dev/uinput ] || { echo "::error::the runner has no /dev/uinput"; exit 1; }
@@ -472,7 +492,7 @@ jobs:
         id: quarantine
         # ctest takes one -L, so the virtual pad tests are named with -R.
         env:
-          IMAGE: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+          IMAGE: ghcr.io/rawframe-project/ci-cpp:2026.11.28@sha256:520083ea5bca308d4a29af7af7d14231d666b1bebbecec307086b548251ce61a
         run: |
           docker run --rm --device /dev/uinput -v /dev/input:/dev/input \
             --device-cgroup-rule='c 13:* rmw' -v "$PWD:/w" -w /w \
@@ -791,7 +811,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
-      image: ghcr.io/rawframe-project/ci-cpp:2026.10.7@sha256:08c846597243dc000c83d6c008d078a8c3fabf8633d83963d46c0e6d02c2577e
+      image: ghcr.io/rawframe-project/ci-cpp:2026.11.28@sha256:520083ea5bca308d4a29af7af7d14231d666b1bebbecec307086b548251ce61a
       options: --init
     permissions:
       contents: read
@@ -916,7 +936,7 @@ jobs:
   prune-caches:
     needs: [checks, build, fuzz, fuzz-nightly, ios-simulator, android-emulator, web-wasi]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@d02f104259abbd73f71b287bac35655bdc168cdf # v0.0.60
+    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@45596595d64ad77c8f4b42af42f4ebe712682f0f # v0.0.62
     permissions:
       actions: write
 

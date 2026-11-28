@@ -19,6 +19,7 @@
 #define MAUL_WINDOW_TEST_WAYLAND_SERVER_H
 
 #include <cursor-shape-v1-server-protocol.h>
+#include <fcntl.h>
 #include <fractional-scale-v1-server-protocol.h>
 #include <pointer-constraints-unstable-v1-server-protocol.h>
 #include <pthread.h>
@@ -469,20 +470,44 @@ static const struct wl_keyboard_interface s_serverKeyboard = {
     .release = ServerDestroyResource,
 };
 
-// Sends the keymap through a sealed memory file, as compositors do.
-static inline void ServerSendKeymap(Server* server)
+// Sends the keymap through a memory file: sealed against changes, as
+// current compositors do, or left unsealed, as older ones did.
+static inline void ServerSendKeymapSealed(Server* server, bool sealed)
 {
-    int fd = memfd_create("keymap", MFD_CLOEXEC);
+    int fd = memfd_create("keymap", MFD_CLOEXEC | MFD_ALLOW_SEALING);
     if (fd < 0 || ftruncate(fd, (off_t)server->keymapSize) != 0)
     {
+        if (fd >= 0)
+        {
+            close(fd);
+        }
         return;
     }
     void* map = mmap(nullptr, server->keymapSize, PROT_WRITE, MAP_SHARED, fd, 0);
     memcpy(map, server->keymap, server->keymapSize);
     munmap(map, server->keymapSize);
+    if (sealed)
+    {
+        (void)fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE | F_SEAL_SEAL);
+    }
     wl_keyboard_send_keymap(server->keyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd,
                             (uint32_t)server->keymapSize);
     close(fd);
+}
+
+static inline void ServerSendKeymap(Server* server)
+{
+    ServerSendKeymapSealed(server, true);
+}
+
+// Sends the keymap again from an unsealed file, as an older compositor
+// does, for a test.
+static inline void ServerSendUnsealedKeymap(Server* server)
+{
+    pthread_mutex_lock(&server->lock);
+    ServerSendKeymapSealed(server, false);
+    wl_display_flush_clients(server->display);
+    pthread_mutex_unlock(&server->lock);
 }
 
 // Sends a keymap that claims a page more than its file holds, a page of

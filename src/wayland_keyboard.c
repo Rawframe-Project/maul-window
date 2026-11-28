@@ -74,7 +74,8 @@ static void OnKeymap(void* data, struct wl_keyboard* object, uint32_t format, in
     // file's end fault when read (SIGBUS) rather than read as nothing.
     struct stat file;
     if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || keyboard->xkb.context == nullptr ||
-        size == 0 || fstat(fd, &file) != 0 || !S_ISREG(file.st_mode) || file.st_size < (off_t)size)
+        size == 0 || size > MWIN_MAX_KEYMAP_BYTES || fstat(fd, &file) != 0 ||
+        !S_ISREG(file.st_mode) || file.st_size < (off_t)size)
     {
         close(fd);
         return;

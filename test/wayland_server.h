@@ -500,6 +500,26 @@ static inline void ServerSendKeymap(Server* server)
     ServerSendKeymapSealed(server, true);
 }
 
+// Sends the keymap from an unsealed file that claims a size of bytes,
+// the file as long, past the keymap's text only zeros: what a sparse
+// file of any size costs a compositor.
+static inline void ServerSendSparseKeymap(Server* server, uint32_t bytes)
+{
+    pthread_mutex_lock(&server->lock);
+    int fd = memfd_create("keymap", MFD_CLOEXEC);
+    if (fd >= 0 && bytes >= server->keymapSize && ftruncate(fd, (off_t)bytes) == 0 &&
+        write(fd, server->keymap, server->keymapSize) == (ssize_t)server->keymapSize)
+    {
+        wl_keyboard_send_keymap(server->keyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd, bytes);
+        wl_display_flush_clients(server->display);
+    }
+    if (fd >= 0)
+    {
+        close(fd);
+    }
+    pthread_mutex_unlock(&server->lock);
+}
+
 // Sends the keymap again from an unsealed file, as an older compositor
 // does, for a test.
 static inline void ServerSendUnsealedKeymap(Server* server)

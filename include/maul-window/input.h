@@ -464,6 +464,12 @@ extern "C"
     /// Main thread only.
     MWIN_API mwinKey mwinContext_MapKeyCode(const mwinContext* context, mwinKeyCode code);
 
+// The most bytes of a keymap the library takes from a platform that
+// hands one over as a file of a size it names (Wayland): a keymap past
+// it is left out and the layout stays as it was. A keymap's text, even
+// with several layouts, is a few hundred KiB at most.
+#define MWIN_MAX_KEYMAP_BYTES 0x400000u
+
     /// Reads the name of the current keyboard layout, as the platform
     /// gives it, for showing which layout key labels come from.
     ///

@@ -13,7 +13,8 @@
 // and released while it is here leaves nothing to reset. The
 // pointer: entering, the last motion of a frame, quick clicks counted,
 // high-resolution wheel steps counted once, to the right too, an older
-// compositor's discrete steps, a continuous distance to the right, and
+// compositor's discrete steps, a continuous distance to the right, two
+// of the largest steps in one frame summed without overflow, and
 // leaving with a button held reset; and a touch stroke. The cursor: a
 // shape through the cursor shape protocol, a cursor made from images on
 // a surface of shared memory sized by a viewport, the default shape
@@ -35,6 +36,7 @@
 #include "maul-window/input.h"
 
 #include <linux/input-event-codes.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +75,7 @@ typedef enum Phase
     phaseSideWheel,
     phaseDiscrete,
     phaseSideScroll,
+    phaseHugeWheel,
     phaseTouch,
     phaseShape,
     phaseImage,
@@ -285,6 +288,7 @@ static bool Ready(const Program* program)
     case phaseSideWheel:
     case phaseDiscrete:
     case phaseSideScroll:
+    case phaseHugeWheel:
         return First(program, mwin_eventWheel) != nullptr;
     case phaseTouch:
         return First(program, mwin_eventTouchUp) != nullptr;
@@ -610,6 +614,13 @@ static void AdvancePointer(Program* program, mwinContext* context)
     case phaseSideScroll:
         CHECK(TurnedRight(program) == 2.5f && Turned(program) == 0.0f,
               "a continuous distance to the right, in detents");
+        ServerWheelTwice(server, INT32_MAX);
+        break;
+    case phaseHugeWheel:
+        // Two steps of 2^31 - 1 120ths: about 35791394 detents, which a
+        // float holds to within a few.
+        CHECK(Turned(program) < -35791380.0f && Turned(program) > -35791410.0f,
+              "two of the largest steps in a frame summed without overflow");
         ServerTouchStroke(server, 7);
         break;
     case phaseTouch:

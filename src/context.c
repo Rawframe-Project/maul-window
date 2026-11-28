@@ -293,6 +293,10 @@ mwinResult mwinRunLaunched(const mwinAppDef* def, void* launch)
     {
         return mwin_errorInvalid;
     }
+    if (def->context.limits.textBytesPerWindow > MWIN_MAX_TEXT_BYTES_PER_WINDOW)
+    {
+        return mwin_errorLimit;
+    }
     const mwinBackendOps* backends[2] = {nullptr, nullptr};
     int count = FindBackends(def->context.backend, backends);
     mwinResult status = mwin_errorUnsupported;

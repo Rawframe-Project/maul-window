@@ -3,7 +3,8 @@
 //
 // The message box on Linux against stand-ins for zenity and kdialog on
 // PATH, scripts that write their arguments down and exit as told: the
-// text as arguments, never through a shell; OK, Yes and No; an error
+// text as arguments, never through a shell; OK, Yes, No and Cancel, and
+// OK alone closed, each as its answer; an error
 // of zenity's own; kdialog where zenity is missing, the longest title
 // whole; none where both are and no X server answers (the library's own
 // box, test_x11_message_box.c); and defs refused before anything runs,
@@ -68,20 +69,24 @@ static mwinMessageBoxDef Def(mwinMessageKind kind, mwinMessageChoice buttons)
 
 static void CheckZenity(void)
 {
-    bool accepted = false;
+    mwinMessageAnswer answer = mwin_answerClosed;
     mwinMessageBoxDef info = Def(mwin_messageWarning, mwin_choiceOk);
-    CHECK(mwinShowMessageBox(&info, &accepted) == mwin_success && accepted &&
+    CHECK(mwinShowMessageBox(&info, &answer) == mwin_success && answer == mwin_answerOk &&
               Ran("zenity\n--warning\n--title=Maul\n--text=It's $HOME; \xC3\xA9\n--no-markup\n"),
           "zenity with the text as it is, and OK");
     mwinMessageBoxDef question = Def(mwin_messageInfo, mwin_choiceYesNo);
-    setenv("MWIN_EXIT", "1", 1);
-    CHECK(mwinShowMessageBox(&question, &accepted) == mwin_success && !accepted &&
+    CHECK(mwinShowMessageBox(&question, &answer) == mwin_success && answer == mwin_answerYes &&
               Ran("zenity\n--question\n--title=Maul\n--text=It's $HOME; \xC3\xA9\n--no-markup\n"
                   "--ok-label=Yes\n--cancel-label=No\n"),
+          "a question answered Yes");
+    setenv("MWIN_EXIT", "1", 1);
+    CHECK(mwinShowMessageBox(&question, &answer) == mwin_success && answer == mwin_answerNo,
           "a question answered No");
+    CHECK(mwinShowMessageBox(&info, &answer) == mwin_success && answer == mwin_answerClosed,
+          "OK alone closed");
     setenv("MWIN_EXIT", "5", 1);
-    accepted = true;
-    CHECK(mwinShowMessageBox(&question, &accepted) == mwin_errorPlatform && accepted,
+    answer = mwin_answerYes;
+    CHECK(mwinShowMessageBox(&question, &answer) == mwin_errorPlatform && answer == mwin_answerYes,
           "an error of zenity's, the answer left as it was");
     unsetenv("MWIN_EXIT");
 }
@@ -92,9 +97,9 @@ static void CheckKdialog(void)
     (void)snprintf(path, sizeof(path), "%s/zenity", s_directory);
     (void)remove(path);
     StandIn("kdialog");
-    bool accepted = false;
+    mwinMessageAnswer answer = mwin_answerClosed;
     mwinMessageBoxDef error = Def(mwin_messageError, mwin_choiceOk);
-    CHECK(mwinShowMessageBox(&error, &accepted) == mwin_success && accepted &&
+    CHECK(mwinShowMessageBox(&error, &answer) == mwin_success && answer == mwin_answerOk &&
               Ran("kdialog\n--title\nMaul\n--error\nIt's $HOME; \xC3\xA9\n"),
           "kdialog where zenity is missing");
     static char longest[MWIN_MAX_MESSAGE_TITLE_BYTES + 1];
@@ -104,19 +109,23 @@ static void CheckKdialog(void)
     char expected[MWIN_MAX_MESSAGE_TITLE_BYTES + 64];
     (void)snprintf(expected, sizeof(expected),
                    "kdialog\n--title\n%s\n--error\nIt's $HOME; \xC3\xA9\n", longest);
-    CHECK(mwinShowMessageBox(&error, &accepted) == mwin_success && Ran(expected),
+    CHECK(mwinShowMessageBox(&error, &answer) == mwin_success && Ran(expected),
           "the longest title whole");
     mwinMessageBoxDef question = Def(mwin_messageInfo, mwin_choiceOkCancel);
-    setenv("MWIN_EXIT", "2", 1);
-    CHECK(mwinShowMessageBox(&question, &accepted) == mwin_success && !accepted &&
+    setenv("MWIN_EXIT", "1", 1);
+    CHECK(mwinShowMessageBox(&question, &answer) == mwin_success && answer == mwin_answerCancel &&
               Ran("kdialog\n--title\nMaul\n--yesno\nIt's $HOME; \xC3\xA9\n--yes-label\nOK\n"
                   "--no-label\nCancel\n"),
           "a question cancelled");
+    setenv("MWIN_EXIT", "2", 1);
+    CHECK(mwinShowMessageBox(&question, &answer) == mwin_success && answer == mwin_answerClosed,
+          "a question closed");
     unsetenv("MWIN_EXIT");
     (void)snprintf(path, sizeof(path), "%s/kdialog", s_directory);
     (void)remove(path);
-    accepted = true;
-    CHECK(mwinShowMessageBox(&question, &accepted) == mwin_errorUnsupported && accepted,
+    answer = mwin_answerYes;
+    CHECK(mwinShowMessageBox(&question, &answer) == mwin_errorUnsupported &&
+              answer == mwin_answerYes,
           "no message box without either, nor an X server, the answer left as it was");
 }
 
@@ -139,8 +148,8 @@ static void CheckRefused(void)
               mwinShowMessageBox(&text, nullptr) == mwin_errorInvalid &&
               mwinShowMessageBox(&nul, nullptr) == mwin_errorInvalid && !Ran(""),
           "defs refused before anything runs");
-    bool accepted = true;
-    CHECK(mwinShowMessageBox(&wrong, &accepted) == mwin_errorInvalid && accepted,
+    mwinMessageAnswer answer = mwin_answerYes;
+    CHECK(mwinShowMessageBox(&wrong, &answer) == mwin_errorInvalid && answer == mwin_answerYes,
           "a refused def leaves the answer as it was");
     static char s_long[MWIN_MAX_MESSAGE_BYTES + 1];
     memset(s_long, 'a', sizeof(s_long));

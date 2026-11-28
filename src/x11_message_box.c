@@ -181,8 +181,9 @@ static int Pressed(const Box* box, const xcb_button_press_event_t* press)
     return -1;
 }
 
-// What `event` answers: 1 accepts, 0 refuses, -1 nothing. An exposure
-// draws the box again; a sent event is answered as a real one is.
+// What `event` answers: a button, mwin_boxClosed, or -2 for nothing. An
+// exposure draws the box again; a sent event is answered as a real one
+// is.
 static int AnswerOf(const Box* box, const xcb_generic_event_t* event, xcb_atom_t deleteWindow)
 {
     switch (event->response_type & 0x7Fu)
@@ -192,29 +193,32 @@ static int AnswerOf(const Box* box, const xcb_generic_event_t* event, xcb_atom_t
         {
             Draw(box);
         }
-        return -1;
+        return -2;
     case XCB_KEY_PRESS:
     {
         const xcb_keycode_t key = ((const xcb_key_press_event_t*)event)->detail;
-        return key == kKeyReturn || key == kKeyEnter ? 1 : key == kKeyEscape ? 0 : -1;
+        return key == kKeyReturn || key == kKeyEnter ? mwin_boxFirst
+               : key == kKeyEscape                   ? mwin_boxClosed
+                                                     : -2;
     }
     case XCB_BUTTON_PRESS:
     {
         const int button = Pressed(box, (const xcb_button_press_event_t*)event);
-        return button < 0 ? -1 : button == 0 ? 1 : 0;
+        return button < 0 ? -2 : button == 0 ? mwin_boxFirst : mwin_boxSecond;
     }
     case XCB_CLIENT_MESSAGE:
     {
         const xcb_client_message_event_t* message = (const xcb_client_message_event_t*)event;
-        return message->format == 32 && message->data.data32[0] == deleteWindow ? 0 : -1;
+        return message->format == 32 && message->data.data32[0] == deleteWindow ? mwin_boxClosed
+                                                                                : -2;
     }
     default:
-        return -1;
+        return -2;
     }
 }
 
-// Waits for an answer: true to accept.
-MWIN_NODISCARD static bool Answer(const Box* box, xcb_atom_t deleteWindow)
+// Waits for an answer: the button, or none.
+MWIN_NODISCARD static mwinBoxButton Answer(const Box* box, xcb_atom_t deleteWindow)
 {
     for (;;)
     {
@@ -222,13 +226,13 @@ MWIN_NODISCARD static bool Answer(const Box* box, xcb_atom_t deleteWindow)
         if (event == nullptr)
         {
             // The server went away.
-            return false;
+            return mwin_boxClosed;
         }
         const int answer = AnswerOf(box, event, deleteWindow);
         mwinReleaseSystemMemory(event);
-        if (answer >= 0)
+        if (answer != -2)
         {
-            return answer == 1;
+            return (mwinBoxButton)answer;
         }
     }
 }
@@ -279,7 +283,7 @@ static void Measure(Box* box, const mwinMessageBoxDef* def, xcb_font_t font, int
     *heightOut = height;
 }
 
-static mwinResult Show(Box* box, const mwinMessageBoxDef* def, bool* acceptedOut)
+static mwinResult Show(Box* box, const mwinMessageBoxDef* def, mwinBoxButton* buttonOut)
 {
     const mwinX11Api* api = box->api;
     // A setup that does not hold its first screen whole has none to show on.
@@ -346,7 +350,7 @@ static mwinResult Show(Box* box, const mwinMessageBoxDef* def, bool* acceptedOut
                   XCB_GC_FOREGROUND | XCB_GC_BACKGROUND | XCB_GC_FONT, gcValues);
     api->mapWindow(box->connection, box->window);
     api->flush(box->connection);
-    *acceptedOut = Answer(box, deleteWindow);
+    *buttonOut = Answer(box, deleteWindow);
     api->freeGc(box->connection, box->gc);
     api->destroyWindow(box->connection, box->window);
     api->closeFont(box->connection, font);
@@ -354,7 +358,7 @@ static mwinResult Show(Box* box, const mwinMessageBoxDef* def, bool* acceptedOut
     return mwin_success;
 }
 
-mwinResult mwinX11MessageBox(const mwinMessageBoxDef* def, bool* acceptedOut)
+mwinResult mwinX11MessageBox(const mwinMessageBoxDef* def, mwinBoxButton* buttonOut)
 {
     const char* display = getenv("DISPLAY");
     if (display == nullptr || display[0] == '\0')
@@ -371,7 +375,7 @@ mwinResult mwinX11MessageBox(const mwinMessageBoxDef* def, bool* acceptedOut)
     if (connection != nullptr && api.connectionHasError(connection) == 0)
     {
         Box box = {.api = &api, .connection = connection};
-        result = Show(&box, def, acceptedOut);
+        result = Show(&box, def, buttonOut);
     }
     if (connection != nullptr)
     {

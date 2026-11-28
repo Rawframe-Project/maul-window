@@ -35,6 +35,8 @@ A reply or a signal is whatever the owner of a bus name sent, and any program on
 
 A message box needs no context, so a program can report the error that stops it from starting. It must depend on nothing the program had to build.
 
+Each backend reports which button answered, its first, its second or none ([message_box.h](../../src/message_box.h)), and the core turns that into the choice's answer, so a choice added later adds only answers, never another call. A box closed without a button answers none where the platform can tell: the X11 box's Escape and close button, an iOS alert taken away, zenity's or kdialog's OK alone closed. Win32's and macOS's boxes offer no way out but a button, and zenity, kdialog and the web's `confirm` give a closed question the exit status or value of its second button.
+
 - **Linux** has no system message box. The backend runs zenity, else kdialog, through `posix_spawnp` with the text as arguments and no shell, and zenity is told to take no markup, so nothing in the text is ever read as a command. Where neither is there, it draws a box of its own on the X server ([x11_message_box.c](../../src/x11_message_box.c)) in the core "fixed" font, which every X server has, at the cost of Latin-1 only.
 - **macOS:** an `NSAlert` run modally; **iOS:** a `UIAlertController`, waited for by running the main run loop, which needs a scene in the foreground. Their buttons are English, as AppKit names only its own OK.
 - **Android** has none: Android forbids waiting on the main thread.

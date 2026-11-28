@@ -9,8 +9,8 @@
 // asked for again after the page released it (before the lock came, and
 // after), let go when the window no longer asks and at the page's end.
 // Message boxes, answered by the runner as their messages ask: OK as an
-// alert, a question as a confirm accepted and dismissed, the title above
-// the message.
+// alert, a question as a confirm answered Yes, and one dismissed, which
+// answers Cancel, the title above the message.
 
 #include "test_harness.h"
 #include "web_js.h"
@@ -272,17 +272,18 @@ static mwinMessageBoxDef Box(const char* title, const char* message, mwinMessage
 
 static void CheckMessageBoxes(void)
 {
-    bool accepted = false;
+    mwinMessageAnswer answer = mwin_answerClosed;
     mwinMessageBoxDef box = Box("Maul", "Saved [alert titled]", mwin_choiceOk);
-    CHECK(mwinShowMessageBox(&box, &accepted) == mwin_success && accepted, "OK, as an alert");
+    CHECK(mwinShowMessageBox(&box, &answer) == mwin_success && answer == mwin_answerOk,
+          "OK, as an alert");
     box = Box("Maul", "Quit? [confirm titled]", mwin_choiceYesNo);
-    accepted = false;
-    CHECK(mwinShowMessageBox(&box, &accepted) == mwin_success && accepted,
-          "a question, as a confirm, accepted");
+    answer = mwin_answerClosed;
+    CHECK(mwinShowMessageBox(&box, &answer) == mwin_success && answer == mwin_answerYes,
+          "a question, as a confirm, answered Yes");
     box = Box("", "Quit? [confirm dismiss]", mwin_choiceOkCancel);
-    accepted = true;
-    CHECK(mwinShowMessageBox(&box, &accepted) == mwin_success && !accepted,
-          "dismissed, without a title");
+    answer = mwin_answerClosed;
+    CHECK(mwinShowMessageBox(&box, &answer) == mwin_success && answer == mwin_answerCancel,
+          "dismissed, without a title: Cancel");
 }
 
 static mwinResult Init(mwinContext* context, void* user)

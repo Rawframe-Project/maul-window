@@ -3,9 +3,9 @@
 //
 // The message box the library draws on an X server where neither zenity
 // nor kdialog is on PATH, answered by the test's own connection as a
-// user and a window manager would: Return accepts, closing the window
-// refuses, a click on the first button accepts and on the second
-// refuses, and the window is gone once answered. Needs an X server:
+// user and a window manager would: Return answers OK, closing the
+// window and Escape answer nothing (closed), a click answers the button
+// it is on, and the window is gone once answered. Needs an X server:
 // skipped without DISPLAY.
 
 #include "test_harness.h"
@@ -29,13 +29,13 @@ typedef struct Shown
 {
     mwinMessageBoxDef def;
     mwinResult result;
-    bool accepted;
+    mwinMessageAnswer answer;
 } Shown;
 
 static void* Show(void* data)
 {
     Shown* shown = data;
-    shown->result = mwinShowMessageBox(&shown->def, &shown->accepted);
+    shown->result = mwinShowMessageBox(&shown->def, &shown->answer);
     return nullptr;
 }
 
@@ -171,6 +171,7 @@ static bool Gone(const char* title, uint64_t waitMs)
 typedef enum Answer
 {
     kReturn,
+    kEscape,
     kClose,
     kFirst,
     kSecond,
@@ -203,6 +204,9 @@ static bool Answered(const char* title, mwinMessageChoice buttons, Answer answer
         case kReturn:
             PressKey(window, 36);
             break;
+        case kEscape:
+            PressKey(window, 9);
+            break;
         case kClose:
             Close(window);
             break;
@@ -231,17 +235,23 @@ int main(void)
     setenv("PATH", s_directory, 1);
     Shown shown;
     CHECK(Answered("Maul one", mwin_choiceOk, kReturn, &shown) && shown.result == mwin_success &&
-              shown.accepted,
-          "Return accepts, and the box is gone");
+              shown.answer == mwin_answerOk,
+          "Return answers OK, and the box is gone");
     CHECK(Answered("Maul two", mwin_choiceYesNo, kClose, &shown) && shown.result == mwin_success &&
-              !shown.accepted,
-          "closing the window refuses");
+              shown.answer == mwin_answerClosed,
+          "closing the window answers no button");
     CHECK(Answered("Maul three", mwin_choiceOkCancel, kFirst, &shown) &&
-              shown.result == mwin_success && shown.accepted,
-          "a click on OK accepts");
+              shown.result == mwin_success && shown.answer == mwin_answerOk,
+          "a click on OK answers OK");
     CHECK(Answered("Maul four", mwin_choiceYesNo, kSecond, &shown) &&
-              shown.result == mwin_success && !shown.accepted,
-          "a click on No refuses");
+              shown.result == mwin_success && shown.answer == mwin_answerNo,
+          "a click on No answers No");
+    CHECK(Answered("Maul five", mwin_choiceOkCancel, kSecond, &shown) &&
+              shown.result == mwin_success && shown.answer == mwin_answerCancel,
+          "a click on Cancel answers Cancel");
+    CHECK(Answered("Maul six", mwin_choiceYesNo, kEscape, &shown) && shown.result == mwin_success &&
+              shown.answer == mwin_answerClosed,
+          "Escape answers no button");
     xcb_disconnect(s_connection);
     (void)rmdir(s_directory);
     return s_failures == 0 ? 0 : 1;

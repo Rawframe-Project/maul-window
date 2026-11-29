@@ -405,6 +405,7 @@ if(MAUL_WINDOW_BUILD_TESTS)
         mwin_add_wayland_server_test(wayland_text)
         mwin_add_wayland_server_test(wayland_seat)
         mwin_add_wayland_server_test(wayland_theme)
+        mwin_add_wayland_server_test(wayland_frame)
         # The pipes other clients write into, read against their limits.
         maul_add_test(wayland_pipe WHITEBOX POSIX)
         if(TARGET test_wayland_pipe)

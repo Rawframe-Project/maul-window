@@ -71,9 +71,9 @@ static void PostMapped(mwinContext* context)
                                 .buttonCount = 3,
                                 .axisCount = 5,
                                 .hatCount = 1,
-                                .buttons = {true, false, true},
-                                .axes = {0.25f, 0.5f, 0.8f, 0.0f, -0.6f},
-                                .hats = {1}};
+                                .buttons = (bool[]){true, false, true},
+                                .axes = (float[]){0.25f, 0.5f, 0.8f, 0.0f, -0.6f},
+                                .hats = (uint8_t[]){1}};
     mwinPostPadControls(context, (uint32_t)s_mapped, &controls, 1);
 }
 
@@ -82,9 +82,9 @@ static void PostRaw(mwinContext* context)
     mwinPadControls controls = {.buttonCount = 3,
                                 .axisCount = 2,
                                 .hatCount = 1,
-                                .buttons = {false, true},
-                                .axes = {0.5f, -0.25f},
-                                .hats = {2 | 4}};
+                                .buttons = (bool[]){false, true, false},
+                                .axes = (float[]){0.5f, -0.25f},
+                                .hats = (uint8_t[]){2 | 4}};
     mwinPostPadControls(context, (uint32_t)s_raw, &controls, 1);
 }
 
@@ -100,15 +100,15 @@ static void PostShort(mwinContext* context)
     mwinPadControls mapped = {.mapping = &mapping,
                               .buttonCount = 3,
                               .axisCount = 5,
-                              .buttons = {false, false, false, true},
-                              .axes = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.9f}};
+                              .buttons = (bool[]){false, false, false, true},
+                              .axes = (float[]){0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.9f}};
     mwinPostPadControls(context, (uint32_t)s_shortMapped, &mapped, 1);
     mwinPadControls raw = {.buttonCount = 2,
                            .axisCount = 2,
                            .hatCount = 0,
-                           .buttons = {false, true, true},
-                           .axes = {0.5f, -0.25f, 0.75f},
-                           .hats = {2}};
+                           .buttons = (bool[]){false, true, true},
+                           .axes = (float[]){0.5f, -0.25f, 0.75f},
+                           .hats = (uint8_t[]){2}};
     mwinPostPadControls(context, (uint32_t)s_shortRaw, &raw, 1);
 }
 

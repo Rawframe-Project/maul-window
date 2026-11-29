@@ -5,7 +5,8 @@
 // against a stand-in for navigator.getGamepads() the test plays between
 // frames: a standard pad and a raw one found with their names, vendors
 // and products from Chrome's and Firefox's ids, a lone surrogate in a
-// name as U+FFFD; their controls posted
+// name as U+FFFD, the raw one's 40 buttons and 20 axes all read under a
+// context limit of 20 axes; their controls posted
 // when their timestamps move and not before, the standard mapping's
 // buttons, sticks and analog triggers placed, a trigger held not posted
 // again, raw values kept in range;
@@ -62,7 +63,7 @@ EM_JS(void, Install, (void), {
     const pads = [
         pad(0, 'Xbox 360 Controller (STANDARD GAMEPAD Vendor: 045e Product: 028e)', 'standard', 17,
             4, actuator),
-        pad(1, '54c-9cc-Wireless Controller' + String.fromCharCode(0xDC00), "", 3, 2, null),
+        pad(1, '54c-9cc-Wireless Controller' + String.fromCharCode(0xDC00), "", 40, 20, null),
         pad(2, 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)',
             'standard', 17, 4, triggers)];
     // The standard pad's left trigger held from the start.
@@ -79,8 +80,10 @@ EM_JS(void, Move, (void), {
     standard.axes[1] = -1;
     standard.timestamp = 2;
     raw.buttons[2].pressed = true;
+    raw.buttons[39].pressed = true;
     raw.axes[0] = 2;
     raw.axes[1] = 0.25;
+    raw.axes[19] = -0.5;
     raw.timestamp = 2;
 });
 
@@ -198,7 +201,7 @@ static void CheckFound(Program* program, mwinContext* context)
     CHECK(Axis(program, program->standard, mwin_padTriggerLeft, 0.25f),
           "its trigger held from the start, posted as it is found");
     CHECK(Named(context, program->raw, "Wireless Controller\xEF\xBF\xBD", &info) && !info.mapped &&
-              info.rawButtonCount == 3 && info.rawAxisCount == 2 && info.vendor == 0x054c &&
+              info.rawButtonCount == 40 && info.rawAxisCount == 20 && info.vendor == 0x054c &&
               info.product == 0x09cc && info.capabilities == 0,
           "the raw pad: Firefox's id, a lone surrogate as U+FFFD, its buttons and axes");
     const mwinEvent* third = Find(program, mwin_eventGamepadAdded, 2);
@@ -223,9 +226,10 @@ static void CheckMoved(Program* program, mwinContext* context)
     CHECK(!Axis(program, pad, mwin_padTriggerLeft, 0.0f) &&
               !Axis(program, pad, mwin_padTriggerLeft, 0.25f),
           "the trigger held all along not posted again");
-    CHECK(Button(program, program->raw, 2, true) && Axis(program, program->raw, 0, 1.0f) &&
-              Axis(program, program->raw, 1, 0.25f),
-          "raw controls by number, in range");
+    CHECK(Button(program, program->raw, 2, true) && Button(program, program->raw, 39, true) &&
+              Axis(program, program->raw, 0, 1.0f) && Axis(program, program->raw, 1, 0.25f) &&
+              Axis(program, program->raw, 19, -0.5f),
+          "raw controls by number, the last button and axis among them, in range");
     CHECK(mwinGamepad_SetRumble(context, pad, 1.0f, 0.5f, 200) == mwin_success &&
               mwinGamepad_SetRumble(context, pad, 0.0f, 0.0f, 0) == mwin_success &&
               Played("dual-rumble 1 0.5 200;reset"),
@@ -333,6 +337,7 @@ int main(void)
     def.frame = Frame;
     def.quit = Quit;
     def.user = &program;
+    def.context.limits.rawAxesPerGamepad = 20;
     // With Emscripten mwinRun returns only when init failed; without it,
     // it returns once init succeeded and the page's frames run the program
     // on. Either way quit reports.

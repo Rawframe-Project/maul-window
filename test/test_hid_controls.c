@@ -3,10 +3,12 @@
 //
 // A HID gamepad's controls and reports as plain values (hid_controls.h),
 // on Linux and Windows:
-// - the Button page's usages in order, each once, up to the numbering's
-//   limit, other pages left out;
+// - the rooms a device's capabilities need, a page's distinct usages at
+//   most;
+// - the Button page's usages in order, each once, a hundred of them,
+//   other pages left out;
 // - the axes from X in usage order whatever the descriptor's, then two
-//   sliders, dials or wheels and no third, the hats apart;
+//   sliders, dials or wheels, then a third after them, the hats apart;
 // - a range whose maximum reads below its minimum as its bits' unsigned
 //   range;
 // - a report's buttons down, unknown usages and repeats among them; a
@@ -34,15 +36,64 @@ static mwinHidCap Cap(uint16_t page, uint16_t first, uint16_t last, uint16_t bit
     return (mwinHidCap){page, first, last, bits, minimum, maximum};
 }
 
+// Rooms for a test's controls, as large as any test needs.
+typedef struct Rooms
+{
+    uint16_t usages[128];
+    mwinHidValue axes[16];
+    mwinHidValue hats[4];
+    bool buttons[128];
+    float values[16];
+    uint8_t hatBits[4];
+} Rooms;
+
+// Controls in rooms measured for these capabilities, as a backend lays
+// them out.
+static mwinHidControls Controls(Rooms* rooms, const mwinHidCap* caps, size_t count)
+{
+    *rooms = (Rooms){0};
+    mwinHidControls hid = {.buttons = rooms->usages, .axes = rooms->axes, .hats = rooms->hats};
+    hid.rooms = mwinHidMeasure(caps, count, caps, count);
+    CHECK(hid.rooms.buttons <= 128 && hid.rooms.axes <= 16 && hid.rooms.hats <= 4,
+          "rooms within the test's");
+    hid.controls.buttons = rooms->buttons;
+    hid.controls.axes = rooms->values;
+    hid.controls.hats = rooms->hatBits;
+    return hid;
+}
+
+static void TestMeasure(void)
+{
+    const mwinHidCap caps[] = {
+        Cap(MWIN_HID_PAGE_BUTTON, 1, 10, 1, 0, 1),
+        Cap(MWIN_HID_PAGE_BUTTON, 5, 5, 1, 0, 1),
+        Cap(MWIN_HID_PAGE_GENERIC, 0x30, 0x39, 8, 0, 255),
+        Cap(MWIN_HID_PAGE_GENERIC, 0x36, 0x36, 8, 0, 255),
+        Cap(MWIN_HID_PAGE_GENERIC, 0x39, 0x39, 4, 0, 7),
+        Cap(0xFF00, 0x36, 0x39, 8, 0, 255),
+    };
+    mwinHidRooms rooms = mwinHidMeasure(caps, 6, caps, 6);
+    CHECK(rooms.buttons == 11 && rooms.axes == 8 + 4 && rooms.hats == 2,
+          "rooms for every usage the capabilities name, DirectInput's eight axes always");
+    const mwinHidCap all[] = {
+        Cap(MWIN_HID_PAGE_BUTTON, 0, UINT16_MAX, 1, 0, 1),
+        Cap(MWIN_HID_PAGE_BUTTON, 0, UINT16_MAX, 1, 0, 1),
+        Cap(MWIN_HID_PAGE_BUTTON, 9, 1, 1, 0, 1),
+    };
+    CHECK(mwinHidMeasure(all, 3, nullptr, 0).buttons == 65536,
+          "a page's distinct usages at most, and a backwards range none");
+}
+
 static void TestButtons(void)
 {
-    mwinHidControls hid = {0};
+    Rooms rooms;
     const mwinHidCap caps[] = {
         Cap(MWIN_HID_PAGE_BUTTON, 3, 3, 1, 0, 1),
         Cap(MWIN_HID_PAGE_BUTTON, 1, 2, 1, 0, 1),
         Cap(MWIN_HID_PAGE_GENERIC, 0x30, 0x30, 8, 0, 255),
         Cap(MWIN_HID_PAGE_BUTTON, 2, 2, 1, 0, 1),
     };
+    mwinHidControls hid = Controls(&rooms, caps, 4);
     mwinHidAddButtons(&hid, caps, 4);
     CHECK(hid.controls.buttonCount == 3 && hid.buttons[0] == 1 && hid.buttons[1] == 2 &&
               hid.buttons[2] == 3,
@@ -55,17 +106,20 @@ static void TestButtons(void)
     mwinHidSetButtons(&hid, down, 0);
     CHECK(!hid.controls.buttons[0] && !hid.controls.buttons[2], "a report of none up");
 
-    mwinHidControls many = {0};
+    Rooms manyRooms;
     const mwinHidCap range = Cap(MWIN_HID_PAGE_BUTTON, 1, 100, 1, 0, 1);
+    mwinHidControls many = Controls(&manyRooms, &range, 1);
     mwinHidAddButtons(&many, &range, 1);
-    CHECK(many.controls.buttonCount == MWIN_PAD_NUMBERED_BUTTONS &&
-              many.buttons[MWIN_PAD_NUMBERED_BUTTONS - 1] == MWIN_PAD_NUMBERED_BUTTONS,
-          "buttons up to the numbering's limit");
+    const uint16_t last = 100;
+    mwinHidSetButtons(&many, &last, 1);
+    CHECK(many.controls.buttonCount == 100 && many.buttons[99] == 100 &&
+              many.controls.buttons[99] && !many.controls.buttons[98],
+          "a hundred buttons, every one numbered and read");
 }
 
 static void TestValues(void)
 {
-    mwinHidControls hid = {0};
+    Rooms rooms;
     // In the descriptor's order: X, Y, Z, Rz, a hat, Rx, Ry, a vendor's,
     // a slider, a dial, a wheel; the wheel is a third slider.
     const mwinHidCap caps[] = {
@@ -76,15 +130,17 @@ static void TestValues(void)
         Cap(0xFF00, 0x20, 0x20, 8, 0, 255),
         Cap(MWIN_HID_PAGE_GENERIC, 0x36, 0x38, 8, 0, -1),
     };
+    mwinHidControls hid = Controls(&rooms, caps, 6);
     mwinHidAddValues(&hid, caps, 6);
-    static const uint16_t order[] = {0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37};
-    bool ordered = hid.controls.axisCount == 8;
-    for (int i = 0; ordered && i < 8; i++)
+    static const uint16_t order[] = {0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38};
+    bool ordered = hid.controls.axisCount == 9;
+    for (int i = 0; ordered && i < 9; i++)
     {
         ordered = hid.axes[i].usage == order[i];
     }
     CHECK(ordered && hid.controls.hatCount == 1 && hid.hats[0].usage == 0x39,
-          "the axes from X in usage order, two sliders and no third, the hat apart");
+          "the axes from X in usage order, two sliders, then the third after them, the hat "
+          "apart");
     CHECK(hid.axes[6].minimum == 0 && hid.axes[6].maximum == 255,
           "a range whose maximum reads below its minimum as its bits' unsigned range");
 
@@ -101,27 +157,29 @@ static void TestValues(void)
     bool stepped = true;
     for (uint32_t value = 0; value < 8; value++)
     {
-        mwinHidSetValue(&hid, 8, value);
+        mwinHidSetValue(&hid, 9, value);
         stepped = stepped && hid.controls.hats[0] == steps[value];
     }
-    mwinHidSetValue(&hid, 8, 8);
+    mwinHidSetValue(&hid, 9, 8);
     CHECK(stepped && hid.controls.hats[0] == 0,
           "a hat's eight steps clockwise from up, and a value outside its range centred");
 
-    mwinHidControls before = hid;
-    mwinHidSetValue(&hid, 9, 1);
+    Rooms before = rooms;
+    mwinHidSetValue(&hid, 10, 1);
     mwinHidSetValue(&hid, UINT32_MAX, 1);
-    CHECK(memcmp(&before, &hid, sizeof(hid)) == 0, "an index past the controls read as nothing");
+    CHECK(memcmp(&before, &rooms, sizeof(rooms)) == 0,
+          "an index past the controls read as nothing");
 }
 
 // Ranges as wide as 32 bits.
 static void TestWide(void)
 {
-    mwinHidControls hid = {0};
+    Rooms rooms;
     const mwinHidCap caps[] = {
         Cap(MWIN_HID_PAGE_GENERIC, 0x30, 0x30, 32, INT32_MIN, INT32_MAX),
         Cap(MWIN_HID_PAGE_GENERIC, 0x39, 0x39, 32, INT32_MIN, INT32_MAX),
     };
+    mwinHidControls hid = Controls(&rooms, caps, 2);
     mwinHidAddValues(&hid, caps, 2);
     mwinHidSetValue(&hid, 0, (uint32_t)INT32_MIN);
     float least = hid.controls.axes[0];
@@ -149,6 +207,7 @@ static void TestReports(void)
 
 int main(void)
 {
+    TestMeasure();
     TestButtons();
     TestValues();
     TestWide();

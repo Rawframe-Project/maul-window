@@ -77,8 +77,11 @@ typedef struct mwinHidPad
     // The HID parser's data of the device, the context's memory.
     PHIDP_PREPARSED_DATA preparsed;
     size_t preparsedBytes;
-    // Its controls, numbered.
+    // Its controls, numbered, in rooms of the context's memory as large as
+    // its capabilities name.
     mwinHidControls hid;
+    void* rooms;
+    size_t roomBytes;
 } mwinHidPad;
 
 typedef struct mwinWin32Hid

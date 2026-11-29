@@ -38,6 +38,7 @@ backend_web: allocator backend core web web_clipboard web_cursor web_drop web_in
 backend_win32: allocator backend core key_reach win32 win32_dialog win32_drop win32_input win32_occlusion win32_output win32_pad win32_services win32_system win32_touch_keyboard win32_window
 backend_x11: allocator backend core key_reach monotonic x11 x11_api x11_clipboard x11_cursor x11_drop x11_input x11_output x11_reply x11_resources x11_window
 base:
+caption:
 chrome: core
 clicks:
 clipboard: allocator clipboard_data core utf8
@@ -125,7 +126,7 @@ wayland_clipboard_read: clipboard_data core monotonic selection_reads wayland wa
 wayland_drop: core monotonic uri_list wayland wayland_api wayland_pipe
 wayland_pipe: allocator core
 wayland_cursor: core cursor icon wayland wayland_api
-wayland_frame: chrome core wayland wayland_api wayland_cursor
+wayland_frame: caption chrome core wayland wayland_api wayland_cursor
 wayland_icon: core icon wayland wayland_api
 wayland_keyboard: core evdev wayland wayland_api xkb_api xkb_keyboard
 wayland_output: core wayland wayland_api

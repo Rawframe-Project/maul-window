@@ -6,7 +6,9 @@
 // - a window made maximized asks the compositor for it, and has focus
 //   once configured activated;
 // - a largest size with a free height leaves the height free;
-// - a configure that changes the height alone resizes the window;
+// - a configure that changes the height alone resizes the window, and
+//   its frame, with no viewporter, has its caption drawn whole at its
+//   width and its buttons over the caption's right end;
 // - suspended, the window is occluded; neither activated nor suspended,
 //   it loses the focus and is revealed;
 // - minimized, it stays so through a configure that does not activate
@@ -234,8 +236,20 @@ static void Advance(Program* program, mwinContext* context)
         break;
     }
     case phaseOccluded:
+    {
+        // The frame's requests for the new size came before the
+        // suspended configure was answered.
+        SurfaceState caption =
+            ServerSurfaceOf(program->server, ServerPartAt(program->server, 0, -CAPTION));
+        SurfaceState buttons = ServerSurfaceOf(
+            program->server, ServerPartAt(program->server, 640 - 3 * CAPTION, -CAPTION));
+        CHECK(caption.width == 640 && caption.height == CAPTION && caption.destinationWidth == 0 &&
+                  (caption.pixel == 0xFFEBEBEBu || caption.pixel == 0xFF2B2B2Bu) &&
+                  buttons.width == 3 * CAPTION && buttons.height == CAPTION,
+              "without the viewporter, the caption is drawn whole, the buttons over its end");
         Configure(program, 0, 0, nullptr, 0);
         break;
+    }
     case phaseUnfocused:
         CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeMinimized, nullptr) ==
                   mwin_success,

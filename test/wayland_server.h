@@ -1484,6 +1484,20 @@ static inline Shell ServerShell(Server* server)
     return shell;
 }
 
+// What a surface was last given; all zero for a surface the server
+// keeps nothing of.
+static inline SurfaceState ServerSurfaceOf(Server* server, struct wl_resource* surface)
+{
+    pthread_mutex_lock(&server->lock);
+    SurfaceState state = {0};
+    for (int i = 0; i < SERVER_SURFACES && surface != nullptr; i++)
+    {
+        state = server->surfaces[i].surface == surface ? server->surfaces[i] : state;
+    }
+    pthread_mutex_unlock(&server->lock);
+    return state;
+}
+
 // The subsurface placed at a point relative to its parent, or NULL.
 static inline struct wl_resource* ServerPartAt(Server* server, int32_t x, int32_t y)
 {

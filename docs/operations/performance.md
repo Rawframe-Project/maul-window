@@ -45,13 +45,13 @@ Recorded on an AMD Ryzen 9 9950X, Ubuntu 24.04 under WSL 2, clang 20, Release, w
 | frame, X11 | 0.52, 0.51 us | 0.77, 0.79 us | 0.54, 0.51 us | 0.96, 1.00 |
 | frame, Wayland | 0.41, 0.42 us | 0.41, 0.42 us | 0.43, 0.43 us | 1.01, 1.01 |
 | create, X11 | 332, 281 us | 3,995, 3,923 us | 1,159, 1,091 us | 0.29, 0.26 |
-| create, Wayland | 464, 441 us | 739, 650 us | 107, 97 us | 4.35, 4.52 |
+| create, Wayland | 132, 133 us | 599, 699 us | 100, 95 us | 1.32, 1.40 |
 | keys, X11, an event | 1.81, 1.78 us | 3.13, 3.05 us | 1.72, 1.61 us | 1.05, 1.10 |
 | mouse, X11, a motion | 0.74, 0.67 us | 1.82, 1.62 us | 0.51, 0.52 us | 1.45, 1.29 |
 | pad, a button change | not measured | not measured | not measured | |
 | lookup | 0.013, 0.013 us | 3.67, 3.56 us | none | 0.004, 0.004 |
 
-Times moved by up to 50 % between runs, as other jobs came and went; the order of the libraries did not. The frame rows are from two later runs on the same machine, after [#560](https://github.com/Rawframe-Project/maul-window/issues/560) stopped an idle frame reading and dispatching the session bus; before it, an idle frame took 0.80 and 0.84 us on X11 and 0.66 and 0.71 us on Wayland, 1.13 to 1.44 times the fastest rival's. The mouse row is from two later runs on the same machine, after [#561](https://github.com/Rawframe-Project/maul-window/issues/561) stopped every motion arriving twice; before it, a motion took 1.76 and 1.78 us.
+Times moved by up to 50 % between runs, as other jobs came and went; the order of the libraries did not. The frame rows are from two later runs on the same machine, after [#560](https://github.com/Rawframe-Project/maul-window/issues/560) stopped an idle frame reading and dispatching the session bus; before it, an idle frame took 0.80 and 0.84 us on X11 and 0.66 and 0.71 us on Wayland, 1.13 to 1.44 times the fastest rival's. The mouse row is from two later runs on the same machine, after [#561](https://github.com/Rawframe-Project/maul-window/issues/561) stopped every motion arriving twice; before it, a motion took 1.76 and 1.78 us. The Wayland create row is from two later runs, after [#562](https://github.com/Rawframe-Project/maul-window/issues/562) stopped drawing the frame's caption and margins whole; before it, a window took 464 and 441 us.
 
 ## Targets
 
@@ -60,7 +60,7 @@ Maul Window aims to be no slower than the fastest rival doing the same work on t
 | Target | Met | Issue |
 |---|---|---|
 | An idle frame no slower than the fastest rival's | Yes (0.96 to 1.01) | |
-| Making a window no slower than the fastest rival | X11 yes (0.29, 0.26), Wayland no (4.35, 4.52) | [#562](https://github.com/Rawframe-Project/maul-window/issues/562) |
+| Making a window no slower than the fastest rival | X11 yes (0.29, 0.26), Wayland no (1.32, 1.40) | [#572](https://github.com/Rawframe-Project/maul-window/issues/572) |
 | A key event no slower than the fastest rival's | No (1.05, 1.10) | [#563](https://github.com/Rawframe-Project/maul-window/issues/563) |
 | A pointer motion no slower than the fastest rival's | No (1.45, 1.29) | [#568](https://github.com/Rawframe-Project/maul-window/issues/568) |
 | A raw gamepad's button change no slower than the fastest rival's | Not measured | |

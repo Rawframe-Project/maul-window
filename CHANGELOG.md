@@ -5,6 +5,36 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.16.0](https://github.com/Rawframe-Project/maul-window/compare/v0.15.2...v0.16.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **gamepad:** read a raw gamepad's buttons and axes by number ([#557](https://github.com/Rawframe-Project/maul-window/issues/557))
+* **core:** let a window's text limit pass 64 KiB ([#556](https://github.com/Rawframe-Project/maul-window/issues/556))
+* **services:** answer a message box with the button chosen ([#554](https://github.com/Rawframe-Project/maul-window/issues/554))
+
+### Added
+
+* **core:** let a window's text limit pass 64 KiB ([#556](https://github.com/Rawframe-Project/maul-window/issues/556)) ([afe5af7](https://github.com/Rawframe-Project/maul-window/commit/afe5af7d7e8e4636a926c8bbe273d2574c810044))
+* **gamepad:** read a raw gamepad's buttons and axes by number ([#557](https://github.com/Rawframe-Project/maul-window/issues/557)) ([d94a266](https://github.com/Rawframe-Project/maul-window/commit/d94a2661640112709308db75b88b208556db8ce9))
+* **gamepad:** read every control a raw gamepad has ([#558](https://github.com/Rawframe-Project/maul-window/issues/558)) ([2cd6fe1](https://github.com/Rawframe-Project/maul-window/commit/2cd6fe19596c749925104fba4389ee3f8b3d854e))
+* **services:** answer a message box with the button chosen ([#554](https://github.com/Rawframe-Project/maul-window/issues/554)) ([d42b5c8](https://github.com/Rawframe-Project/maul-window/commit/d42b5c8419094a0a963485fa1c2186be5eae0db3))
+
+
+### Fixed
+
+* **ios:** keep an input method's selection past its text as the caret ([#548](https://github.com/Rawframe-Project/maul-window/issues/548)) ([8eb299f](https://github.com/Rawframe-Project/maul-window/commit/8eb299fc8fed3e09e6d06203b500db02181f9211))
+* **macos:** keep an input method's selection past its text as the caret ([#550](https://github.com/Rawframe-Project/maul-window/issues/550)) ([9a4f7af](https://github.com/Rawframe-Project/maul-window/commit/9a4f7af2c84b73f1727fd5dff91022b900fd6896))
+* **macos:** read only the files a drop delivers ([#546](https://github.com/Rawframe-Project/maul-window/issues/546)) ([4a865da](https://github.com/Rawframe-Project/maul-window/commit/4a865daabc2ef632bed60d3372ca225048f8dcf4))
+* **wayland:** hold a pen's pressure and tilt to their ranges ([#541](https://github.com/Rawframe-Project/maul-window/issues/541)) ([0001ed6](https://github.com/Rawframe-Project/maul-window/commit/0001ed6c7491d9babf1590f8fd8fc933ab2eb6f5)), closes [#540](https://github.com/Rawframe-Project/maul-window/issues/540)
+* **wayland:** keep a compositor's huge scale or size from overflowing ([#535](https://github.com/Rawframe-Project/maul-window/issues/535)) ([27414bb](https://github.com/Rawframe-Project/maul-window/commit/27414bb4befae7631126539372ed07079cea0b67)), closes [#533](https://github.com/Rawframe-Project/maul-window/issues/533)
+* **wayland:** leave a reset in place of a touch past those followed ([#544](https://github.com/Rawframe-Project/maul-window/issues/544)) ([e92c480](https://github.com/Rawframe-Project/maul-window/commit/e92c480d74707235b31d9ca5354177d72874ead7)), closes [#543](https://github.com/Rawframe-Project/maul-window/issues/543)
+* **wayland:** leave out a keymap whose file is shorter than its size ([#531](https://github.com/Rawframe-Project/maul-window/issues/531)) ([6771283](https://github.com/Rawframe-Project/maul-window/commit/6771283556f21a23214a5240d284268e2022420e)), closes [#530](https://github.com/Rawframe-Project/maul-window/issues/530)
+* **wayland:** read a keymap the compositor cannot shrink meanwhile ([#536](https://github.com/Rawframe-Project/maul-window/issues/536)) ([0ecd9f5](https://github.com/Rawframe-Project/maul-window/commit/0ecd9f5d764171d49c9c010565135dad382c1f09)), closes [#532](https://github.com/Rawframe-Project/maul-window/issues/532)
+* **wayland:** refuse a keymap past MWIN_MAX_KEYMAP_BYTES ([#542](https://github.com/Rawframe-Project/maul-window/issues/542)) ([7fec6b3](https://github.com/Rawframe-Project/maul-window/commit/7fec6b32eddd4a7c4996ae93a1fd44aa944bf514)), closes [#537](https://github.com/Rawframe-Project/maul-window/issues/537)
+* **wayland:** sum a frame's wheel steps in 64 bits ([#539](https://github.com/Rawframe-Project/maul-window/issues/539)) ([ba6fd43](https://github.com/Rawframe-Project/maul-window/commit/ba6fd43b5b29c4ea272ff1f6b48f4821153f95a1)), closes [#538](https://github.com/Rawframe-Project/maul-window/issues/538)
+
 ## [0.15.2](https://github.com/Rawframe-Project/maul-window/compare/v0.15.1...v0.15.2) (2026-11-28)
 
 ### Fixed

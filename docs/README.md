@@ -26,4 +26,5 @@
 - [Development](operations/development.md): toolchain, building each platform, generated files, vendored data, fuzz findings.
 - [Checks](operations/checks.md): the local tiers, the test labels, the CI jobs and their budgets.
 - [Test environments](operations/test-environments.md): the display fixture, stand-ins, simulators, emulators and browsers.
+- [Performance](operations/performance.md): Maul Window against SDL3 and GLFW on the same work, and the targets.
 - [Release](operations/release.md).

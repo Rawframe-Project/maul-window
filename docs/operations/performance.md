@@ -1,0 +1,69 @@
+# Performance
+
+How fast Maul Window does its work next to the libraries a program would otherwise use for the same work, SDL3 and GLFW, and the targets it holds itself to. `tools/compare/` measures it against them.
+
+- [What is compared](#what-is-compared)
+- [Running the comparison](#running-the-comparison)
+- [Results](#results)
+- [Targets](#targets)
+
+## What is compared
+
+Each library has a harness of its own (`tools/compare/compare_maul.c`, `compare_sdl3.c`, `compare_glfw.c`), a program that runs that library's loop as a game would. Once a frame, after the library has read the window system and the program has drained what it reported, the harness calls the shared driver (`tools/compare/bench.h`), which times the frames. Input comes from the injector (`tools/compare/inject.c`), a separate process that feeds it through the window system's own paths, so that each library reads it as it reads a user's and none of the injector's work falls in a timed frame. The cases:
+
+| Case | What one step is | Window systems |
+|---|---|---|
+| `frame` | One frame with one window shown and nothing happening: the library's own cost a frame. | X11, Wayland |
+| `create` | A 1280 by 1024 window made, shown and destroyed, from the call until the library says it shows: Maul Window's `mwin_eventShown`, SDL's `SDL_CreateWindow` returning (it waits for the window to map, or for its first configure), GLFW's `glfwCreateWindow` returning (the same). | X11, Wayland |
+| `keys` | 32 key events, 16 letter keys pressed and released through XTEST and waiting before a frame: the frame after them, less a frame after nothing. | X11 |
+| `mouse` | 32 pointer motions through XTEST, timed the same way. | X11 |
+| `pad` | 16 button changes of a raw joystick made through `/dev/uinput`, timed the same way. | X11 |
+| `lookup` | A gamepad's mapping found in the library's database by bus, vendor, product and version: 48 devices both databases hold and 16 neither does. | none |
+
+Frames with a batch alternate with frames without one, 400 of each, and the result is the difference of their medians over the batch's events. Each case also prints how many of a batch's events the library reported. Motions may be merged; no library merged any. A key press's text is worked out by every library. SDL is Release with its own flags, with the video and gamepad subsystems on, as a game's are, so its pump reads its joysticks too; GLFW is Release with its own flags, windows without a graphics context (`GLFW_NO_API`), and it reads a joystick when the program asks, which the pad case does once a frame. Maul Window is built from the checkout as it ships.
+
+GLFW looks a mapping up only for a connected joystick, so it has no lookup step. SDL's `SDL_GetGamepadMappingForGUID` hands back a string the program frees, which its step does: the lookup a program can make. Maul Window's step is `mwinFindPadMapping`, which the backends call.
+
+## Running the comparison
+
+```sh
+tools/compare/run.sh             # every case; writes out/compare/results.txt
+tools/compare/run.sh 'frame'     # the cases whose name matches
+COMPARE_WRAP="valgrind --tool=callgrind" tools/compare/run.sh keys   # where the time goes
+```
+
+It runs on Linux (on Windows, in the workspace's WSL distribution through its `tools/linux.sh`) with clang 20. It starts a private Xvfb and headless weston through the display fixture (`tools/test_display.sh`) and a private session bus with nothing to start on demand, and stops them at the end. No harness reaches the user's display or buses. Run it on a quiet machine, through the workspace's heavy-job wrapper. Timings are never a CI gate, and CI does not build `tools/compare/`. Every rival is fetched at a fixed commit in `tools/compare/CMakeLists.txt`. `tools/compare/pick_devices.py` picks the lookup's devices from both databases.
+
+The pad case needs a writable `/dev/uinput` and the kernel's event devices in `/dev/input`. WSL 2's kernel has no `/dev/input`, so the case runs only on a Linux machine with them.
+
+## Results
+
+Recorded on an AMD Ryzen 9 9950X, Ubuntu 24.04 under WSL 2, clang 20, Release, while other jobs ran on the machine (load about 15): two runs, each cell the median time of a step. The ratio is Maul Window's time over the fastest rival's for the same step in the same run, so above 1 means Maul Window is slower.
+
+| Case | Maul Window | SDL 3.4.20 | GLFW 3.5.1 | Ratio |
+|---|---|---|---|---|
+| frame, X11 | 0.80, 0.84 us | 0.90, 0.96 us | 0.71, 0.63 us | 1.13, 1.33 |
+| frame, Wayland | 0.66, 0.71 us | 0.50, 0.56 us | 0.58, 0.49 us | 1.31, 1.44 |
+| create, X11 | 332, 281 us | 3,995, 3,923 us | 1,159, 1,091 us | 0.29, 0.26 |
+| create, Wayland | 464, 441 us | 739, 650 us | 107, 97 us | 4.35, 4.52 |
+| keys, X11, an event | 1.81, 1.78 us | 3.13, 3.05 us | 1.72, 1.61 us | 1.05, 1.10 |
+| mouse, X11, a motion | 1.76, 1.78 us | 3.07, 2.75 us | 0.97, 0.76 us | 1.81, 2.34 |
+| pad, a button change | not measured | not measured | not measured | |
+| lookup | 0.013, 0.013 us | 3.67, 3.56 us | none | 0.004, 0.004 |
+
+Times moved by up to 50 % between runs, as other jobs came and went; the order of the libraries did not. On the user's real session bus, where other programs talk, Maul Window's idle X11 frame measured 1.04 and 1.08 us.
+
+## Targets
+
+Maul Window aims to be no slower than the fastest rival doing the same work on the same machine.
+
+| Target | Met | Issue |
+|---|---|---|
+| An idle frame no slower than the fastest rival's | No (1.13 to 1.44) | [#560](https://github.com/Rawframe-Project/maul-window/issues/560) |
+| Making a window no slower than the fastest rival | X11 yes (0.29, 0.26), Wayland no (4.35, 4.52) | [#562](https://github.com/Rawframe-Project/maul-window/issues/562) |
+| A key event no slower than the fastest rival's | No (1.05, 1.10) | [#563](https://github.com/Rawframe-Project/maul-window/issues/563) |
+| A pointer motion no slower than the fastest rival's | No (1.81, 2.34) | [#561](https://github.com/Rawframe-Project/maul-window/issues/561) |
+| A raw gamepad's button change no slower than the fastest rival's | Not measured | |
+| A mapping lookup no slower than the fastest rival's | Yes (0.004) | |
+
+When a change moves a row, run `tools/compare/run.sh` for its cases, quote both runs in the pull request, and record the row here.

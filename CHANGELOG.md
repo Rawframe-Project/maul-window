@@ -7,33 +7,116 @@ may change the API, the ABI and the behavior.
 
 ## [0.16.0](https://github.com/Rawframe-Project/maul-window/compare/v0.15.2...v0.16.0) (2026-11-29)
 
+This release holds the API changes ruled on in the last review of the
+headers before 1.0, so that the types 1.x keeps have no fixed ceiling
+a program could outgrow.
 
-### ⚠ BREAKING CHANGES
+The iOS device check, that a window shows no flash against the launch
+screen before its first frame, is waived by the owner for this
+release, which ships on the iOS simulator suite: its iOS changes (the
+message box's answer and the input method's selection) leave the
+launch and the first frame alone.
 
-* **gamepad:** read a raw gamepad's buttons and axes by number ([#557](https://github.com/Rawframe-Project/maul-window/issues/557))
-* **core:** let a window's text limit pass 64 KiB ([#556](https://github.com/Rawframe-Project/maul-window/issues/556))
-* **services:** answer a message box with the button chosen ([#554](https://github.com/Rawframe-Project/maul-window/issues/554))
+### Changed
 
-### Added
+- **Breaking:** `mwinShowMessageBox` reports which button answered
+  the box as an `mwinMessageAnswer` in `answerOut`, instead of
+  `bool* acceptedOut`. The answers are `mwin_answerOk`,
+  `mwin_answerCancel`, `mwin_answerYes`, `mwin_answerNo`, and
+  `mwin_answerClosed` for a box closed without a button. A program's
+  old `accepted` is `answer == mwin_answerOk || answer ==
+  mwin_answerYes`. A closed Yes/No box no longer reads as No. On
+  Windows, Escape and the close button answer Cancel, or OK in a box
+  with OK alone, and a Yes/No box offers neither. On X11, Escape and
+  the close button answer `mwin_answerClosed`. On macOS a modal session
+  ended without a button, and on iOS an alert the system takes away,
+  answer `mwin_answerClosed`
+  ([#554](https://github.com/Rawframe-Project/maul-window/pull/554)).
+- **Breaking:** `mwinLimits.textBytesPerWindow` is a `uint32_t`
+  instead of a `uint16_t`, so a window can take more than 64 KiB of
+  text. Because the limit also bounds a single commit or composition,
+  a long paste or dictation from an Android keyboard no longer becomes
+  a reset. The default stays 4,096. `MWIN_MAX_TEXT_BYTES_PER_WINDOW`
+  (0x7FFFFFFE) names the limit's bound, and `mwinRun` refuses a value
+  past it with `mwin_errorLimit`. A program that keeps the limit in a
+  16-bit variable widens it
+  ([#556](https://github.com/Rawframe-Project/maul-window/pull/556)).
+- **Breaking:** a raw gamepad's controls are read by number, as many
+  as it has, up to two new limits: `mwinLimits.rawButtonsPerGamepad`
+  (64 by default) and `rawAxesPerGamepad` (16 by default). Before, a
+  raw pad gave at most 32 buttons and 16 axes, in
+  `mwinGamepadState`.
+  - `mwinGamepadState` holds only a mapped pad's controls, and is all
+    0 for a raw pad.
+  - `mwinGamepad_GetRawButtons` and `mwinGamepad_GetRawAxes` read a
+    raw pad's controls by number.
+  - `mwinGamepadInfo.rawButtonCount` and `rawAxisCount`, now
+    `uint32_t`, say how many controls it has, within the limits.
+  - Button and axis records name a raw control by number past 32 and
+    16.
+  - `MWIN_GAMEPAD_RAW_BUTTONS` and `MWIN_GAMEPAD_RAW_AXES` are gone.
+  - On the test platform, `mwinGamepad_SetTestButton` and
+    `mwinGamepad_SetTestAxis` take any number.
 
-* **core:** let a window's text limit pass 64 KiB ([#556](https://github.com/Rawframe-Project/maul-window/issues/556)) ([afe5af7](https://github.com/Rawframe-Project/maul-window/commit/afe5af7d7e8e4636a926c8bbe273d2574c810044))
-* **gamepad:** read a raw gamepad's buttons and axes by number ([#557](https://github.com/Rawframe-Project/maul-window/issues/557)) ([d94a266](https://github.com/Rawframe-Project/maul-window/commit/d94a2661640112709308db75b88b208556db8ce9))
-* **gamepad:** read every control a raw gamepad has ([#558](https://github.com/Rawframe-Project/maul-window/issues/558)) ([2cd6fe1](https://github.com/Rawframe-Project/maul-window/commit/2cd6fe19596c749925104fba4389ee3f8b3d854e))
-* **services:** answer a message box with the button chosen ([#554](https://github.com/Rawframe-Project/maul-window/issues/554)) ([d42b5c8](https://github.com/Rawframe-Project/maul-window/commit/d42b5c8419094a0a963485fa1c2186be5eae0db3))
+  A program that read a raw pad from `mwinGamepadState` reads it with
+  the new calls instead
+  ([#557](https://github.com/Rawframe-Project/maul-window/pull/557)).
+- Every platform reads every control a raw gamepad has, so raising
+  the two limits reaches them all. Before, a platform read at most a
+  fixed number of controls of its own:
+  - Linux and Windows: 64 buttons, 16 axes and 4 hats;
+  - Windows: also only the first 32 Button and 32 Generic Desktop
+    capabilities of a pad's descriptor;
+  - Android: 16 axes;
+  - the web: 32 buttons and 16 axes.
 
+  On Linux, a raw pad's axes past the hats' codes (`ABS_MISC` and up)
+  are now reported, numbered as SDL numbers them, before the axes of
+  its hats
+  ([#558](https://github.com/Rawframe-Project/maul-window/pull/558)).
 
 ### Fixed
 
-* **ios:** keep an input method's selection past its text as the caret ([#548](https://github.com/Rawframe-Project/maul-window/issues/548)) ([8eb299f](https://github.com/Rawframe-Project/maul-window/commit/8eb299fc8fed3e09e6d06203b500db02181f9211))
-* **macos:** keep an input method's selection past its text as the caret ([#550](https://github.com/Rawframe-Project/maul-window/issues/550)) ([9a4f7af](https://github.com/Rawframe-Project/maul-window/commit/9a4f7af2c84b73f1727fd5dff91022b900fd6896))
-* **macos:** read only the files a drop delivers ([#546](https://github.com/Rawframe-Project/maul-window/issues/546)) ([4a865da](https://github.com/Rawframe-Project/maul-window/commit/4a865daabc2ef632bed60d3372ca225048f8dcf4))
-* **wayland:** hold a pen's pressure and tilt to their ranges ([#541](https://github.com/Rawframe-Project/maul-window/issues/541)) ([0001ed6](https://github.com/Rawframe-Project/maul-window/commit/0001ed6c7491d9babf1590f8fd8fc933ab2eb6f5)), closes [#540](https://github.com/Rawframe-Project/maul-window/issues/540)
-* **wayland:** keep a compositor's huge scale or size from overflowing ([#535](https://github.com/Rawframe-Project/maul-window/issues/535)) ([27414bb](https://github.com/Rawframe-Project/maul-window/commit/27414bb4befae7631126539372ed07079cea0b67)), closes [#533](https://github.com/Rawframe-Project/maul-window/issues/533)
-* **wayland:** leave a reset in place of a touch past those followed ([#544](https://github.com/Rawframe-Project/maul-window/issues/544)) ([e92c480](https://github.com/Rawframe-Project/maul-window/commit/e92c480d74707235b31d9ca5354177d72874ead7)), closes [#543](https://github.com/Rawframe-Project/maul-window/issues/543)
-* **wayland:** leave out a keymap whose file is shorter than its size ([#531](https://github.com/Rawframe-Project/maul-window/issues/531)) ([6771283](https://github.com/Rawframe-Project/maul-window/commit/6771283556f21a23214a5240d284268e2022420e)), closes [#530](https://github.com/Rawframe-Project/maul-window/issues/530)
-* **wayland:** read a keymap the compositor cannot shrink meanwhile ([#536](https://github.com/Rawframe-Project/maul-window/issues/536)) ([0ecd9f5](https://github.com/Rawframe-Project/maul-window/commit/0ecd9f5d764171d49c9c010565135dad382c1f09)), closes [#532](https://github.com/Rawframe-Project/maul-window/issues/532)
-* **wayland:** refuse a keymap past MWIN_MAX_KEYMAP_BYTES ([#542](https://github.com/Rawframe-Project/maul-window/issues/542)) ([7fec6b3](https://github.com/Rawframe-Project/maul-window/commit/7fec6b32eddd4a7c4996ae93a1fd44aa944bf514)), closes [#537](https://github.com/Rawframe-Project/maul-window/issues/537)
-* **wayland:** sum a frame's wheel steps in 64 bits ([#539](https://github.com/Rawframe-Project/maul-window/issues/539)) ([ba6fd43](https://github.com/Rawframe-Project/maul-window/commit/ba6fd43b5b29c4ea272ff1f6b48f4821153f95a1)), closes [#538](https://github.com/Rawframe-Project/maul-window/issues/538)
+- On iOS and macOS, an input method's selected range that does not lie
+  within its marked text is taken as the caret at the end of the text.
+  Before, a range near the end of `NSUInteger`'s span wrapped: the
+  preedit record's selection was one the input method never gave, and
+  on iOS, replacing that range ended the program with
+  `NSRangeException`. A third-party keyboard or input method can hand
+  over such a range
+  ([#548](https://github.com/Rawframe-Project/maul-window/pull/548),
+  [#550](https://github.com/Rawframe-Project/maul-window/pull/550)).
+- On macOS, a drop reads the file URLs of at most `droppedFiles`
+  items, the files the drop can deliver, and is marked truncated past
+  them. Before, it read every item of the drag's pasteboard on the
+  main thread, however many the dragging program put in
+  ([#546](https://github.com/Rawframe-Project/maul-window/pull/546)).
+- On Wayland, a keymap the compositor hands over no longer ends the
+  program with SIGBUS when its size claims more than its file holds,
+  or when the compositor shrinks the file while the library reads it.
+  A keymap past the new `MWIN_MAX_KEYMAP_BYTES` (4 MiB, in `input.h`)
+  is left out, and the layout stays as it was. Before, an unsealed
+  sparse file of a few GiB made the library copy all of it
+  ([#531](https://github.com/Rawframe-Project/maul-window/pull/531),
+  [#536](https://github.com/Rawframe-Project/maul-window/pull/536),
+  [#542](https://github.com/Rawframe-Project/maul-window/pull/542)).
+- On Wayland, a compositor's huge scale or size no longer overflows.
+  Before, a fractional scale near `UINT32_MAX` left theme cursors
+  unshown, and a huge buffer scale or window size made the window's
+  frame draw past its buffer. A configure size past what a window's
+  size holds is taken as no size
+  ([#535](https://github.com/Rawframe-Project/maul-window/pull/535)).
+- On Wayland, a frame's wheel steps are summed in 64 bits, so a frame
+  of several huge steps no longer overflows
+  ([#539](https://github.com/Rawframe-Project/maul-window/pull/539)).
+- On Wayland, a pen's pressure is held to 0..1 and its tilts within
+  90 degrees of upright, as on X11. Before, the compositor's values
+  passed through
+  ([#541](https://github.com/Rawframe-Project/maul-window/pull/541)).
+- On Wayland, a touch that goes down while 16 are already followed
+  leaves `mwin_eventInputStateReset` in its place. Before, it was left
+  out silently
+  ([#544](https://github.com/Rawframe-Project/maul-window/pull/544)).
 
 ## [0.15.2](https://github.com/Rawframe-Project/maul-window/compare/v0.15.1...v0.15.2) (2026-11-28)
 

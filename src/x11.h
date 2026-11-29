@@ -280,6 +280,9 @@ struct mwinX11Platform
     // opcode, 0 without XInput 2 raw motion.
     uint8_t randrEvent;
     uint8_t xinputOpcode;
+    // Raw motion is selected on the root: while a window holds the
+    // cursor captured (mwinX11FollowRawMotion).
+    bool rawMotion;
     // XI 2.1: windows read the pointer through XI2, with the scroll
     // valuators of its devices (x11_scroll.h).
     bool smoothScroll;

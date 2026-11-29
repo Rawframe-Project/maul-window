@@ -333,6 +333,7 @@ void mwinX11DestroyWindow(mwinContext* context, uint32_t slot)
         platform->api.destroyWindow(platform->connection, window->window);
     }
     *window = (mwinX11Window){.monitor = -1, .modeRequest = -1};
+    mwinX11FollowRawMotion(platform);
     if (platform->keyboard.focus == (int32_t)slot)
     {
         platform->keyboard.focus = -1;

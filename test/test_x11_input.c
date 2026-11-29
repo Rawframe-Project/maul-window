@@ -12,7 +12,9 @@
 // images as XFixes reads it back, a hidden cursor, a confined one whose
 // grab another client then meets and that left the pointer where it
 // was, and a captured one kept in the middle, with XInput 2's raw
-// motion. Without DISPLAY the test is skipped (exit status 77).
+// motion, which the library selects on the root only while the cursor
+// is captured, as the X server reports the library's selection. Without
+// DISPLAY the test is skipped (exit status 77).
 
 #include "cursor_images.h"
 #include "test_harness.h"
@@ -29,6 +31,7 @@
 #include <unistd.h>
 #include <xcb/xcb.h>
 #include <xcb/xfixes.h>
+#include <xcb/xinput.h>
 #include <xcb/xtest.h>
 
 #define DEADLINE_NS 5000000000ull
@@ -111,6 +114,34 @@ static void Tap(Program* program, uint8_t keycode)
 {
     Fake(program, XCB_KEY_PRESS, keycode, 0, 0);
     Fake(program, XCB_KEY_RELEASE, keycode, 0, 0);
+}
+
+// Whether the library has raw motion selected on the root, as the X
+// server reports it. The server tells a client only its own
+// selections, so the request goes on the library's connection.
+static bool RawMotionSelected(const Program* program, mwinContext* context)
+{
+    mwinNativeHandles handles;
+    if (mwinWindow_GetNativeHandles(context, program->window, &handles) != mwin_success)
+    {
+        return false;
+    }
+    xcb_connection_t* connection = handles.handles.x11.connection;
+    xcb_input_xi_get_selected_events_reply_t* reply = xcb_input_xi_get_selected_events_reply(
+        connection, xcb_input_xi_get_selected_events(connection, program->root), nullptr);
+    bool selected = false;
+    xcb_input_event_mask_iterator_t masks =
+        reply != nullptr ? xcb_input_xi_get_selected_events_masks_iterator(reply)
+                         : (xcb_input_event_mask_iterator_t){0};
+    for (; reply != nullptr && masks.rem > 0; xcb_input_event_mask_next(&masks))
+    {
+        const uint32_t* mask = xcb_input_event_mask_mask(masks.data);
+        selected = selected || (masks.data->deviceid == XCB_INPUT_DEVICE_ALL_MASTER &&
+                                masks.data->mask_len > 0 &&
+                                (mask[0] & XCB_INPUT_XI_EVENT_MASK_RAW_MOTION) != 0);
+    }
+    free(reply);
+    return selected;
 }
 
 // Sends the window a core press and release of a button, as another
@@ -460,6 +491,7 @@ static void AdvancePointer(Program* program, mwinContext* context)
     case phaseCapture:
         CHECK(outcome == mwin_outcomeDone && !CanGrab(program), "captured: grabbed and hidden");
         CHECK(PointerAtSoon(program, 320, 240), "captured, the pointer kept in the middle");
+        CHECK(RawMotionSelected(program, context), "captured: raw motion selected on the root");
         // Relative motion, as a mouse makes it.
         Fake(program, XCB_MOTION_NOTIFY, 1, 5, -3);
         break;
@@ -475,6 +507,7 @@ static void AdvancePointer(Program* program, mwinContext* context)
     }
     case phaseUncapture:
         CHECK(outcome == mwin_outcomeDone && CanGrabSoon(program), "released: the grab goes");
+        CHECK(!RawMotionSelected(program, context), "released: raw motion no longer selected");
         break;
     default:
         break;
@@ -491,6 +524,8 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(mwinWindow_RequestFocus(context, program->window, nullptr) == mwin_success, "focus");
         break;
     case phaseFocus:
+        CHECK(!RawMotionSelected(program, context),
+              "no raw motion selected while no window holds the cursor captured");
         Fake(program, XCB_KEY_PRESS, KEYCODE_A, 0, 0);
         Fake(program, XCB_KEY_RELEASE, KEYCODE_A, 0, 0);
         break;

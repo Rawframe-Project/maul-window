@@ -438,22 +438,19 @@ void mwinX11StartRawMotion(mwinX11Platform* platform)
     {
         return;
     }
-    // Raw motion from the master devices, and the changes of every
-    // device.
-    const struct
-    {
-        xcb_input_event_mask_t head;
-        uint32_t mask;
-    } select[2] = {
-        {{XCB_INPUT_DEVICE_ALL_MASTER, 1}, XCB_INPUT_XI_EVENT_MASK_RAW_MOTION},
-        {{XCB_INPUT_DEVICE_ALL, 1},
-         XCB_INPUT_XI_EVENT_MASK_DEVICE_CHANGED | XCB_INPUT_XI_EVENT_MASK_HIERARCHY},
-    };
-    api->xiSelectEvents(platform->connection, platform->screen->root,
-                        platform->smoothScroll ? 2 : 1, &select[0].head);
     platform->xinputOpcode = extension->major_opcode;
+    // The changes of every device. Raw motion comes only while a window
+    // holds the cursor captured (mwinX11FollowRawMotion): selected
+    // always, every motion would arrive twice.
     if (platform->smoothScroll)
     {
+        const struct
+        {
+            xcb_input_event_mask_t head;
+            uint32_t mask;
+        } select = {{XCB_INPUT_DEVICE_ALL, 1},
+                    XCB_INPUT_XI_EVENT_MASK_DEVICE_CHANGED | XCB_INPUT_XI_EVENT_MASK_HIERARCHY};
+        api->xiSelectEvents(platform->connection, platform->screen->root, 1, &select.head);
         ReadDevices(platform);
     }
 }

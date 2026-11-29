@@ -50,12 +50,36 @@ typedef struct mwinWaylandFrame
     // The parts show, and the caption alone (maximized).
     bool shown;
     bool captionOnly;
+    // The buffers are the platform's stock (mwinWaylandFrameStock), not
+    // the window's own, and pool is null.
+    bool stocked;
     // The caption button under the pointer and the one pressed, or -1.
     int8_t hover;
     int8_t pressed;
     // The last press on the caption, for a double click.
     uint64_t captionPressNs;
 } mwinWaylandFrame;
+
+// The frame buffers every window of one image scale and theme shows
+// alike, with the viewporter: a clear pixel for the margins, the
+// caption's pixel, and the buttons with none under the pointer, for a
+// normal and a maximized window. Made, from one pool, for the first
+// window that can show them; a window of another scale or theme, one
+// narrower than the buttons, or one with a button under the pointer
+// draws its own. Kept while no window shows them, so that the next
+// window takes them as they are, and made anew for a window of another
+// scale or theme once no window shows them; freed with the backend.
+typedef struct mwinWaylandFrameStock
+{
+    struct wl_shm_pool* pool;
+    struct wl_buffer* clear;
+    struct wl_buffer* caption;
+    struct wl_buffer* buttons[2];
+    int32_t scale;
+    bool dark;
+    // The windows whose frame shows them.
+    uint32_t users;
+} mwinWaylandFrameStock;
 
 // A window's objects, and what the compositor proposed in the configure
 // sequence that is still open.
@@ -441,6 +465,7 @@ struct mwinWaylandPlatform
     bool failed;
     // One per window slot, and one per monitor slot.
     mwinWaylandWindow* windows;
+    mwinWaylandFrameStock frameStock;
     mwinWaylandOutput* outputs;
     // A NUL-terminated copy of a title, titleBytes + 1 bytes.
     char* title;
@@ -449,6 +474,10 @@ struct mwinWaylandPlatform
 // Shared memory of a size, mapped for writing: its descriptor, or -1
 // (wayland_frame.c).
 int mwinWaylandMapMemory(size_t bytes, void** memory);
+
+// Frees the frame buffers windows share (mwinWaylandFrameStock), when
+// the backend stops and no window shows them (wayland_frame.c).
+void mwinWaylandFreeFrameStock(mwinWaylandPlatform* platform);
 
 // The largest width or height a configure may give a window: its size
 // is a float (mwinSize), which holds every whole number up to 2^24 and

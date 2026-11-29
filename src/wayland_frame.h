@@ -10,7 +10,9 @@
 // system's theme; the buttons are a part of their own over the
 // caption's right end. With the viewporter, the caption and the margins
 // are a pixel each that a viewport stretches, and only the buttons are
-// drawn whole, so a new window does not draw its caption's width. The
+// drawn whole, so a new window does not draw its caption's width; the
+// buffers windows of one scale and theme show alike are kept and shared
+// (mwinWaylandFrameStock), so a new window usually draws nothing. The
 // window geometry takes in the caption, so the compositor's sizes are
 // the frame's and the content is smaller by the caption. A maximized
 // window keeps the caption alone; a full-screen one has no frame.

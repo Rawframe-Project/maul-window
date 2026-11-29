@@ -266,8 +266,136 @@ static void Present(mwinWaylandPlatform* platform, mwinWaylandWindow* window)
     }
 }
 
-// Draws the frame anew and shows it, then frees the last drawing, which
-// the compositor no longer shows.
+// Makes the stock for a scale and theme: false when wl_shm could not
+// describe its buttons or no memory was had.
+MWIN_NODISCARD static bool MakeStock(mwinWaylandPlatform* platform, int32_t scale, bool dark)
+{
+    const mwinWaylandApi* api = &platform->api;
+    mwinWaylandFrameStock* stock = &platform->frameStock;
+    int64_t wide = (int64_t)MWIN_FRAME_CAPTION * mwin_captionButtons * scale;
+    int64_t high = (int64_t)MWIN_FRAME_CAPTION * scale;
+    int64_t buttonBytes = wide * high * 4;
+    if (wide * 4 > INT32_MAX || buttonBytes > (INT32_MAX - 8) / 2)
+    {
+        return false;
+    }
+    int64_t bytes = 8 + 2 * buttonBytes;
+    void* memory = nullptr;
+    int fd = mwinWaylandMapMemory((size_t)bytes, &memory);
+    if (fd < 0)
+    {
+        return false;
+    }
+    stock->pool = (struct wl_shm_pool*)api->proxyMarshalFlags(
+        (struct wl_proxy*)platform->shm, WL_SHM_CREATE_POOL, &wl_shm_pool_interface,
+        mwinWlVersion(api, platform->shm), 0, nullptr, fd, (int32_t)bytes);
+    close(fd);
+    const mwinCaptionPalette* palette = dark ? &s_dark : &s_light;
+    uint32_t* pixels = memory;
+    // The clear pixel is the new memory file's zero.
+    pixels[1] = palette->background;
+    uint32_t version = mwinWlVersion(api, stock->pool);
+    struct wl_buffer** onePixel[] = {&stock->clear, &stock->caption};
+    for (int i = 0; i < 2; i++)
+    {
+        *onePixel[i] = (struct wl_buffer*)api->proxyMarshalFlags(
+            (struct wl_proxy*)stock->pool, WL_SHM_POOL_CREATE_BUFFER, &wl_buffer_interface, version,
+            0, nullptr, 4 * i, 1, 1, 4, WL_SHM_FORMAT_ARGB8888);
+    }
+    for (int maximized = 0; maximized < 2; maximized++)
+    {
+        int64_t offset = 8 + maximized * buttonBytes;
+        mwinDrawCaption((uint32_t*)((unsigned char*)memory + offset), (int32_t)wide, (int32_t)high,
+                        scale, MWIN_FRAME_CAPTION * scale, palette, -1, maximized != 0);
+        stock->buttons[maximized] = (struct wl_buffer*)api->proxyMarshalFlags(
+            (struct wl_proxy*)stock->pool, WL_SHM_POOL_CREATE_BUFFER, &wl_buffer_interface, version,
+            0, nullptr, (int32_t)offset, (int32_t)wide, (int32_t)high, (int32_t)wide * 4,
+            WL_SHM_FORMAT_ARGB8888);
+    }
+    munmap(memory, (size_t)bytes);
+    stock->scale = scale;
+    stock->dark = dark;
+    return true;
+}
+
+// Frees the stock's buffers and pool.
+static void FreeStock(const mwinWaylandApi* api, mwinWaylandFrameStock* stock)
+{
+    Destroy(api, stock->clear, WL_BUFFER_DESTROY);
+    Destroy(api, stock->caption, WL_BUFFER_DESTROY);
+    Destroy(api, stock->buttons[0], WL_BUFFER_DESTROY);
+    Destroy(api, stock->buttons[1], WL_BUFFER_DESTROY);
+    Destroy(api, stock->pool, WL_SHM_POOL_DESTROY);
+    *stock = (mwinWaylandFrameStock){0};
+}
+
+void mwinWaylandFreeFrameStock(mwinWaylandPlatform* platform)
+{
+    FreeStock(&platform->api, &platform->frameStock);
+}
+
+// Gives the window's parts the stock's buffers, making the stock first
+// when no window shows it: false when the window draws its own.
+MWIN_NODISCARD static bool TakeStock(mwinWaylandPlatform* platform, mwinWaylandWindow* window)
+{
+    mwinWaylandFrameStock* stock = &platform->frameStock;
+    mwinWaylandFrame* frame = &window->frame;
+    int32_t scale = mwinWaylandImageScale(window);
+    bool dark = platform->context->facts.theme == mwin_themeDark;
+    int32_t width = (int32_t)lroundf(window->size.width);
+    bool stretched = true;
+    for (int part = 0; part < MWIN_FRAME_PARTS; part++)
+    {
+        stretched =
+            stretched && (part == mwin_framePartButtons || frame->viewports[part] != nullptr);
+    }
+    bool other = stock->pool != nullptr && (stock->scale != scale || stock->dark != dark);
+    if (!stretched || frame->hover >= 0 || width < MWIN_FRAME_CAPTION * mwin_captionButtons ||
+        (other && stock->users > 0))
+    {
+        return false;
+    }
+    // A stock of another scale or theme that no window shows is made
+    // anew for this one.
+    if (other)
+    {
+        FreeStock(&platform->api, stock);
+    }
+    if (stock->pool == nullptr && !MakeStock(platform, scale, dark))
+    {
+        return false;
+    }
+    bool maximized = platform->context->windows[window->slot].state.mode == mwin_modeMaximized;
+    for (int part = 0; part < MWIN_FRAME_PARTS; part++)
+    {
+        frame->buffers[part] = part == mwin_framePartCaption   ? stock->caption
+                               : part == mwin_framePartButtons ? stock->buttons[maximized]
+                                                               : stock->clear;
+    }
+    frame->stocked = true;
+    stock->users += 1;
+    return true;
+}
+
+// Frees what a frame's last drawing held: its own buffers and pool, or
+// its share of the stock.
+static void Release(mwinWaylandPlatform* platform, mwinWaylandFrame* frame)
+{
+    if (frame->stocked)
+    {
+        for (int part = 0; part < MWIN_FRAME_PARTS; part++)
+        {
+            frame->buffers[part] = nullptr;
+        }
+        frame->stocked = false;
+        platform->frameStock.users -= 1;
+        return;
+    }
+    DropBuffers(&platform->api, frame);
+}
+
+// Draws the frame anew, or takes the stock, and shows it, then frees
+// the last drawing, which the compositor no longer shows.
 static void Redraw(mwinWaylandPlatform* platform, mwinWaylandWindow* window)
 {
     mwinWaylandFrame old = window->frame;
@@ -277,12 +405,13 @@ static void Redraw(mwinWaylandPlatform* platform, mwinWaylandWindow* window)
         frame->buffers[part] = nullptr;
     }
     frame->pool = nullptr;
-    if (frame->shown)
+    frame->stocked = false;
+    if (frame->shown && !TakeStock(platform, window))
     {
         Draw(platform, window);
     }
     Present(platform, window);
-    DropBuffers(&platform->api, &old);
+    Release(platform, &old);
 }
 
 // Tells the compositor what of the surfaces is the window: the content
@@ -322,7 +451,7 @@ void mwinWaylandDestroyFrame(mwinWaylandPlatform* platform, uint32_t slot)
 {
     const mwinWaylandApi* api = &platform->api;
     mwinWaylandFrame* frame = &platform->windows[slot].frame;
-    DropBuffers(api, frame);
+    Release(platform, frame);
     for (int part = 0; part < MWIN_FRAME_PARTS; part++)
     {
         if (platform->pointer.framePart == frame->parts[part] && frame->parts[part] != nullptr)

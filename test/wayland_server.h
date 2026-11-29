@@ -61,11 +61,13 @@ typedef struct Cursor
     bool surfaceShown;
 } Cursor;
 
-// What a surface was last given: an attached shared memory buffer's
-// size and first pixel, its buffer scale and its viewport destination.
+// What a surface was last given: the buffer attached, null for none,
+// a shared memory buffer's size and first pixel, its buffer scale and
+// its viewport destination.
 typedef struct SurfaceState
 {
     struct wl_resource* surface;
+    struct wl_resource* buffer;
     int32_t width;
     int32_t height;
     int32_t scale;
@@ -74,7 +76,7 @@ typedef struct SurfaceState
     int32_t destinationHeight;
 } SurfaceState;
 
-#define SERVER_SURFACES 16
+#define SERVER_SURFACES 32
 
 // The text input state the client last committed.
 typedef struct TextState
@@ -104,7 +106,18 @@ typedef struct Shell
     int parts;
 } Shell;
 
-#define SERVER_PARTS 8
+#define SERVER_PARTS 24
+
+// A buffer the client attached, and whether it has been destroyed
+// since; past SERVER_BUFFERS, buffers are not followed.
+typedef struct ServerBuffer
+{
+    struct wl_listener destroyed;
+    struct wl_resource* buffer;
+    bool gone;
+} ServerBuffer;
+
+#define SERVER_BUFFERS 64
 
 typedef struct Server
 {
@@ -149,6 +162,8 @@ typedef struct Server
         int32_t x;
         int32_t y;
     } parts[SERVER_PARTS];
+    ServerBuffer buffers[SERVER_BUFFERS];
+    int bufferCount;
     int32_t repeatRate;
     int32_t repeatDelay;
     uint32_t serial;
@@ -182,13 +197,49 @@ static inline SurfaceState* ServerSurfaceState(Server* server, struct wl_resourc
     return nullptr;
 }
 
+static inline void ServerBufferDestroyed(struct wl_listener* listener, void* data)
+{
+    (void)data;
+    ServerBuffer* followed = wl_container_of(listener, followed, destroyed);
+    followed->gone = true;
+}
+
+// Follows a buffer the client attached, once.
+static inline void ServerFollowBuffer(Server* server, struct wl_resource* buffer)
+{
+    for (int i = 0; i < server->bufferCount; i++)
+    {
+        if (server->buffers[i].buffer == buffer && !server->buffers[i].gone)
+        {
+            return;
+        }
+    }
+    if (server->bufferCount < SERVER_BUFFERS)
+    {
+        ServerBuffer* followed = &server->buffers[server->bufferCount++];
+        followed->buffer = buffer;
+        followed->gone = false;
+        followed->destroyed.notify = ServerBufferDestroyed;
+        wl_resource_add_destroy_listener(buffer, &followed->destroyed);
+    }
+}
+
 static inline void ServerAttach(struct wl_client* client, struct wl_resource* resource,
                                 struct wl_resource* buffer, int32_t x, int32_t y)
 {
     (void)client;
     (void)x;
     (void)y;
-    SurfaceState* state = ServerSurfaceState(wl_resource_get_user_data(resource), resource);
+    Server* server = wl_resource_get_user_data(resource);
+    SurfaceState* state = ServerSurfaceState(server, resource);
+    if (state != nullptr)
+    {
+        state->buffer = buffer;
+    }
+    if (buffer != nullptr)
+    {
+        ServerFollowBuffer(server, buffer);
+    }
     struct wl_shm_buffer* shm = buffer != nullptr ? wl_shm_buffer_get(buffer) : nullptr;
     if (state == nullptr || shm == nullptr)
     {
@@ -1496,6 +1547,31 @@ static inline SurfaceState ServerSurfaceOf(Server* server, struct wl_resource* s
     }
     pthread_mutex_unlock(&server->lock);
     return state;
+}
+
+// The surface of the subsurface made at an index, in the order made, or
+// NULL.
+static inline struct wl_resource* ServerPart(Server* server, int index)
+{
+    pthread_mutex_lock(&server->lock);
+    struct wl_resource* surface =
+        index >= 0 && index < server->shell.parts ? server->parts[index].surface : nullptr;
+    pthread_mutex_unlock(&server->lock);
+    return surface;
+}
+
+// Whether a buffer the client attached has been destroyed; false for
+// one the server did not follow.
+static inline bool ServerBufferGone(Server* server, const struct wl_resource* buffer)
+{
+    pthread_mutex_lock(&server->lock);
+    bool gone = false;
+    for (int i = 0; i < server->bufferCount; i++)
+    {
+        gone = server->buffers[i].buffer == buffer ? server->buffers[i].gone : gone;
+    }
+    pthread_mutex_unlock(&server->lock);
+    return gone;
 }
 
 // The subsurface placed at a point relative to its parent, or NULL.

@@ -9,6 +9,11 @@
 // Lock and the third level's modifier; and in rooms too small for the
 // text, as large as it and larger. Compose sequences are not exercised:
 // they are libxkbcommon's, fed the same symbol.
+// Keys whose symbols are surrogates (U+D800 to U+DFFF), which name no
+// character, type nothing, as xkb_state_key_get_utf8 says, whether or
+// not Control is in effect: with the libxkbcommon installed, and with
+// a stand-in xkb_keysym_to_utf8 that encodes them, as a libxkbcommon
+// that does not check them would.
 // Skipped (exit status 77) without libxkbcommon or its keymap data.
 
 #include "test_harness.h"
@@ -96,6 +101,60 @@ static bool LayoutAgrees(mwinXkbKeyboard* keyboard, struct xkb_keymap* keymap, u
     return true;
 }
 
+// A keymap of keys whose symbols are the first and last surrogates of
+// each half and the code points around them.
+static const char s_surrogates[] =
+    "xkb_keymap {\n"
+    "  xkb_keycodes { minimum = 8; maximum = 255;\n"
+    "    <K1> = 10; <K2> = 11; <K3> = 12; <K4> = 13; <K5> = 14; <K6> = 15; };\n"
+    "  xkb_types { include \"complete\" };\n"
+    "  xkb_compat { include \"complete\" };\n"
+    "  xkb_symbols {\n"
+    "    key <K1> { [ 0x100d800 ] }; key <K2> { [ 0x100dbff ] };\n"
+    "    key <K3> { [ 0x100dc00 ] }; key <K4> { [ 0x100dfff ] };\n"
+    "    key <K5> { [ 0x100d7ff ] }; key <K6> { [ 0x100e000 ] };\n"
+    "  };\n"
+    "};\n";
+
+// xkb_keysym_to_utf8 as a libxkbcommon that does not check surrogates
+// would write it: any Unicode symbol's code point as UTF-8, a NUL after.
+static int EncodeUnchecked(xkb_keysym_t symbol, char* buffer, size_t size)
+{
+    if (symbol < 0x01000100u || symbol > 0x0110FFFFu || size < 5)
+    {
+        return xkb_keysym_to_utf8(symbol, buffer, size);
+    }
+    uint32_t point = symbol - 0x01000000u;
+    int length = point < 0x800u ? 2 : (point < 0x10000u ? 3 : 4);
+    static const unsigned char lead[] = {0, 0, 0xC0u, 0xE0u, 0xF0u};
+    for (int i = length - 1; i > 0; i--)
+    {
+        buffer[i] = (char)(0x80u | (point & 0x3Fu));
+        point >>= 6;
+    }
+    buffer[0] = (char)(lead[length] | point);
+    buffer[length] = '\0';
+    return length + 1;
+}
+
+// The surrogate keys type nothing, and every key of the keymap agrees
+// with libxkbcommon in every state and room, through a table.
+static bool SurrogatesAgree(const mwinXkbApi* api, struct xkb_keymap* keymap)
+{
+    mwinXkbKeyboard keyboard = {.api = api};
+    mwinXkbSetKeymap(&keyboard, xkb_keymap_ref(keymap), xkb_state_new(keymap));
+    bool agree = LayoutAgrees(&keyboard, keymap, 0);
+    bool changed = mwinXkbUpdateState(&keyboard, 0, 0, 0, 0, 0, 0);
+    (void)changed;
+    for (uint32_t evdev = 10 - XKB_OFFSET; evdev <= 13 - XKB_OFFSET; evdev++)
+    {
+        char text[16] = {0};
+        agree = agree && mwinXkbType(&keyboard, evdev, false, text, sizeof(text), nullptr) == 0;
+    }
+    mwinXkbSetKeymap(&keyboard, nullptr, nullptr);
+    return agree;
+}
+
 int main(void)
 {
     static const struct
@@ -133,6 +192,22 @@ int main(void)
         }
         mwinXkbSetKeymap(&keyboard, nullptr, nullptr);
         xkb_keymap_unref(keymap);
+    }
+    struct xkb_keymap* surrogates =
+        xkb_keymap_new_from_string(context, s_surrogates, XKB_KEYMAP_FORMAT_TEXT_V1, 0);
+    CHECK(surrogates != nullptr, "the keymap of surrogates compiles");
+    if (surrogates != nullptr)
+    {
+        struct xkb_state* state = xkb_state_new(surrogates);
+        CHECK(xkb_state_key_get_one_sym(state, 10) == 0x100d800u, "a key's symbol is a surrogate");
+        xkb_state_unref(state);
+        CHECK(SurrogatesAgree(&api, surrogates),
+              "surrogates type nothing, as libxkbcommon says, with its own UTF-8");
+        mwinXkbApi unchecked = api;
+        unchecked.keysymToUtf8 = EncodeUnchecked;
+        CHECK(SurrogatesAgree(&unchecked, surrogates),
+              "surrogates type nothing with a libxkbcommon that would encode them");
+        xkb_keymap_unref(surrogates);
     }
     xkb_context_unref(context);
     mwinUnloadXkb(&api);

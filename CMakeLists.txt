@@ -548,6 +548,18 @@ if(MAUL_WINDOW_BUILD_TESTS)
         maul_add_test(linux_dialog POSIX)
         target_compile_definitions(test_linux_dialog PRIVATE _POSIX_C_SOURCE=200809L)
         target_link_libraries(test_linux_dialog PRIVATE ${CMAKE_DL_LIBS})
+        # The bus's pump over a session bus of the test's own, no display.
+        maul_add_test(linux_bus WHITEBOX POSIX)
+        if(TARGET test_linux_bus)
+            target_compile_definitions(test_linux_bus PRIVATE _POSIX_C_SOURCE=200809L)
+            target_link_libraries(test_linux_bus PRIVATE ${CMAKE_DL_LIBS})
+            # hygiene: exit 77 is a missing platform, and CI fails any skipped test
+            set_tests_properties(linux_bus PROPERTIES SKIP_RETURN_CODE 77)
+            if(MAUL_WINDOW_TSAN)
+                set_property(TEST linux_bus APPEND PROPERTY
+                    ENVIRONMENT "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/test/tsan.supp")
+            endif()
+        endif()
         # The desktop's look and motion through a portal of the test's own.
         maul_add_test(linux_settings POSIX)
         target_compile_definitions(test_linux_settings PRIVATE _POSIX_C_SOURCE=200809L)

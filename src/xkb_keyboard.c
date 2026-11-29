@@ -181,9 +181,13 @@ static int TextOf(const mwinXkbKeyboard* keyboard, xkb_keycode_t key, xkb_keysym
         return api->stateKeyGetUtf8(keyboard->state, key, text, capacity);
     }
     // A symbol's UTF-8 is at most 4 bytes and a NUL; 0 for a symbol
-    // with none, which types nothing.
+    // with none, which types nothing. A surrogate's symbol names no
+    // character and types nothing, as xkb_state_key_get_utf8 rejects
+    // what is not UTF-8; libxkbcommon 1.6 gives it no UTF-8, but the
+    // library takes the libxkbcommon installed, and one may encode it.
     char bytes[8];
-    int written = api->keysymToUtf8(symbol, bytes, sizeof(bytes));
+    bool surrogate = symbol >= 0x0100D800u && symbol <= 0x0100DFFFu;
+    int written = surrogate ? 0 : api->keysymToUtf8(symbol, bytes, sizeof(bytes));
     uint32_t length = written > 1 ? (uint32_t)written - 1u : 0u;
     if (capacity > 0)
     {

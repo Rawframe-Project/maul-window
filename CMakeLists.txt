@@ -124,6 +124,7 @@ add_library(maul-window ${MAUL_LIBRARY_KIND}
     src/edid.c
     src/file_list.c
     src/accessibility.c
+    src/caption.c
     src/chrome.c
     src/icon.c
     src/cursor.c
@@ -324,6 +325,8 @@ if(MAUL_WINDOW_BUILD_TESTS)
         maul_add_test(drop)
         maul_add_test(services)
         maul_add_test(dialog)
+        # The Wayland frame's caption, as plain pixels.
+        maul_add_test(caption WHITEBOX)
         maul_add_test(icon WHITEBOX)
         maul_add_test(cursor WHITEBOX)
         # Destroys read back from the free hook; the cursor through its

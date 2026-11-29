@@ -22,25 +22,29 @@
 
 typedef struct mwinWaylandPlatform mwinWaylandPlatform;
 
-// The parts of a window's own frame: the caption with its buttons above
-// the content, and the invisible margins that resize it.
+// The parts of a window's own frame: the caption above the content, its
+// buttons over its right end, and the invisible margins that resize it.
 enum
 {
     mwin_framePartCaption = 0,
-    mwin_framePartTop = 1,
-    mwin_framePartLeft = 2,
-    mwin_framePartRight = 3,
-    mwin_framePartBottom = 4,
-    MWIN_FRAME_PARTS = 5,
+    mwin_framePartButtons = 1,
+    mwin_framePartTop = 2,
+    mwin_framePartLeft = 3,
+    mwin_framePartRight = 4,
+    mwin_framePartBottom = 5,
+    MWIN_FRAME_PARTS = 6,
 };
 
 // A frame the backend draws where the compositor draws none: a
 // subsurface per part, their buffers from one shared memory pool, and
-// the caption button under the pointer.
+// the caption button under the pointer. With the viewporter, the
+// caption and the margins are a pixel each that their viewport
+// stretches (null for the buttons, and for every part without it).
 typedef struct mwinWaylandFrame
 {
     struct wl_surface* parts[MWIN_FRAME_PARTS];
     struct wl_subsurface* subsurfaces[MWIN_FRAME_PARTS];
+    struct wp_viewport* viewports[MWIN_FRAME_PARTS];
     struct wl_buffer* buffers[MWIN_FRAME_PARTS];
     struct wl_shm_pool* pool;
     // The parts show, and the caption alone (maximized).

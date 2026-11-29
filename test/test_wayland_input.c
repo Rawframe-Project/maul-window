@@ -27,9 +27,11 @@
 // input method: enabling with the caret, a composition, its commit, a
 // composition and a commit that are not UTF-8 repaired, and disabling.
 // The frame the backend draws, as the compositor offers no server-side
-// decorations: the window geometry with the caption, and the caption
-// moving the window, its close button, a resize edge and a double
-// click, none of which reaches the program as pointer input.
+// decorations: the window geometry with the caption, the caption and
+// the margins a pixel each that a viewport stretches and the buttons
+// drawn whole, and the caption moving the window, its close button, a
+// resize edge and a double click, none of which reaches the program as
+// pointer input.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
 #include "cursor_images.h"
@@ -226,7 +228,7 @@ static bool FrameReady(Phase phase, Shell shell)
     switch (phase)
     {
     case phaseFrame:
-        return shell.parts == 5 && shell.geometry[1] == -28;
+        return shell.parts == 6 && shell.geometry[1] == -28;
     case phaseMove:
         return shell.moves > 0;
     case phaseResize:
@@ -379,19 +381,35 @@ static void AdvanceFrame(Program* program)
     Server* server = program->server;
     Shell shell = ServerShell(server);
     struct wl_resource* caption = ServerPartAt(server, 0, -28);
+    struct wl_resource* buttons = ServerPartAt(server, 1280 - 3 * 28, -28);
     switch (program->phase)
     {
     case phaseFrame:
+    {
         CHECK(shell.geometry[0] == 0 && shell.geometry[2] == 1280 && shell.geometry[3] == 748 &&
                   caption != nullptr,
               "the window geometry holds the caption above the content");
+        SurfaceState drawn = ServerSurfaceOf(server, caption);
+        CHECK(drawn.width == 1 && drawn.height == 1 && drawn.scale == 1 &&
+                  drawn.destinationWidth == 1280 && drawn.destinationHeight == 28 &&
+                  (drawn.pixel == 0xFFEBEBEBu || drawn.pixel == 0xFF2B2B2Bu),
+              "the caption is a pixel of its color that its viewport stretches");
+        drawn = ServerSurfaceOf(server, ServerPartAt(server, -6, -34));
+        CHECK(drawn.width == 1 && drawn.height == 1 && drawn.pixel == 0 &&
+                  drawn.destinationWidth == 6 && drawn.destinationHeight == 720 + 28 + 12,
+              "a margin is a clear pixel that its viewport stretches");
+        drawn = ServerSurfaceOf(server, buttons);
+        CHECK(drawn.width == 3 * 28 && drawn.height == 28 && drawn.destinationWidth == 0,
+              "the buttons are drawn whole, over the caption's right end");
         ClickPart(program, caption, 100.0, 10.0, BTN_LEFT);
         break;
+    }
     case phaseMove:
         CHECK(First(program, mwin_eventCursorEntered) == nullptr &&
                   First(program, mwin_eventButtonDown) == nullptr,
               "the caption moves the window, and the program sees none of it");
-        ClickPart(program, caption, 1270.0, 10.0, BTN_LEFT);
+        // The close button is the buttons' right one.
+        ClickPart(program, buttons, 3 * 28 - 10.0, 10.0, BTN_LEFT);
         break;
     case phaseCloseButton:
         // The left margin reaches from above the caption to below the

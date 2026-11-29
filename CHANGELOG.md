@@ -7,10 +7,17 @@ may change the API, the ABI and the behavior.
 
 ## [0.16.1](https://github.com/Rawframe-Project/maul-window/compare/v0.16.0...v0.16.1) (2026-11-29)
 
+### Changed
 
-### Build
-
-* build against Maul Unicode 1.3.1 ([#566](https://github.com/Rawframe-Project/maul-window/issues/566)) ([355bbc8](https://github.com/Rawframe-Project/maul-window/commit/355bbc8c573ecbaf4ef55f7418a590cafdb181cb))
+- Maul Window builds against Maul Unicode 1.3.1, which gives the
+  results 1.2.0 gave (its Unicode data is still 18.0.0 and
+  `MUNI_RESULTS_VERSION` stays 2), so nothing a program gets from
+  Maul Window changes. The installed CMake config and pkg-config file
+  ask for Maul Unicode 1.3.1, and a build on a machine with only an
+  older Maul Unicode installed fetches 1.3.1 instead of using it. A
+  program that builds Maul UI with Maul Window takes this release
+  with Maul Unicode 1.3.1
+  ([#566](https://github.com/Rawframe-Project/maul-window/pull/566)).
 
 ## [0.16.0](https://github.com/Rawframe-Project/maul-window/compare/v0.15.2...v0.16.0) (2026-11-29)
 

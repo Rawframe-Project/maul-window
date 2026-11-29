@@ -5,6 +5,13 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.16.1](https://github.com/Rawframe-Project/maul-window/compare/v0.16.0...v0.16.1) (2026-11-29)
+
+
+### Build
+
+* build against Maul Unicode 1.3.1 ([#566](https://github.com/Rawframe-Project/maul-window/issues/566)) ([355bbc8](https://github.com/Rawframe-Project/maul-window/commit/355bbc8c573ecbaf4ef55f7418a590cafdb181cb))
+
 ## [0.16.0](https://github.com/Rawframe-Project/maul-window/compare/v0.15.2...v0.16.0) (2026-11-29)
 
 This release holds the API changes ruled on in the last review of the

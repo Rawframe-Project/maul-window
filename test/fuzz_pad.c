@@ -50,25 +50,34 @@ static void Check(const mwinContext* context, uint32_t slot, const mwinPadContro
     }
 }
 
+// The controls a device in this harness has at most.
+#define PAD_BUTTONS 64
+#define PAD_AXES    16
+#define PAD_HATS    4
+
+static bool s_buttons[PAD_BUTTONS];
+static float s_axes[PAD_AXES];
+static uint8_t s_hats[PAD_HATS];
+
 // Reads a report's controls: buttons as bits, axes from -1 to 1, hats'
 // direction bits.
 static void TakeReport(mwinPadControls* controls)
 {
     uint64_t down = 0;
-    int8_t axes[MWIN_PAD_NUMBERED_AXES];
-    uint8_t hats[MWIN_PAD_NUMBERED_HATS];
+    int8_t axes[PAD_AXES];
+    uint8_t hats[PAD_HATS];
     Take(&down, sizeof(down));
     Take(axes, sizeof(axes));
     Take(hats, sizeof(hats));
-    for (int i = 0; i < MWIN_PAD_NUMBERED_BUTTONS; i++)
+    for (int i = 0; i < PAD_BUTTONS; i++)
     {
         controls->buttons[i] = (down >> i & 1u) != 0;
     }
-    for (int i = 0; i < MWIN_PAD_NUMBERED_AXES; i++)
+    for (int i = 0; i < PAD_AXES; i++)
     {
         controls->axes[i] = axes[i] < -127 ? -1.0f : (float)axes[i] / 127.0f;
     }
-    for (int i = 0; i < MWIN_PAD_NUMBERED_HATS; i++)
+    for (int i = 0; i < PAD_HATS; i++)
     {
         controls->hats[i] = hats[i] & 15u;
     }
@@ -87,9 +96,12 @@ static mwinResult Init(mwinContext* context, void* user)
     mwinPadControls controls = {
         .mapping = mapped ? &mapping : nullptr,
         .halves = (shape[0] & 2u) != 0 ? halves : nullptr,
-        .buttonCount = (uint8_t)(shape[1] % (MWIN_PAD_NUMBERED_BUTTONS + 1)),
-        .axisCount = (uint8_t)(shape[2] % (MWIN_PAD_NUMBERED_AXES + 1)),
-        .hatCount = (uint8_t)(shape[3] % (MWIN_PAD_NUMBERED_HATS + 1)),
+        .buttonCount = shape[1] % (PAD_BUTTONS + 1u),
+        .axisCount = shape[2] % (PAD_AXES + 1u),
+        .hatCount = shape[3] % (PAD_HATS + 1u),
+        .buttons = s_buttons,
+        .axes = s_axes,
+        .hats = s_hats,
     };
     int raw = controls.axisCount + 2 * controls.hatCount;
     mwinGamepadInfo info = {.mapped = mapped,

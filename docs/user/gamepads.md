@@ -18,7 +18,7 @@ A pad the platform or the SDL_GameControllerDB data knows is **mapped** onto a l
 - the d-pad, four face buttons by compass point (`mwin_padFaceSouth` is A on an Xbox pad and Cross on a PlayStation pad), the shoulders, the stick clicks, start, select and guide;
 - two sticks from -1 to 1, right and down positive, and two triggers from 0 to 1.
 
-Any other pad is **raw**: numbered buttons and axes, each hat as two axes, as many as the device has up to the context's `rawButtonsPerGamepad` and `rawAxesPerGamepad` limits (64 and 16 by default), which `rawButtonCount` and `rawAxisCount` in its facts give. `mwinGamepad_GetRawButtons` and `mwinGamepad_GetRawAxes` read them by number, while `mwinGamepad_GetState` holds only a mapped pad's controls. Nothing is filtered, so dead zones and curves are the program's.
+Any other pad is **raw**: numbered buttons and axes, each hat as two axes, as many as the device has up to the context's `rawButtonsPerGamepad` and `rawAxesPerGamepad` limits (64 and 16 by default), which `rawButtonCount` and `rawAxisCount` in its facts give. The backends read every control a pad has, so raising the limits reaches them all. `mwinGamepad_GetRawButtons` and `mwinGamepad_GetRawAxes` read them by number, while `mwinGamepad_GetState` holds only a mapped pad's controls. Nothing is filtered, so dead zones and curves are the program's.
 
 ## Rumble and motion
 
@@ -29,7 +29,7 @@ Any other pad is **raw**: numbered buttons and axes, each hat as two axes, as ma
 ## Per platform
 
 - **Linux:** evdev devices in `/dev/input`, for Wayland and X11 alike, found as they come and go. The user must be able to read them, as every desktop arranges for local users.
-- **Windows:** Xbox pads through Windows.Gaming.Input, any number with their names and batteries, or XInput's four players where the runtime is missing. Other pads through Raw Input and the HID parser, mapped by the database; their controls come from the first 32 capabilities a pad's descriptor gives of the Button page and the first 32 of the Generic Desktop page, whatever other pages it has. Windows.Gaming.Input may give a program in the background no input. A program that registers Raw Input for joysticks itself takes them from the library.
+- **Windows:** Xbox pads through Windows.Gaming.Input, any number with their names and batteries, or XInput's four players where the runtime is missing. Other pads through Raw Input and the HID parser, mapped by the database; their controls come from every capability a pad's descriptor gives of the Button page and the Generic Desktop page, whatever other pages it has. Windows.Gaming.Input may give a program in the background no input. A program that registers Raw Input for joysticks itself takes them from the library.
 - **macOS and iOS:** GameController, which maps every pad it knows (macOS 11.3), with motors through CoreHaptics. iOS gives a background application no pad input.
 - **Android:** the system's input devices, mapped by place where Android names a south face button, with rumble and batteries from Android 12. A new pad is added within a second after Android lists it. On Android 11 a pad whose parts Android was still joining when the library first read it can show only its first part (a DualShock 4's touchpad) for good. The library then adds it on its first button press or stick motion instead, with Android's standard gamepad axes (both sticks, the triggers and the hat), since Android 11 gives no way to read its own axes again.
 - **The web:** the Gamepad API.

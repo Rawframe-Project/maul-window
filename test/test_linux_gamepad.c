@@ -12,10 +12,11 @@
 // per g and per degree per second, timed by their stamps from the event
 // time of the first stamped report, and a report without a stamp after
 // them at its own event time, all on the records' clock, and an axis the
-// kernel drops, read again; a joystick of no known layout, raw, its hat
-// as two axes; a disconnect; and the pad again, its sensors device there
-// before it, which grants it motion from the start. Without a display or /dev/uinput the test is
-// skipped (exit status 77).
+// kernel drops, read again; a joystick of no known layout, raw, with
+// 66 buttons and an axis past the hats' codes, read under a context limit
+// of 128, its hat as two axes after its axes; a disconnect; and the pad again, its sensors device
+// there before it, which grants it motion from the start. Without a display or /dev/uinput the test
+// is skipped (exit status 77).
 
 #include "linux_uinput.h"
 
@@ -98,6 +99,11 @@ static bool Make(Device* device, const char* name, uint16_t vendor, uint16_t pro
     }
     Axis(fd, ABS_HAT0X, -1, 1);
     Axis(fd, ABS_HAT0Y, -1, 1);
+    // The joystick's axis past the hats' codes.
+    if (vendor == 0x1234 && product == 0x0002)
+    {
+        Axis(fd, ABS_MISC, 0, 255);
+    }
     if (vendor == 0x1234 && product == 0x0001)
     {
         (void)ioctl(fd, UI_SET_PHYS, KERNEL_PHYS);
@@ -186,7 +192,28 @@ static const uint16_t s_xboxButtons[] = {BTN_A,    BTN_B,      BTN_X,      BTN_Y
                                          BTN_MODE, BTN_THUMBL, BTN_THUMBR};
 static const uint16_t s_kernelButtons[] = {BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST,
                                            BTN_TL,    BTN_TR,   BTN_START, BTN_SELECT};
-static const uint16_t s_rawButtons[] = {BTN_TRIGGER, BTN_THUMB};
+// The joystick's buttons as SDL numbers them: BTN_TRIGGER to BTN_DEAD (0
+// to 15), BTN_TRIGGER_HAPPY1 to 40 (16 to 55), then those below
+// BTN_JOYSTICK, BTN_0 to BTN_9 (56 to 65).
+#define RAW_BUTTONS 66
+static uint16_t s_rawButtons[RAW_BUTTONS];
+
+static void NumberRawButtons(void)
+{
+    int at = 0;
+    for (uint16_t code = BTN_TRIGGER; code <= BTN_DEAD; code++)
+    {
+        s_rawButtons[at++] = code;
+    }
+    for (uint16_t code = BTN_TRIGGER_HAPPY1; code <= BTN_TRIGGER_HAPPY40; code++)
+    {
+        s_rawButtons[at++] = code;
+    }
+    for (uint16_t code = BTN_0; code <= BTN_9; code++)
+    {
+        s_rawButtons[at++] = code;
+    }
+}
 
 static void Collect(Program* program, mwinContext* context)
 {
@@ -265,7 +292,7 @@ static bool Ready(const Program* program)
         return NowNs() - program->startNs > 50000000u;
     case phaseRawPress:
         return Find(program, mwin_eventGamepadButtonDown, 0) != nullptr &&
-               AxisValue(program, 2, true) == 1.0f;
+               AxisValue(program, 3, true) == 1.0f;
     case phaseRumble:
         return true;
     default:
@@ -289,8 +316,8 @@ static void CheckAdded(Program* program, mwinContext* context, int index, bool m
     }
     if (index == 2)
     {
-        CHECK(info.rawButtonCount == 2 && info.rawAxisCount == 4,
-              "raw: two buttons, two axes and a hat");
+        CHECK(info.rawButtonCount == RAW_BUTTONS && info.rawAxisCount == 5,
+              "raw: 66 buttons, three axes, one past the hats' codes, and a hat");
     }
 }
 
@@ -421,21 +448,27 @@ static void AdvanceOthers(Program* program, mwinContext* context)
                   fabsf(motion.acceleration[0] - 9.80665f) < 1e-4f,
               "an axis the kernel dropped, read again from the device");
         Destroy(&program->motion);
-        CHECK(Make(&program->raw, "Stick", 0x1234, 0x0002, 1, s_rawButtons, 2, false),
+        CHECK(Make(&program->raw, "Stick", 0x1234, 0x0002, 1, s_rawButtons, RAW_BUTTONS, false),
               "a joystick");
         break;
     }
     case phaseRaw:
         CheckAdded(program, context, 2, false);
-        Emit(&program->raw, EV_KEY, BTN_THUMB, 1);
+        Emit(&program->raw, EV_KEY, BTN_9, 1);
+        Emit(&program->raw, EV_ABS, ABS_MISC, 255);
         Emit(&program->raw, EV_ABS, ABS_HAT0X, 1);
         Report(&program->raw);
         break;
     case phaseRawPress:
     {
         const mwinEvent* down = Find(program, mwin_eventGamepadButtonDown, 0);
-        CHECK(down->data.gamepadButton.raw && down->data.gamepadButton.button == 1,
-              "raw: the second button");
+        CHECK(down->data.gamepadButton.raw && down->data.gamepadButton.button == 65,
+              "raw: the 66th button");
+        float axes[5] = {0};
+        size_t count = 0;
+        CHECK(mwinGamepad_GetRawAxes(context, program->pads[2], axes, 5, &count) == mwin_success &&
+                  count == 5 && axes[2] == 1.0f && axes[3] == 1.0f,
+              "raw: the axis past the hats' codes, then the hat");
         CHECK(mwinGamepad_SetRumble(context, program->pads[0], 1.0f, 0.5f, 250) == mwin_success,
               "rumble");
         break;
@@ -534,6 +567,7 @@ int main(void)
         return 77;
     }
     close(uinput);
+    NumberRawButtons();
     // Connected before the program starts: found when it does.
     if (!Make(&program.xbox, "Xbox Pi", 0x045E, 0x028E, 0x0114, s_xboxButtons, 11, true))
     {
@@ -543,6 +577,7 @@ int main(void)
     def.init = Init;
     def.frame = Frame;
     def.user = &program;
+    def.context.limits.rawButtonsPerGamepad = 128;
     CHECK(mwinRun(&def) == mwin_success, "the program runs");
     CHECK(!program.timedOut, "every phase completes in time");
     if (program.timedOut)

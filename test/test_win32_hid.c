@@ -24,8 +24,8 @@
 // - reports of no size read nothing, however many there are;
 // - a removed device is gone, and its reports read nothing; the pad's
 //   file is closed once named; started for real, Windows' parser loads;
-// - a button box's buttons read with more of them down than the library
-//   numbers, which Windows' parser lists only given room for all;
+// - a button box's 128 buttons all read, under a context limit of 128,
+//   with 66 of them down;
 // - with room for one gamepad, a gamepad turned away is found again and
 //   added once the one there is unplugged and its removal read.
 
@@ -48,8 +48,9 @@
 #define LARGE    ((HANDLE)0x88)
 #define BOX      ((HANDLE)0x99)
 
-// The box's buttons the backend reads: its numbered controls' room.
-#define BOX_READ 64
+// The box's buttons, all of which the backend reads under the context
+// limit the program gives.
+#define BOX_READ 128
 
 // A report of the stand-in's: the Button page's usages down, as bits
 // from usage 1 and then from usage 65, and each Generic Desktop value by
@@ -515,7 +516,7 @@ static void CheckFound(const mwinContext* context, const mwinGamepadId ids[4], i
           "and the box gamepads, once, and not the one whose report a raw input read cannot "
           "hold");
     CHECK(!box.mapped && box.rawButtonCount == BOX_READ && box.rawAxisCount == 4,
-          "the box raw, with as many buttons as the backend reads of it");
+          "the box raw, with all its buttons");
     CHECK(!wheel.mapped && wheel.rawButtonCount == 0 && wheel.rawAxisCount == 6,
           "the wheel raw: four axes and a hat, no buttons");
     CHECK(s_opened >= 1 && s_closed == s_opened, "the pad's file closed once named");
@@ -577,20 +578,17 @@ static void CheckWheel(const mwinContext* context, mwinGamepadId id)
           "a hat whose range spans 32 bits read in the right step");
 }
 
-// Buttons 1 and 3 down, and all of 65 to 128: past what the backend
-// reads of it.
+// Buttons 1 and 3 down, and all of 65 to 128.
 static void CheckBox(const mwinContext* context, mwinGamepadId id)
 {
     bool buttons[BOX_READ] = {0};
     float axes[8] = {0};
-    bool others = false;
-    bool read = RawOf(context, id, buttons, axes);
+    bool right = RawOf(context, id, buttons, axes) && buttons[0] && !buttons[1] && buttons[2];
     for (int i = 3; i < BOX_READ; i++)
     {
-        others = others || buttons[i];
+        right = right && buttons[i] == (i >= 64);
     }
-    CHECK(read && buttons[0] && !buttons[1] && buttons[2] && !others,
-          "the box's buttons read with 66 of them down");
+    CHECK(right, "the box's buttons read with 66 of them down");
 }
 
 static void Step(Program* program, mwinContext* context, int step)
@@ -630,6 +628,11 @@ static void Step(Program* program, mwinContext* context, int step)
         CheckStick(context, ids[1]);
         CheckWheel(context, ids[2]);
         CheckBox(context, ids[3]);
+        // The rest of the reports' events, more than a step keeps.
+        do
+        {
+            Drain(program, context);
+        } while (program->eventCount > 0);
         mwinWin32HidRemove(&s_hid, STICK, 3);
         mwinWin32HidRemove(&s_hid, KEYBOARD, 3);
         Send(STICK, 0, (const ULONG[10]){0});
@@ -714,9 +717,11 @@ static void RoomStep(Program* program, mwinContext* context, int step)
 int main(void)
 {
     Program program = {.step = Step};
-    CHECK(Run(&program) == mwin_success && program.done, "the program runs");
-    Program room = {.step = RoomStep};
     mwinContextDef def = mwinDefaultContextDef();
+    def.limits.rawButtonsPerGamepad = BOX_READ;
+    CHECK(RunWith(&program, def) == mwin_success && program.done, "the program runs");
+    Program room = {.step = RoomStep};
+    def = mwinDefaultContextDef();
     def.limits.gamepads = 1;
     CHECK(RunWith(&room, def) == mwin_success && room.done, "the program with room for one runs");
     return s_failures == 0 ? 0 : 1;

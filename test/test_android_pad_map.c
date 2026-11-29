@@ -11,7 +11,9 @@
 // west, Y north, Back as select, Menu as start), a raw joystick's
 // buttons numbered among the keys it has and its axes with Android's
 // values; and the edges: a hat as the first axes or half way, a trigger
-// with no range, DPAD_UP as button 0, a raw gamepad's keys past 32.
+// with no range, DPAD_UP as button 0, a raw gamepad's keys past 32;
+// and, under a context limit of 64 axes, a raw gamepad of every axis id
+// Android has, all kept.
 
 #include "android_pad_map.h"
 #include "test_program.h"
@@ -242,6 +244,41 @@ static void CheckEdges(Program* program, mwinContext* context)
           "a raw gamepad of 36 keys: the 33rd as button 32, the 32nd as 31");
 }
 
+// A raw gamepad of all 64 axis ids, its last read.
+static void CheckAllAxes(Program* program, mwinContext* context)
+{
+    int32_t axes[MWIN_ANDROID_PAD_AXES];
+    float values[MWIN_ANDROID_PAD_AXES] = {0};
+    for (int32_t i = 0; i < MWIN_ANDROID_PAD_AXES; i++)
+    {
+        axes[i] = i;
+    }
+    uint32_t slot = 0;
+    mwinAndroidPadLayout layout = Layout(context, 0, axes, MWIN_ANDROID_PAD_AXES, &slot);
+    mwinGamepadId id = mwinGamepadIdOf(context, slot);
+    mwinGamepadInfo info = {0};
+    (void)mwinGamepad_GetInfo(context, id, &info);
+    values[MWIN_ANDROID_PAD_AXES - 1] = 0.5f;
+    mwinAndroidPadAxes(context, slot, &layout, values, s_timeNs);
+    Drain(program, context);
+    float raw[MWIN_ANDROID_PAD_AXES] = {0};
+    size_t count = 0;
+    CHECK(info.rawAxisCount == MWIN_ANDROID_PAD_AXES &&
+              mwinGamepad_GetRawAxes(context, id, raw, MWIN_ANDROID_PAD_AXES, &count) ==
+                  mwin_success &&
+              count == MWIN_ANDROID_PAD_AXES && raw[MWIN_ANDROID_PAD_AXES - 1] == 0.5f,
+          "a raw gamepad of all 64 axis ids: every one kept, the last read");
+}
+
+static void AllAxesStep(Program* program, mwinContext* context, int step)
+{
+    if (step == 0)
+    {
+        CheckAllAxes(program, context);
+        program->done = true;
+    }
+}
+
 static void Step(Program* program, mwinContext* context, int step)
 {
     switch (step)
@@ -263,5 +300,9 @@ int main(void)
 {
     Program program = {.step = Step};
     CHECK(Run(&program) == mwin_success && program.done, "the program runs");
+    Program all = {.step = AllAxesStep};
+    mwinContextDef def = mwinDefaultContextDef();
+    def.limits.rawAxesPerGamepad = MWIN_ANDROID_PAD_AXES;
+    CHECK(RunWith(&all, def) == mwin_success && all.done, "the program of 64 axes runs");
     return s_failures == 0 ? 0 : 1;
 }

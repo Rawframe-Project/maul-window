@@ -7,8 +7,8 @@
 // value capabilities, of any page, usage range, size and logical range,
 // then a script of reports: the buttons down, values of any bits for any
 // control index, and raw inputs of any size and report count. The
-// numbering must stay within its limits with each button once and in
-// order; a report's buttons must be down exactly where their usage is
+// numbering must stay within the rooms measured for the capabilities,
+// with each button once and in order; a report's buttons must be down exactly where their usage is
 // among those down; every axis must read between -1 and 1, every hat one
 // of its eight steps or centred; a raw input's reports must fit in its
 // bytes and its count.
@@ -20,8 +20,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The most capabilities of each kind the Windows backend reads.
+// The most capabilities of each kind the harness hands over.
 #define CAPS 32
+
+// Rooms for the most the capabilities can measure: every usage of the
+// Button page, DirectInput's eight axes and three more for each value
+// capability (its sliders, dials and wheels), and a hat for each.
+#define ROOM_BUTTONS 65536
+#define ROOM_AXES    (8 + 3 * CAPS)
+#define ROOM_HATS    CAPS
+
+static uint16_t s_usages[ROOM_BUTTONS];
+static mwinHidValue s_axes[ROOM_AXES];
+static mwinHidValue s_hats[ROOM_HATS];
+static bool s_buttons[ROOM_BUTTONS];
+static float s_values[ROOM_AXES];
+static uint8_t s_hatBits[ROOM_HATS];
 
 static const uint8_t* s_data;
 static size_t s_size;
@@ -73,19 +87,18 @@ static bool IsStep(uint8_t bits)
 static void Check(const mwinHidControls* hid)
 {
     const mwinPadControls* controls = &hid->controls;
-    Expect(controls->buttonCount <= MWIN_PAD_NUMBERED_BUTTONS &&
-           controls->axisCount <= MWIN_PAD_NUMBERED_AXES &&
-           controls->hatCount <= MWIN_PAD_NUMBERED_HATS);
-    for (uint8_t i = controls->buttonCount; i < MWIN_PAD_NUMBERED_BUTTONS; i++)
+    Expect(controls->buttonCount <= hid->rooms.buttons && controls->axisCount <= hid->rooms.axes &&
+           controls->hatCount <= hid->rooms.hats);
+    for (uint32_t i = controls->buttonCount; i < hid->rooms.buttons; i++)
     {
         Expect(!controls->buttons[i]);
     }
-    for (uint8_t i = 0; i < controls->axisCount; i++)
+    for (uint32_t i = 0; i < controls->axisCount; i++)
     {
         float axis = controls->axes[i];
         Expect(isfinite(axis) && axis >= -1.0f && axis <= 1.0f);
     }
-    for (uint8_t i = 0; i < controls->hatCount; i++)
+    for (uint32_t i = 0; i < controls->hatCount; i++)
     {
         Expect(IsStep(controls->hats[i]));
     }
@@ -97,22 +110,30 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 {
     s_data = data;
     s_size = size;
-    mwinHidControls hid = {0};
-    mwinHidCap caps[CAPS];
+    mwinHidCap buttonCaps[CAPS];
+    mwinHidCap valueCaps[CAPS];
     size_t buttons = Byte() % (CAPS + 1);
     for (size_t i = 0; i < buttons; i++)
     {
-        caps[i] = NextCap();
+        buttonCaps[i] = NextCap();
     }
-    mwinHidAddButtons(&hid, caps, buttons);
     size_t values = Byte() % (CAPS + 1);
     for (size_t i = 0; i < values; i++)
     {
-        caps[i] = NextCap();
+        valueCaps[i] = NextCap();
     }
-    mwinHidAddValues(&hid, caps, values);
+    mwinHidControls hid = {.buttons = s_usages, .axes = s_axes, .hats = s_hats};
+    hid.rooms = mwinHidMeasure(buttonCaps, buttons, valueCaps, values);
+    Expect(hid.rooms.buttons <= ROOM_BUTTONS && hid.rooms.axes <= ROOM_AXES &&
+           hid.rooms.hats <= ROOM_HATS);
+    memset(s_buttons, 0, sizeof(s_buttons));
+    hid.controls.buttons = s_buttons;
+    hid.controls.axes = s_values;
+    hid.controls.hats = s_hatBits;
+    mwinHidAddButtons(&hid, buttonCaps, buttons);
+    mwinHidAddValues(&hid, valueCaps, values);
     // Each button once, in order.
-    for (uint8_t i = 1; i < hid.controls.buttonCount; i++)
+    for (uint32_t i = 1; i < hid.controls.buttonCount; i++)
     {
         Expect(hid.buttons[i - 1] < hid.buttons[i]);
     }
@@ -132,7 +153,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
                 down[i] = (op & 0x80) != 0 ? Word() : (uint16_t)(Byte() % 72);
             }
             mwinHidSetButtons(&hid, down, count);
-            for (uint8_t b = 0; b < hid.controls.buttonCount; b++)
+            for (uint32_t b = 0; b < hid.controls.buttonCount; b++)
             {
                 bool listed = false;
                 for (size_t i = 0; i < count; i++)

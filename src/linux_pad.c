@@ -76,9 +76,13 @@ MWIN_NODISCARD static bool IsGamepad(const Bits* bits)
 }
 
 // Numbers the buttons, axes and hats as SDL does: buttons from
-// BTN_JOYSTICK up, then those below it; axes in code order, hats apart.
+// BTN_JOYSTICK up, then those below it; axes in code order, those past
+// the hats' codes too, hats apart, into the pad's rooms.
 static void Number(mwinLinuxPad* pad, int fd, const Bits* bits)
 {
+    pad->controls.buttons = pad->buttons;
+    pad->controls.axes = pad->axes;
+    pad->controls.hats = pad->hats;
     pad->controls.buttonCount = 0;
     for (unsigned pass = 0; pass < 2; pass++)
     {
@@ -95,11 +99,11 @@ static void Number(mwinLinuxPad* pad, int fd, const Bits* bits)
     }
     memset(pad->axisOf, 0, sizeof(pad->axisOf));
     pad->controls.axisCount = 0;
-    for (unsigned code = 0; code < ABS_HAT0X && pad->controls.axisCount < MWIN_LINUX_PAD_AXES;
-         code++)
+    for (unsigned code = 0; code < ABS_CNT && pad->controls.axisCount < MWIN_LINUX_PAD_AXES; code++)
     {
         struct input_absinfo info;
-        if (Has(bits->axes, code) && ioctl(fd, EVIOCGABS(code), &info) == 0)
+        bool hat = code >= ABS_HAT0X && code <= ABS_HAT3Y;
+        if (!hat && Has(bits->axes, code) && ioctl(fd, EVIOCGABS(code), &info) == 0)
         {
             pad->minimum[pad->controls.axisCount] = info.minimum;
             pad->maximum[pad->controls.axisCount] = info.maximum;
@@ -116,7 +120,8 @@ static void Number(mwinLinuxPad* pad, int fd, const Bits* bits)
 
 static mwinPadSource ButtonSource(const mwinLinuxPad* pad, unsigned code)
 {
-    for (uint8_t i = 0; i < pad->controls.buttonCount; i++)
+    // A mapping's source names a button below 256.
+    for (uint32_t i = 0; i < pad->controls.buttonCount && i < 256; i++)
     {
         if (pad->buttonCodes[i] == code)
         {
@@ -188,14 +193,14 @@ static void OnAxis(mwinLinuxPad* pad, unsigned code, int32_t value)
     }
     if (code < sizeof(pad->axisOf) && pad->axisOf[code] != 0)
     {
-        uint8_t axis = (uint8_t)(pad->axisOf[code] - 1);
+        uint32_t axis = pad->axisOf[code] - 1u;
         pad->controls.axes[axis] = mwinPadNormalize(value, pad->minimum[axis], pad->maximum[axis]);
     }
 }
 
 static void OnKey(mwinLinuxPad* pad, unsigned code, int32_t value)
 {
-    for (uint8_t i = 0; i < pad->controls.buttonCount; i++)
+    for (uint32_t i = 0; i < pad->controls.buttonCount; i++)
     {
         if (pad->buttonCodes[i] == code)
         {
@@ -216,11 +221,11 @@ MWIN_NODISCARD static bool Resync(mwinLinuxPad* pad)
     {
         return false;
     }
-    for (unsigned code = 0; code <= ABS_HAT3Y; code++)
+    for (unsigned code = 0; code < ABS_CNT; code++)
     {
         struct input_absinfo info;
-        bool known = code >= ABS_HAT0X ? pad->hatNumbers[(code - ABS_HAT0X) / 2] != 0
-                                       : code < sizeof(pad->axisOf) && pad->axisOf[code] != 0;
+        bool hat = code >= ABS_HAT0X && code <= ABS_HAT3Y;
+        bool known = hat ? pad->hatNumbers[(code - ABS_HAT0X) / 2] != 0 : pad->axisOf[code] != 0;
         if (known && ioctl(pad->fd, EVIOCGABS(code), &info) == 0)
         {
             OnAxis(pad, code, info.value);
@@ -317,7 +322,7 @@ static void Open(mwinLinuxPads* pads, int node)
     }
     info.mapped = pad->controls.mapping != nullptr;
     info.rawButtonCount = pad->controls.buttonCount;
-    info.rawAxisCount = (uint8_t)(pad->controls.axisCount + 2 * pad->controls.hatCount);
+    info.rawAxisCount = pad->controls.axisCount + 2 * pad->controls.hatCount;
     info.capabilities = writable && Has(bits.effects, FF_RUMBLE) ? mwin_padRumble : 0;
     if (mwinLinuxFindMotion(&pad->motion, &pad->identity))
     {

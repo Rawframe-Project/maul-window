@@ -47,11 +47,11 @@ Recorded on an AMD Ryzen 9 9950X, Ubuntu 24.04 under WSL 2, clang 20, Release, w
 | create, X11 | 332, 281 us | 3,995, 3,923 us | 1,159, 1,091 us | 0.29, 0.26 |
 | create, Wayland | 464, 441 us | 739, 650 us | 107, 97 us | 4.35, 4.52 |
 | keys, X11, an event | 1.81, 1.78 us | 3.13, 3.05 us | 1.72, 1.61 us | 1.05, 1.10 |
-| mouse, X11, a motion | 1.76, 1.78 us | 3.07, 2.75 us | 0.97, 0.76 us | 1.81, 2.34 |
+| mouse, X11, a motion | 0.74, 0.67 us | 1.82, 1.62 us | 0.51, 0.52 us | 1.45, 1.29 |
 | pad, a button change | not measured | not measured | not measured | |
 | lookup | 0.013, 0.013 us | 3.67, 3.56 us | none | 0.004, 0.004 |
 
-Times moved by up to 50 % between runs, as other jobs came and went; the order of the libraries did not. On the user's real session bus, where other programs talk, Maul Window's idle X11 frame measured 1.04 and 1.08 us.
+Times moved by up to 50 % between runs, as other jobs came and went; the order of the libraries did not. The mouse row is from two later runs on the same machine, after [#561](https://github.com/Rawframe-Project/maul-window/issues/561) stopped every motion arriving twice; before it, a motion took 1.76 and 1.78 us. On the user's real session bus, where other programs talk, Maul Window's idle X11 frame measured 1.04 and 1.08 us.
 
 ## Targets
 
@@ -62,7 +62,7 @@ Maul Window aims to be no slower than the fastest rival doing the same work on t
 | An idle frame no slower than the fastest rival's | No (1.13 to 1.44) | [#560](https://github.com/Rawframe-Project/maul-window/issues/560) |
 | Making a window no slower than the fastest rival | X11 yes (0.29, 0.26), Wayland no (4.35, 4.52) | [#562](https://github.com/Rawframe-Project/maul-window/issues/562) |
 | A key event no slower than the fastest rival's | No (1.05, 1.10) | [#563](https://github.com/Rawframe-Project/maul-window/issues/563) |
-| A pointer motion no slower than the fastest rival's | No (1.81, 2.34) | [#561](https://github.com/Rawframe-Project/maul-window/issues/561) |
+| A pointer motion no slower than the fastest rival's | No (1.45, 1.29) | [#568](https://github.com/Rawframe-Project/maul-window/issues/568) |
 | A raw gamepad's button change no slower than the fastest rival's | Not measured | |
 | A mapping lookup no slower than the fastest rival's | Yes (0.004) | |
 

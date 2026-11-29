@@ -16,6 +16,7 @@
 // provider of another library does.
 
 #include "test_android_app.h"
+#include "test_android_out.h"
 #include "test_harness.h"
 
 #include "maul-window/accessibility.h"
@@ -523,10 +524,7 @@ mwinAppDef mwinAndroidMain(void)
 {
     static Program program;
     // The runner reads the file with run-as.
-    if (freopen(OUT_PATH, "w", stdout) != nullptr)
-    {
-        setvbuf(stdout, nullptr, _IONBF, 0);
-    }
+    SendOutputTo(OUT_PATH);
     mwinAppDef def = mwinDefaultAppDef();
     def.init = Init;
     def.frame = Frame;

@@ -40,6 +40,7 @@
 // and once the context is gone the motors are stopped and the sensors
 // off, as Android reads them.
 
+#include "test_android_out.h"
 #include "test_harness.h"
 
 #include "maul-window/context.h"
@@ -1050,10 +1051,7 @@ mwinAppDef mwinAndroidMain(void)
 {
     static Program program;
     // The runner reads the file with run-as.
-    if (freopen(FILES "out", "w", stdout) != nullptr)
-    {
-        setvbuf(stdout, nullptr, _IONBF, 0);
-    }
+    SendOutputTo(FILES "out");
     mwinAppDef def = mwinDefaultAppDef();
     def.init = Init;
     def.frame = Frame;

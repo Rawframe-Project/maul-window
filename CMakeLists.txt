@@ -524,6 +524,15 @@ if(MAUL_WINDOW_BUILD_TESTS)
         target_compile_definitions(test_message_box PRIVATE _POSIX_C_SOURCE=200809L)
         # Linux input event codes as key codes.
         maul_add_test(evdev WHITEBOX)
+        # The text a key types, against libxkbcommon's own answer, which
+        # the test links.
+        pkg_check_modules(MWIN_TEST_XKB REQUIRED IMPORTED_TARGET xkbcommon)
+        maul_add_test(xkb_keyboard WHITEBOX)
+        if(TARGET test_xkb_keyboard)
+            target_link_libraries(test_xkb_keyboard PRIVATE PkgConfig::MWIN_TEST_XKB)
+            # hygiene: exit 77 is a missing platform, and CI fails any skipped test
+            set_tests_properties(xkb_keyboard PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
         # A gamepad's battery from a sysfs tree of the test's own.
         if(MAUL_WINDOW_GAMEPAD)
             maul_add_test(linux_battery WHITEBOX)

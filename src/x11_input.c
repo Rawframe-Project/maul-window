@@ -154,13 +154,19 @@ static void OnKey(mwinX11Platform* platform, const xcb_key_press_event_t* event,
     record.data.key = (mwinKeyEvent){code, keyboard->xkb.modifiers,
                                      mwinXkbKeyOf(&keyboard->xkb, evdev, code), repeat};
     char* text = platform->keyText;
-    int32_t typed = pressed ? mwinXkbType(&keyboard->xkb, evdev, !repeat, text,
-                                          platform->context->limits.textBytesPerWindow + 1u)
-                            : 0;
+    // A press's symbol comes with its text, worked out once.
+    uint32_t keysym = 0;
+    int32_t typed = pressed
+                        ? mwinXkbType(&keyboard->xkb, evdev, !repeat, text,
+                                      platform->context->limits.textBytesPerWindow + 1u, &keysym)
+                        : 0;
     uint32_t length = typed > 0 ? (uint32_t)typed : 0;
+    if (!pressed)
+    {
+        keysym = platform->xkbApi.stateKeyGetOneSym(keyboard->xkb.state, event->detail);
+    }
     // An input method may take the key: it answers later, and the key
     // goes in order with its text or its reset.
-    uint32_t keysym = platform->xkbApi.stateKeyGetOneSym(keyboard->xkb.state, event->detail);
     if (mwinImeOffer(&platform->ime, (uint32_t)slot, keysym, event->detail, event->state, &record,
                      text, typed, mwinMonotonicNow()))
     {

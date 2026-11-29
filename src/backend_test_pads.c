@@ -99,13 +99,13 @@ mwinResult mwinGamepad_SetTestButton(mwinContext* context, mwinGamepadId gamepad
     }
     int32_t slot = -1;
     mwinResult status = FindTestGamepad(context, gamepad, &slot);
-    if (status == mwin_success && (uint32_t)button > UINT8_MAX)
+    if (status == mwin_success && button < 0)
     {
         return mwinMisuse(context);
     }
     if (status == mwin_success)
     {
-        mwinPostGamepadButton(context, (uint32_t)slot, (uint8_t)button, down, Now(context));
+        mwinPostGamepadButton(context, (uint32_t)slot, (uint32_t)button, down, Now(context));
     }
     return status;
 }
@@ -119,13 +119,13 @@ mwinResult mwinGamepad_SetTestAxis(mwinContext* context, mwinGamepadId gamepad,
     }
     int32_t slot = -1;
     mwinResult status = FindTestGamepad(context, gamepad, &slot);
-    if (status == mwin_success && (uint32_t)axis > UINT8_MAX)
+    if (status == mwin_success && axis < 0)
     {
         return mwinMisuse(context);
     }
     if (status == mwin_success)
     {
-        mwinPostGamepadAxis(context, (uint32_t)slot, (uint8_t)axis, value, Now(context));
+        mwinPostGamepadAxis(context, (uint32_t)slot, (uint32_t)axis, value, Now(context));
     }
     return status;
 }

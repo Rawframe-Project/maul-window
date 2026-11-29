@@ -11,6 +11,10 @@
 #include <stddef.h>
 #include <string.h>
 
+// The buttons and axes of a raw pad the page reads.
+#define WEB_PAD_BUTTONS 32
+#define WEB_PAD_AXES    16
+
 // A pad as the page read it: its timestamp, the disconnections counted
 // at its index, its buttons held as bits and how many buttons and axes
 // it has (at most 32 and 16), whether its mapping is the standard one,
@@ -25,14 +29,13 @@ typedef struct PadState
     uint32_t axes;
     uint32_t standard;
     float triggers[2];
-    float values[MWIN_GAMEPAD_RAW_AXES];
+    float values[WEB_PAD_AXES];
 } PadState;
 
 static_assert(offsetof(PadState, losses) == 8 && offsetof(PadState, triggers) == 28 &&
                   offsetof(PadState, values) == 36,
               "the page writes these offsets");
-static_assert(MWIN_GAMEPAD_RAW_BUTTONS == 32 && MWIN_GAMEPAD_RAW_AXES == 16,
-              "the page reads as many");
+static_assert(WEB_PAD_BUTTONS == 32 && WEB_PAD_AXES == 16, "the page reads as many");
 
 // The standard mapping's button for each mwinGamepadButton.
 static const uint8_t s_standard[MWIN_GAMEPAD_BUTTONS] = {

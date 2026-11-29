@@ -188,14 +188,17 @@ static void CheckRaw(Program* program, mwinContext* context)
               program->events[2].data.gamepadButton.button == 1,
           "BUTTON_6, the fourth key it has, as raw button 3, BUTTON_1 as 0 and BUTTON_2 as 1; "
           "a key it lacks left out");
-    mwinGamepadState state = StateOf(context, slot);
-    CHECK(state.axes[0] == 0.25f && state.axes[1] == -0.5f && state.axes[2] == 1.0f,
+    float rawAxes[3] = {0};
+    size_t count = 0;
+    CHECK(mwinGamepad_GetRawAxes(context, mwinGamepadIdOf(context, slot), rawAxes, 3, &count) ==
+                  mwin_success &&
+              count == 3 && rawAxes[0] == 0.25f && rawAxes[1] == -0.5f && rawAxes[2] == 1.0f,
           "its axes in order, with Android's values");
 }
 
 // The edges: a hat as the first axes, a hat half way pressing nothing, a
 // trigger with no range at rest, DPAD_UP as button 0; and a raw
-// gamepad's keys past its 32 buttons left out.
+// gamepad of every key but A, its keys past 32 kept.
 static void CheckEdges(Program* program, mwinContext* context)
 {
     static const int32_t axes[] = {AXIS_HAT_X, AXIS_HAT_Y,    AXIS_X,
@@ -233,9 +236,10 @@ static void CheckEdges(Program* program, mwinContext* context)
     mwinAndroidPadKey(context, slot, &layout, mwinAndroidPadKeys[33], true, s_timeNs);
     mwinAndroidPadKey(context, slot, &layout, mwinAndroidPadKeys[32], true, s_timeNs);
     Drain(program, context);
-    CHECK(info.rawButtonCount == MWIN_GAMEPAD_RAW_BUTTONS && program->eventCount == 1 &&
-              program->events[0].data.gamepadButton.button == MWIN_GAMEPAD_RAW_BUTTONS - 1,
-          "a raw gamepad's 32nd key its last button, the 33rd left out");
+    CHECK(info.rawButtonCount == MWIN_ANDROID_PAD_KEYS - 1 && program->eventCount == 2 &&
+              program->events[0].data.gamepadButton.button == 32 &&
+              program->events[1].data.gamepadButton.button == 31,
+          "a raw gamepad of 36 keys: the 33rd as button 32, the 32nd as 31");
 }
 
 static void Step(Program* program, mwinContext* context, int step)

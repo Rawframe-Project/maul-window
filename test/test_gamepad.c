@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // The gamepad contract against the test backend: hotplug records naming
-// no window, facts with raw counts kept to what the state holds, a list
-// in the order they came, mapped and raw buttons and axes posted only
-// when they change, the state,
+// no window, facts with raw counts kept to the context's raw limits (here
+// 200 buttons and 24 axes, past any fixed width), a list in the order
+// they came, mapped and raw buttons and axes posted only when they
+// change, the mapped state and the raw controls read by number,
 // changes merged per gamepad, rumble, trigger rumble apart from it,
 // motion off until asked for with its angle summed over every sample
 // and started anew by each read, ids stale after a disconnect,
@@ -17,6 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The raw controls the hotplug test's context keeps per gamepad.
+#define RAW_BUTTONS 200
+#define RAW_AXES    24
+
 static mwinGamepadInfo Info(const char* name, bool mapped)
 {
     mwinGamepadInfo info = {0};
@@ -25,8 +30,8 @@ static mwinGamepadInfo Info(const char* name, bool mapped)
     info.vendor = 0x045E;
     info.product = 0x0B12;
     info.mapped = mapped;
-    info.rawButtonCount = mapped ? 0 : 40;
-    info.rawAxisCount = mapped ? 0 : 3;
+    info.rawButtonCount = mapped ? 0 : 300;
+    info.rawAxisCount = mapped ? 0 : 30;
     info.capabilities = mapped ? mwin_padRumble | mwin_padTriggerRumble | mwin_padMotion : 0;
     info.battery = -1;
     return info;
@@ -75,8 +80,8 @@ static void CheckAdded(Program* program, mwinContext* context)
               (info.capabilities & mwin_padRumble) != 0,
           "a mapped gamepad's facts");
     CHECK(mwinGamepad_GetInfo(context, s_pads[1], &info) == mwin_success && !info.mapped &&
-              info.rawButtonCount == MWIN_GAMEPAD_RAW_BUTTONS && info.rawAxisCount == 3,
-          "a raw gamepad's counts, kept to what the state holds");
+              info.rawButtonCount == RAW_BUTTONS && info.rawAxisCount == RAW_AXES,
+          "a raw gamepad's counts, kept to the context's raw limits");
 }
 
 static void Press(mwinContext* context)
@@ -91,11 +96,47 @@ static void Press(mwinContext* context)
                 mwin_success &&
             mwinGamepad_SetTestButton(context, s_pads[0], mwin_padFaceSouth, false) == mwin_success,
         "a mapped gamepad's controls");
-    CHECK(mwinGamepad_SetTestButton(context, s_pads[1], 20, true) == mwin_success &&
-              mwinGamepad_SetTestButton(context, s_pads[1], 40, true) == mwin_success &&
-              mwinGamepad_SetTestAxis(context, s_pads[1], 2, -0.25f) == mwin_success &&
-              mwinGamepad_SetTestAxis(context, s_pads[1], 5, 1.0f) == mwin_success,
-          "a raw gamepad's controls");
+    CHECK(mwinGamepad_SetTestButton(context, s_pads[1], 150, true) == mwin_success &&
+              mwinGamepad_SetTestButton(context, s_pads[1], RAW_BUTTONS, true) == mwin_success &&
+              mwinGamepad_SetTestAxis(context, s_pads[1], 20, -0.25f) == mwin_success &&
+              mwinGamepad_SetTestAxis(context, s_pads[1], RAW_AXES, 1.0f) == mwin_success,
+          "a raw gamepad's controls, two past what it keeps");
+}
+
+// A raw gamepad's controls read by number: all of them, part of them,
+// only their count, and none of a mapped gamepad.
+static void CheckRaw(mwinContext* context)
+{
+    static bool buttons[RAW_BUTTONS + 1];
+    static float axes[RAW_AXES + 1];
+    buttons[RAW_BUTTONS] = true;
+    axes[RAW_AXES] = 9.0f;
+    size_t count = 0;
+    CHECK(mwinGamepad_GetRawButtons(context, s_pads[1], buttons, RAW_BUTTONS + 1, &count) ==
+                  mwin_success &&
+              count == RAW_BUTTONS && buttons[150] && !buttons[149] && !buttons[0] &&
+              buttons[RAW_BUTTONS],
+          "every raw button by number, the entry past them left as it was");
+    CHECK(mwinGamepad_GetRawAxes(context, s_pads[1], axes, RAW_AXES + 1, &count) == mwin_success &&
+              count == RAW_AXES && axes[20] == -0.25f && axes[0] == 0.0f && axes[RAW_AXES] == 9.0f,
+          "every raw axis by number, the entry past them left as it was");
+    // Exact heap arrays, so that AddressSanitizer sees a write past one.
+    bool* few = malloc(4 * sizeof(bool));
+    if (few != nullptr)
+    {
+        CHECK(mwinGamepad_GetRawButtons(context, s_pads[1], few, 4, &count) == mwin_success &&
+                  count == RAW_BUTTONS && !few[3],
+              "a short array is the first, and says how many");
+    }
+    free(few);
+    CHECK(mwinGamepad_GetRawButtons(context, s_pads[1], nullptr, 0, &count) == mwin_success &&
+              count == RAW_BUTTONS &&
+              mwinGamepad_GetRawAxes(context, s_pads[0], nullptr, 0, &count) == mwin_success &&
+              count == 0,
+          "measured; a mapped gamepad has none");
+    CHECK(mwinGamepad_GetRawButtons(context, s_pads[1], nullptr, 4, &count) == mwin_errorInvalid &&
+              count == 0,
+          "a NULL array with room is refused");
 }
 
 static void CheckPressed(Program* program, mwinContext* context)
@@ -113,17 +154,18 @@ static void CheckPressed(Program* program, mwinContext* context)
               events[1].data.gamepadAxis.value == 0.5f &&
               events[2].data.gamepadAxis.axis == mwin_padTriggerRight,
           "mapped records");
-    CHECK(events[4].data.gamepadButton.button == 20 && events[4].data.gamepadButton.raw &&
-              events[5].data.gamepadAxis.axis == 2 && events[5].data.gamepadAxis.raw &&
+    CHECK(events[4].data.gamepadButton.button == 150 && events[4].data.gamepadButton.raw &&
+              events[5].data.gamepadAxis.axis == 20 && events[5].data.gamepadAxis.raw &&
               events[5].data.gamepadAxis.value == -0.25f,
-          "raw records");
+          "raw records, by number past 32");
     mwinGamepadState state;
     CHECK(mwinGamepad_GetState(context, s_pads[0], &state) == mwin_success && state.buttons == 0 &&
               state.axes[mwin_padStickLeftX] == 0.5f && state.axes[mwin_padTriggerRight] == 1.0f,
           "a mapped gamepad's state");
-    CHECK(mwinGamepad_GetState(context, s_pads[1], &state) == mwin_success &&
-              state.buttons == 1u << 20 && state.axes[2] == -0.25f,
-          "a raw gamepad's state");
+    CheckRaw(context);
+    CHECK(mwinGamepad_GetState(context, s_pads[1], &state) == mwin_success && state.buttons == 0 &&
+              state.axes[0] == 0.0f,
+          "a raw gamepad's state is all 0");
 }
 
 static void Rumble(mwinContext* context)
@@ -283,7 +325,10 @@ static void HotplugStep(Program* program, mwinContext* context, int step)
 static void TestHotplug(void)
 {
     Program program = {.step = HotplugStep};
-    CHECK(Run(&program) == mwin_success && program.done, "the program runs");
+    mwinContextDef def = mwinDefaultContextDef();
+    def.limits.rawButtonsPerGamepad = RAW_BUTTONS;
+    def.limits.rawAxesPerGamepad = RAW_AXES;
+    CHECK(RunWith(&program, def) == mwin_success && program.done, "the program runs");
 }
 
 static void OverflowStep(Program* program, mwinContext* context, int step)

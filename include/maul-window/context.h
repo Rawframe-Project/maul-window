@@ -80,6 +80,11 @@ extern "C"
         uint32_t dialogBytes;
         // Cursors made from images that exist at once.
         uint16_t cursors;
+        // Buttons and axes kept for each raw gamepad (one the platform
+        // knows no layout of); a raw gamepad's controls past them are
+        // left out.
+        uint16_t rawButtonsPerGamepad;
+        uint16_t rawAxesPerGamepad;
     } mwinLimits;
 
     // How a context is made. Build it with mwinDefaultContextDef.
@@ -141,7 +146,8 @@ extern "C"
     /// and 4,096 bytes of text; 1,024 title bytes; 16 monitors; 256 bytes
     /// of locales; 8 gamepads; 1 MiB of clipboard text; 256 files and
     /// 1 MiB of paths or text per drop; 256 files and 1 MiB of paths per
-    /// dialog; 16 cursors), the C library's allocator and the native
+    /// dialog; 16 cursors; 64 buttons and 16 axes per raw gamepad), the C
+    /// library's allocator and the native
     /// backend. Built in the program from the headers it includes, so that
     /// the library never writes a def of its own layout into the program's.
     ///
@@ -171,6 +177,8 @@ extern "C"
         def.limits.dialogFiles = 256;
         def.limits.dialogBytes = 1u << 20;
         def.limits.cursors = 16;
+        def.limits.rawButtonsPerGamepad = 64;
+        def.limits.rawAxesPerGamepad = 16;
         def.backend = mwin_backendNative;
         return def;
     }

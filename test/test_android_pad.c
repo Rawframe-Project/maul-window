@@ -29,6 +29,8 @@
 #define DEADLINE_NS 20000000000ull
 #define FILES       "/data/data/" MWIN_TEST_PACKAGE "/files/"
 #define PADS        3
+// The axes whose range a pad's records are tracked over.
+#define TRACKED_AXES 16
 
 // The pads by the hid tool's ids, 1 to 3.
 static const char* const s_names[PADS] = {"Maul Xbox Pad", "Maul Generic Pad", "Maul Joystick"};
@@ -58,8 +60,8 @@ typedef struct Pad
     bool removed;
     uint32_t downs;
     uint32_t ups;
-    float lowest[MWIN_GAMEPAD_RAW_AXES];
-    float highest[MWIN_GAMEPAD_RAW_AXES];
+    float lowest[TRACKED_AXES];
+    float highest[TRACKED_AXES];
     bool raw;
 } Pad;
 
@@ -212,7 +214,7 @@ static void Added(Program* program, mwinContext* context, mwinGamepadId id)
         }
         Pad* pad = &program->pads[i];
         *pad = (Pad){.id = id, .added = true, .raw = !info.mapped};
-        for (int axis = 0; axis < MWIN_GAMEPAD_RAW_AXES; axis++)
+        for (int axis = 0; axis < TRACKED_AXES; axis++)
         {
             pad->lowest[axis] = 0.0f;
             pad->highest[axis] = 0.0f;
@@ -268,7 +270,7 @@ static void Collect(Program* program, mwinContext* context)
         {
             const mwinGamepadAxisEvent* axis = &event.data.gamepadAxis;
             pad = PadOf(program, axis->gamepad);
-            if (pad != nullptr && axis->axis < MWIN_GAMEPAD_RAW_AXES)
+            if (pad != nullptr && axis->axis < TRACKED_AXES)
             {
                 pad->lowest[axis->axis] = fminf(pad->lowest[axis->axis], axis->value);
                 pad->highest[axis->axis] = fmaxf(pad->highest[axis->axis], axis->value);
@@ -344,9 +346,22 @@ static void CheckStill(Program* program, mwinContext* context)
     for (int i = 0; i < PADS; i++)
     {
         mwinGamepadState state = {0};
+        bool buttons[8] = {0};
+        float axes[2] = {0};
+        size_t count = 0;
+        bool raw =
+            mwinGamepad_GetRawButtons(context, program->pads[i].id, buttons, 8, &count) ==
+                mwin_success &&
+            mwinGamepad_GetRawAxes(context, program->pads[i].id, axes, 2, &count) == mwin_success;
+        bool held = false;
+        for (int button = 0; button < 8; button++)
+        {
+            held = held || buttons[button];
+        }
         CHECK(mwinGamepad_GetState(context, program->pads[i].id, &state) == mwin_success &&
                   state.buttons == 0 && Near(state.axes[0], 0.0f) && Near(state.axes[1], 0.0f) &&
-                  Near(state.axes[2], 0.0f) && Near(state.axes[4], 0.0f),
+                  Near(state.axes[2], 0.0f) && Near(state.axes[4], 0.0f) && raw && !held &&
+                  Near(axes[0], 0.0f) && Near(axes[1], 0.0f),
               "let go: nothing held, the sticks and triggers back");
     }
 }

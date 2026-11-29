@@ -210,7 +210,11 @@ typedef struct mwinGamepad
     // The order it came in, for listing.
     uint64_t arrival;
     mwinGamepadInfo info;
+    // A mapped gamepad's state; a raw one's buttons and axes, by number,
+    // rawButtonsPerGamepad and rawAxesPerGamepad of them.
     mwinGamepadState state;
+    bool* rawButtons;
+    float* rawAxes;
     // Its motion sensors are on, and their motion since the last read.
     bool motionOn;
     mwinGamepadMotion motion;
@@ -375,9 +379,9 @@ int32_t mwinAddGamepad(mwinContext* context, const mwinGamepadInfo* info, uint64
 void mwinChangeGamepad(mwinContext* context, uint32_t slot, const mwinGamepadInfo* info,
                        uint64_t timeNs);
 void mwinRemoveGamepad(mwinContext* context, uint32_t slot, uint64_t timeNs);
-void mwinPostGamepadButton(mwinContext* context, uint32_t slot, uint8_t button, bool down,
+void mwinPostGamepadButton(mwinContext* context, uint32_t slot, uint32_t button, bool down,
                            uint64_t timeNs);
-void mwinPostGamepadAxis(mwinContext* context, uint32_t slot, uint8_t axis, float value,
+void mwinPostGamepadAxis(mwinContext* context, uint32_t slot, uint32_t axis, float value,
                          uint64_t timeNs);
 // A sample of a gamepad's motion sensors, kept while they are on, in
 // the contract's units and frame, at a time on any steady clock the

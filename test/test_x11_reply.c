@@ -18,7 +18,8 @@
 //   give, past a class of a type libxcb does not know;
 // - XInput events: a device event's and a raw event's fields, mask and
 //   values, an event shorter than its fields, and the events whose
-//   fields are not read;
+//   fields are not read; a device event's valuators where libxcb's own
+//   accessors find them, past a button mask, and with none;
 // - the setup's screens, their depths and visuals;
 // - a malformed reply released and NULL, which ASan and the leak check
 //   see.
@@ -26,6 +27,7 @@
 #include "test_harness.h"
 #include "x11_reply.h"
 
+#include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -295,24 +297,66 @@ static xcb_ge_generic_event_t* Event(size_t bytes, uint16_t type)
     return event;
 }
 
+// libxcb's own accessors of a device event's valuators, which the
+// backend no longer calls.
+typedef struct Accessors
+{
+    typeof(xcb_input_button_press_valuator_mask)* mask;
+    typeof(xcb_input_button_press_valuator_mask_length)* words;
+    typeof(xcb_input_button_press_axisvalues)* values;
+    typeof(xcb_input_button_press_axisvalues_length)* count;
+} Accessors;
+
+// Whether the valuators found are where libxcb finds them.
+static bool AsLibxcb(const Accessors* xcb, const xcb_input_button_press_event_t* press,
+                     const mwinX11Valuators* found)
+{
+    return found->mask == xcb->mask(press) && found->words == xcb->words(press) &&
+           found->values == xcb->values(press) && found->count == xcb->count(press);
+}
+
 static void CheckEvents(void)
 {
-    // One word of mask, two valuators set: two values.
-    size_t device = sizeof(xcb_input_button_press_event_t) + 4 + 2 * sizeof(xcb_input_fp3232_t);
-    xcb_ge_generic_event_t* event = Event(device, XCB_INPUT_BUTTON_PRESS);
+    Accessors xcb = {0};
+    *(void**)&xcb.mask = dlsym(s_api.xinputLibrary, "xcb_input_button_press_valuator_mask");
+    *(void**)&xcb.words = dlsym(s_api.xinputLibrary, "xcb_input_button_press_valuator_mask_length");
+    *(void**)&xcb.values = dlsym(s_api.xinputLibrary, "xcb_input_button_press_axisvalues");
+    *(void**)&xcb.count = dlsym(s_api.xinputLibrary, "xcb_input_button_press_axisvalues_length");
+    CHECK(xcb.mask != nullptr && xcb.words != nullptr && xcb.values != nullptr &&
+              xcb.count != nullptr,
+          "libxcb's accessors of a device event");
+    mwinX11Valuators found;
+
+    // Two words of button mask, two of valuator mask, five bits set
+    // across them: five values.
+    size_t device = sizeof(xcb_input_button_press_event_t) + 4 * 4 + 5 * sizeof(xcb_input_fp3232_t);
+    xcb_ge_generic_event_t* event = Event(device, XCB_INPUT_MOTION);
     xcb_input_button_press_event_t* press = (xcb_input_button_press_event_t*)event;
-    press->valuators_len = 1;
-    uint32_t mask = 0x3u;
-    memcpy(s_api.valuatorMask(press), &mask, sizeof(mask));
-    CHECK(mwinX11XiEventWhole(&s_api, event), "a device event's mask and values within it");
-    mask = 0x7u;
-    memcpy(s_api.valuatorMask(press), &mask, sizeof(mask));
-    CHECK(!mwinX11XiEventWhole(&s_api, event), "a value past it");
+    press->buttons_len = 2;
+    press->valuators_len = 2;
+    uint32_t masks[2] = {0x80000003u, 0x00010001u};
+    memcpy((uint32_t*)(press + 1) + 2, masks, sizeof(masks));
+    CHECK(mwinX11XiEventWhole(&s_api, event, &found) && AsLibxcb(&xcb, press, &found),
+          "a motion's valuators within it, where libxcb finds them");
+    masks[1] = 0x00030001u;
+    memcpy((uint32_t*)(press + 1) + 2, masks, sizeof(masks));
+    CHECK(!mwinX11XiEventWhole(&s_api, event, &found), "a value past it");
+    press->buttons_len = 20;
+    CHECK(!mwinX11XiEventWhole(&s_api, event, &found), "a button mask past it");
+    press->buttons_len = 2;
     press->valuators_len = 100;
-    CHECK(!mwinX11XiEventWhole(&s_api, event), "a mask past it");
+    CHECK(!mwinX11XiEventWhole(&s_api, event, &found), "a mask past it");
+    free(event);
+
+    // No valuators: no mask and no values, at the event's end.
+    event = Event(sizeof(xcb_input_button_press_event_t), XCB_INPUT_BUTTON_PRESS);
+    press = (xcb_input_button_press_event_t*)event;
+    CHECK(mwinX11XiEventWhole(&s_api, event, &found) && AsLibxcb(&xcb, press, &found) &&
+              found.words == 0 && found.count == 0,
+          "a press with no valuators, where libxcb finds none");
     free(event);
     event = Event(sizeof(xcb_ge_generic_event_t), XCB_INPUT_TOUCH_BEGIN);
-    CHECK(!mwinX11XiEventWhole(&s_api, event), "a touch event shorter than its fields");
+    CHECK(!mwinX11XiEventWhole(&s_api, event, &found), "a touch event shorter than its fields");
     free(event);
 
     // Raw: the values and the raw values, two each.
@@ -320,17 +364,18 @@ static void CheckEvents(void)
     event = Event(raw, XCB_INPUT_RAW_MOTION);
     xcb_input_raw_button_press_event_t* motion = (xcb_input_raw_button_press_event_t*)event;
     motion->valuators_len = 1;
-    mask = 0x3u;
+    uint32_t mask = 0x3u;
     memcpy(s_api.rawValuatorMask(motion), &mask, sizeof(mask));
-    CHECK(mwinX11XiEventWhole(&s_api, event), "a raw event's mask and values within it");
+    CHECK(mwinX11XiEventWhole(&s_api, event, &found), "a raw event's mask and values within it");
     mask = 0x7u;
     memcpy(s_api.rawValuatorMask(motion), &mask, sizeof(mask));
-    CHECK(!mwinX11XiEventWhole(&s_api, event), "a raw value past it");
+    CHECK(!mwinX11XiEventWhole(&s_api, event, &found), "a raw value past it");
     free(event);
 
     event = Event(sizeof(xcb_ge_generic_event_t), XCB_INPUT_DEVICE_CHANGED);
     xcb_ge_generic_event_t* hierarchy = Event(sizeof(xcb_ge_generic_event_t), XCB_INPUT_HIERARCHY);
-    CHECK(mwinX11XiEventWhole(&s_api, event) && mwinX11XiEventWhole(&s_api, hierarchy),
+    CHECK(mwinX11XiEventWhole(&s_api, event, &found) &&
+              mwinX11XiEventWhole(&s_api, hierarchy, &found),
           "a device change within its 32 bytes, and an event whose fields are not read");
     free(hierarchy);
     free(event);

@@ -10,6 +10,8 @@
 //   an event with none of them is not a scroll;
 // - a restart counts from the next value again;
 // - valuators of no increment, and past the table, are left out;
+// - a valuator in the mask's second word takes its value in the bits'
+//   order;
 // - an event with more values than its mask sets reads no word past
 //   the mask.
 
@@ -71,6 +73,15 @@ int main(void)
     CHECK(Move(&scroll, 7, (const double[4]){0.0, 0.0, 385.0, 400.0}, &x, &y) && x == 0.0f &&
               y == 1.0f,
           "and on from there");
+    // Device 10: valuator 33, in the mask's second word, horizontal by 1;
+    // the first word's valuator 0 takes the first value.
+    mwinX11AddScrollAxis(&scroll, 10, 33, true, Fixed(1.0));
+    const uint32_t words[2] = {0x1u, 0x2u};
+    const xcb_input_fp3232_t start[2] = {Fixed(50.0), Fixed(10.0)};
+    const xcb_input_fp3232_t moved[2] = {Fixed(0.0), Fixed(13.0)};
+    CHECK(mwinX11Scrolled(&scroll, 10, words, 2, start, 2, &x, &y) &&
+              mwinX11Scrolled(&scroll, 10, words, 2, moved, 2, &x, &y) && x == 3.0f && y == 0.0f,
+          "a valuator in the mask's second word takes its value in order");
     for (int i = 0; i < 20; i++)
     {
         mwinX11AddScrollAxis(&scroll, 9, (uint16_t)i, false, Fixed(1.0));
@@ -82,7 +93,7 @@ int main(void)
     if (word != nullptr)
     {
         *word = 0x1u;
-        CHECK(!mwinX11Scrolled(&scroll, 8, word, 1, two, 2, &x, &y),
+        CHECK(mwinX11Scrolled(&scroll, 9, word, 1, two, 2, &x, &y) && x == 0.0f && y == 0.0f,
               "more values than the mask sets, and no word past it read");
         free(word);
     }

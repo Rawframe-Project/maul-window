@@ -554,15 +554,13 @@ static mwinPosition PlaceOf(const mwinX11Platform* platform, xcb_input_fp1616_t 
 // A pen's XI2 event as its pen record, in place of a mouse
 // record.
 static void PostPen(mwinX11Platform* platform, mwinX11Pen* pen, mwinX11PenInput input,
-                    const xcb_input_button_press_event_t* event)
+                    const xcb_input_button_press_event_t* event, const mwinX11Valuators* valuators)
 {
-    const mwinX11Api* api = &platform->api;
     int32_t slot = mwinX11SlotOf(platform, event->event);
     mwinEvent record;
     if (mwinX11PenRecordOf(pen, input, event->detail,
-                           PlaceOf(platform, event->event_x, event->event_y),
-                           api->valuatorMask(event), api->valuatorMaskLength(event),
-                           api->axisValues(event), api->axisValuesLength(event), &record) > 0 &&
+                           PlaceOf(platform, event->event_x, event->event_y), valuators->mask,
+                           valuators->words, valuators->values, valuators->count, &record) > 0 &&
         slot >= 0)
     {
         record.timeNs = mwinMonotonicFromMilliseconds(event->time);
@@ -571,25 +569,31 @@ static void PostPen(mwinX11Platform* platform, mwinX11Pen* pen, mwinX11PenInput 
 }
 
 // An XI2 motion: a pen's, or the wheel's movement where it carries
-// scroll valuators, and the pointer's where it moved.
-static void OnXiMotion(mwinX11Platform* platform, const xcb_input_motion_event_t* event)
+// scroll valuators, and the pointer's where it moved, as a core motion
+// would move it.
+static void OnXiMotion(mwinX11Platform* platform, const xcb_input_motion_event_t* event,
+                       const mwinX11Valuators* valuators)
 {
-    const mwinX11Api* api = &platform->api;
     mwinX11Pen* pen = mwinX11FindPen(&platform->pens, event->sourceid);
     if (pen != nullptr)
     {
-        PostPen(platform, pen, mwin_x11PenMotion, event);
+        PostPen(platform, pen, mwin_x11PenMotion, event, valuators);
         return;
     }
-    int32_t slot = mwinX11SlotOf(platform, event->event);
     float x = 0.0f;
     float y = 0.0f;
-    bool scrolled = mwinX11Scrolled(&platform->scroll, event->sourceid, api->valuatorMask(event),
-                                    api->valuatorMaskLength(event), api->axisValues(event),
-                                    api->axisValuesLength(event), &x, &y);
-    if (slot >= 0 && (x != 0.0f || y != 0.0f))
+    // The scroll valuators count on outside the windows too.
+    bool scrolled = mwinX11Scrolled(&platform->scroll, event->sourceid, valuators->mask,
+                                    valuators->words, valuators->values, valuators->count, &x, &y);
+    int32_t slot = mwinX11SlotOf(platform, event->event);
+    if (slot < 0)
     {
-        PostWheel(platform, (uint32_t)slot, x, y, mwinMonotonicFromMilliseconds(event->time));
+        return;
+    }
+    uint64_t timeNs = mwinMonotonicFromMilliseconds(event->time);
+    if (x != 0.0f || y != 0.0f)
+    {
+        PostWheel(platform, (uint32_t)slot, x, y, timeNs);
     }
     mwinPosition position = PositionOf(platform, Pixel(event->event_x), Pixel(event->event_y));
     if (scrolled && position.x == platform->pointer.position.x &&
@@ -597,26 +601,14 @@ static void OnXiMotion(mwinX11Platform* platform, const xcb_input_motion_event_t
     {
         return;
     }
-    const xcb_motion_notify_event_t core = {
-        .response_type = XCB_MOTION_NOTIFY,
-        .time = event->time,
-        .root = event->root,
-        .event = event->event,
-        .child = event->child,
-        .root_x = Pixel(event->root_x),
-        .root_y = Pixel(event->root_y),
-        .event_x = Pixel(event->event_x),
-        .event_y = Pixel(event->event_y),
-        .state = (uint16_t)event->mods.effective,
-        .same_screen = 1,
-    };
-    OnMotion(platform, &core);
+    platform->pointer.position = position;
+    PostPointer(platform, (uint32_t)slot, mwin_eventCursorMoved, 0, timeNs);
 }
 
 // An XI2 press or release: a pen's, or read as the core one; the wheel's
 // buttons the server made from scroll valuators are dropped.
 static void OnXiButton(mwinX11Platform* platform, const xcb_input_button_press_event_t* event,
-                       bool pressed)
+                       const mwinX11Valuators* valuators, bool pressed)
 {
     if ((event->flags & XCB_INPUT_POINTER_EVENT_FLAGS_POINTER_EMULATED) != 0 ||
         event->detail > UINT8_MAX)
@@ -626,7 +618,7 @@ static void OnXiButton(mwinX11Platform* platform, const xcb_input_button_press_e
     mwinX11Pen* pen = mwinX11FindPen(&platform->pens, event->sourceid);
     if (pen != nullptr)
     {
-        PostPen(platform, pen, pressed ? mwin_x11PenPress : mwin_x11PenRelease, event);
+        PostPen(platform, pen, pressed ? mwin_x11PenPress : mwin_x11PenRelease, event, valuators);
         return;
     }
     const xcb_button_press_event_t core = {
@@ -651,16 +643,13 @@ static void OnXiButton(mwinX11Platform* platform, const xcb_input_button_press_e
 // A touch screen's touch event as its touch record. It has
 // the layout of a button event, whose valuator readers it takes.
 static void OnXiTouch(mwinX11Platform* platform, const xcb_input_touch_begin_event_t* event,
-                      mwinX11TouchInput input)
+                      const mwinX11Valuators* valuators, mwinX11TouchInput input)
 {
-    const mwinX11Api* api = &platform->api;
-    const xcb_input_button_press_event_t* fields = (const xcb_input_button_press_event_t*)event;
     int32_t slot = mwinX11SlotOf(platform, event->event);
     mwinEvent record;
     if (mwinX11TouchRecordOf(&platform->touches, event->sourceid, input, event->detail,
-                             PlaceOf(platform, event->event_x, event->event_y),
-                             api->valuatorMask(fields), api->valuatorMaskLength(fields),
-                             api->axisValues(fields), api->axisValuesLength(fields), &record) > 0 &&
+                             PlaceOf(platform, event->event_x, event->event_y), valuators->mask,
+                             valuators->words, valuators->values, valuators->count, &record) > 0 &&
         slot >= 0)
     {
         record.timeNs = mwinMonotonicFromMilliseconds(event->time);
@@ -669,8 +658,9 @@ static void OnXiTouch(mwinX11Platform* platform, const xcb_input_touch_begin_eve
 }
 
 // An XInput event: raw motion, the pointer and touches through XI2, or a
-// change of the devices.
-static void OnXi(mwinX11Platform* platform, const xcb_ge_generic_event_t* event)
+// change of the devices; a device event's valuators, as found.
+static void OnXi(mwinX11Platform* platform, const xcb_ge_generic_event_t* event,
+                 const mwinX11Valuators* valuators)
 {
     switch (event->event_type)
     {
@@ -678,21 +668,24 @@ static void OnXi(mwinX11Platform* platform, const xcb_ge_generic_event_t* event)
         OnRawMotion(platform, (const xcb_input_raw_motion_event_t*)event);
         break;
     case XCB_INPUT_MOTION:
-        OnXiMotion(platform, (const xcb_input_motion_event_t*)event);
+        OnXiMotion(platform, (const xcb_input_motion_event_t*)event, valuators);
         break;
     case XCB_INPUT_BUTTON_PRESS:
     case XCB_INPUT_BUTTON_RELEASE:
-        OnXiButton(platform, (const xcb_input_button_press_event_t*)event,
+        OnXiButton(platform, (const xcb_input_button_press_event_t*)event, valuators,
                    event->event_type == XCB_INPUT_BUTTON_PRESS);
         break;
     case XCB_INPUT_TOUCH_BEGIN:
-        OnXiTouch(platform, (const xcb_input_touch_begin_event_t*)event, mwin_x11TouchBegin);
+        OnXiTouch(platform, (const xcb_input_touch_begin_event_t*)event, valuators,
+                  mwin_x11TouchBegin);
         break;
     case XCB_INPUT_TOUCH_UPDATE:
-        OnXiTouch(platform, (const xcb_input_touch_begin_event_t*)event, mwin_x11TouchUpdate);
+        OnXiTouch(platform, (const xcb_input_touch_begin_event_t*)event, valuators,
+                  mwin_x11TouchUpdate);
         break;
     case XCB_INPUT_TOUCH_END:
-        OnXiTouch(platform, (const xcb_input_touch_begin_event_t*)event, mwin_x11TouchEnd);
+        OnXiTouch(platform, (const xcb_input_touch_begin_event_t*)event, valuators,
+                  mwin_x11TouchEnd);
         break;
     case XCB_INPUT_DEVICE_CHANGED:
         // A master switched devices, whose valuators count from anew, or
@@ -725,10 +718,11 @@ bool mwinX11HandleInputEvent(mwinX11Platform* platform, const xcb_generic_event_
     {
         const xcb_ge_generic_event_t* generic = (const xcb_ge_generic_event_t*)event;
         // An event whose fields or valuators pass its bytes is passed over.
+        mwinX11Valuators valuators;
         if (generic->extension == platform->xinputOpcode &&
-            mwinX11XiEventWhole(&platform->api, generic))
+            mwinX11XiEventWhole(&platform->api, generic, &valuators))
         {
-            OnXi(platform, generic);
+            OnXi(platform, generic, &valuators);
         }
         return true;
     }

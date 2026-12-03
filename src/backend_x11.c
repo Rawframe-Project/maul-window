@@ -343,6 +343,13 @@ static void Dispatch(mwinX11Platform* platform, const xcb_generic_event_t* event
         mwinX11RefreshMonitors(platform);
         return;
     }
+    // Generic events, every XInput event among them, are the input's alone:
+    // a pointer's every motion goes straight to it.
+    if (type == XCB_GE_GENERIC)
+    {
+        (void)mwinX11HandleInputEvent(platform, event);
+        return;
+    }
     if (mwinX11HandleClipboardEvent(platform, event) || mwinX11HandleDropEvent(platform, event) ||
         mwinX11HandleWindowEvent(platform, event) || mwinX11HandleInputEvent(platform, event))
     {

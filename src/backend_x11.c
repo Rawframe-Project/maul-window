@@ -369,17 +369,22 @@ static void Pump(mwinContext* context)
     mwinX11Platform* platform = PlatformOf(context);
     const mwinX11Api* api = &platform->api;
     (void)api->flush(platform->connection);
+    // The events' stamps are taken against one reading of the clock, and
+    // the deadlines checked against one more, rather than a reading for
+    // each event and each check.
+    platform->clockNs = 0;
     for (xcb_generic_event_t* event = api->pollForEvent(platform->connection); event != nullptr;
          event = api->pollForEvent(platform->connection))
     {
         Dispatch(platform, event);
         mwinReleaseSystemMemory(event);
     }
-    mwinX11CheckDeadlines(platform);
-    mwinX11CheckClipboard(platform, mwinMonotonicNow());
-    mwinX11CheckDrop(platform, mwinMonotonicNow());
-    mwinLinuxServicesPump(&platform->services, mwinMonotonicNow(), mwinWantsAwake(context));
-    mwinImePump(&platform->ime, mwinMonotonicNow());
+    uint64_t now = mwinMonotonicNow();
+    mwinX11CheckDeadlines(platform, now);
+    mwinX11CheckClipboard(platform, now);
+    mwinX11CheckDrop(platform, now);
+    mwinLinuxServicesPump(&platform->services, now, mwinWantsAwake(context));
+    mwinImePump(&platform->ime, now);
 #ifdef MAUL_WINDOW_GAMEPAD
     mwinLinuxPadsPump(&platform->pads);
 #endif

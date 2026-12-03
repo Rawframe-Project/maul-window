@@ -311,6 +311,9 @@ struct mwinX11Platform
     // The time of the latest key or button event, which taking the
     // selection quotes.
     xcb_timestamp_t inputTime;
+    // The clock as read once in this pump, 0 before it is; read again
+    // only for an event stamped later (x11_input.c's NowOf and TimeOf).
+    uint64_t clockNs;
     // The connection failed; the loop stops.
     bool failed;
     // One per window slot, and one per monitor slot.

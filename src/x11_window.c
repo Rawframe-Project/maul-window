@@ -828,9 +828,8 @@ bool mwinX11HandleWindowEvent(mwinX11Platform* platform, const xcb_generic_event
     }
 }
 
-void mwinX11CheckDeadlines(mwinX11Platform* platform)
+void mwinX11CheckDeadlines(mwinX11Platform* platform, uint64_t now)
 {
-    uint64_t now = mwinMonotonicNow();
     for (uint32_t i = 0; i < platform->context->limits.windows; i++)
     {
         mwinX11Window* window = &platform->windows[i];

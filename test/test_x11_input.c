@@ -13,8 +13,12 @@
 // grab another client then meets and that left the pointer where it
 // was, and a captured one kept in the middle, with XInput 2's raw
 // motion, which the library selects on the root only while the cursor
-// is captured, as the X server reports the library's selection. Without
-// DISPLAY the test is skipped (exit status 77).
+// is captured, as the X server reports the library's selection. Every
+// record of a key, text, the pointer or raw motion is timed from the X
+// server's stamp no earlier than the test began, less the stamp's
+// millisecond, and no later than the program reads it, though the
+// backend reads the clock once a pump. Without DISPLAY the test is
+// skipped (exit status 77).
 
 #include "cursor_images.h"
 #include "test_harness.h"
@@ -92,6 +96,10 @@ typedef struct Program
     uint32_t textLength;
     // The size and hotspot of the cursor the window shows by default.
     uint64_t defaultGlyph;
+    // When the test began, and whether every input record's time lay
+    // between that and its reading.
+    uint64_t beganNs;
+    bool timesWithin;
     bool timedOut;
 } Program;
 
@@ -174,6 +182,15 @@ static void Collect(Program* program, mwinContext* context)
     mwinEvent event;
     while (mwinContext_NextEvent(context, &event) == mwin_success && program->count < MAX_RECORDS)
     {
+        // Keys, text, the pointer and raw motion: the kinds the X server
+        // stamps.
+        if (event.kind >= mwin_eventKeyDown && event.kind <= mwin_eventRawPointerDelta &&
+            (event.timeNs + 1000000u < program->beganNs || event.timeNs > NowNs()))
+        {
+            (void)printf("a record of kind %d timed %llu, past [%llu, now]\n", (int)event.kind,
+                         (unsigned long long)event.timeNs, (unsigned long long)program->beganNs);
+            program->timesWithin = false;
+        }
         if (event.kind == mwin_eventTextInput &&
             program->textLength + event.data.text.length <= sizeof(program->text))
         {
@@ -617,7 +634,7 @@ int main(void)
 {
     DisplayRequired();
     unsetenv("WAYLAND_DISPLAY");
-    Program program = {0};
+    Program program = {.beganNs = NowNs(), .timesWithin = true};
     program.connection = DisplayConnect();
     program.root = xcb_setup_roots_iterator(xcb_get_setup(program.connection)).data->root;
     // XFixes answers only a client that told its version.
@@ -647,6 +664,8 @@ int main(void)
     CHECK(mwinRun(&def) == mwin_success, "the program runs on the X server");
     CHECK(!program.timedOut, "every phase completes in time");
     CHECK(program.phase == phaseDone, "every phase ran");
+    CHECK(program.timesWithin,
+          "every input record is timed between the test's start and its reading");
     (void)unlink(compose);
     xcb_disconnect(program.connection);
     return s_failures == 0 ? 0 : 1;

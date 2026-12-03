@@ -98,6 +98,30 @@ void mwinX11StopKeyboard(mwinX11Platform* platform)
     mwinUnloadXkb(&platform->xkbApi);
 }
 
+// The clock as read once in this pump, read now if it was not.
+static uint64_t NowOf(mwinX11Platform* platform)
+{
+    if (platform->clockNs == 0)
+    {
+        platform->clockNs = mwinMonotonicNow();
+    }
+    return platform->clockNs;
+}
+
+// An event's X timestamp in nanoseconds, against the clock as read once
+// in this pump, or read again for an event stamped later than that
+// reading, so that a stamp is never taken against an earlier clock.
+static uint64_t TimeOf(mwinX11Platform* platform, xcb_timestamp_t time)
+{
+    uint64_t now = NowOf(platform);
+    if ((int32_t)(time - (uint32_t)(now / 1000000u)) > 0)
+    {
+        now = mwinMonotonicNow();
+        platform->clockNs = now;
+    }
+    return mwinMonotonicAt(time, now);
+}
+
 static void PostLayoutChange(mwinX11Platform* platform)
 {
     mwinEvent event = {0};
@@ -150,7 +174,7 @@ static void OnKey(mwinX11Platform* platform, const xcb_key_press_event_t* event,
     mwinKeyCode code = mwinKeyCodeFromEvdev(evdev);
     mwinEvent record = {0};
     record.kind = pressed ? mwin_eventKeyDown : mwin_eventKeyUp;
-    record.timeNs = mwinMonotonicFromMilliseconds(event->time);
+    record.timeNs = TimeOf(platform, event->time);
     record.data.key = (mwinKeyEvent){code, keyboard->xkb.modifiers,
                                      mwinXkbKeyOf(&keyboard->xkb, evdev, code), repeat};
     char* text = platform->keyText;
@@ -168,7 +192,7 @@ static void OnKey(mwinX11Platform* platform, const xcb_key_press_event_t* event,
     // An input method may take the key: it answers later, and the key
     // goes in order with its text or its reset.
     if (mwinImeOffer(&platform->ime, (uint32_t)slot, keysym, event->detail, event->state, &record,
-                     text, typed, mwinMonotonicNow()))
+                     text, typed, NowOf(platform)))
     {
         return;
     }
@@ -231,7 +255,7 @@ static void OnButton(mwinX11Platform* platform, const xcb_button_press_event_t* 
     {
         return;
     }
-    uint64_t timeNs = mwinMonotonicFromMilliseconds(event->time);
+    uint64_t timeNs = TimeOf(platform, event->time);
     pointer->position = PositionOf(platform, event->event_x, event->event_y);
     if (event->detail >= 4 && event->detail <= 7)
     {
@@ -278,7 +302,7 @@ static void OnMotion(mwinX11Platform* platform, const xcb_motion_notify_event_t*
     {
         platform->pointer.position = PositionOf(platform, event->event_x, event->event_y);
         PostPointer(platform, (uint32_t)slot, mwin_eventCursorMoved, 0,
-                    mwinMonotonicFromMilliseconds(event->time));
+                    TimeOf(platform, event->time));
     }
 }
 
@@ -293,7 +317,7 @@ static void OnCrossing(mwinX11Platform* platform, const xcb_enter_notify_event_t
     {
         return;
     }
-    uint64_t timeNs = mwinMonotonicFromMilliseconds(event->time);
+    uint64_t timeNs = TimeOf(platform, event->time);
     pointer->position = PositionOf(platform, event->event_x, event->event_y);
     if (entered)
     {
@@ -532,7 +556,7 @@ static void OnRawMotion(mwinX11Platform* platform, const xcb_input_raw_motion_ev
     }
     mwinEvent record = {0};
     record.kind = mwin_eventRawPointerDelta;
-    record.timeNs = mwinMonotonicFromMilliseconds(event->time);
+    record.timeNs = TimeOf(platform, event->time);
     record.data.delta = (mwinDeltaEvent){delta[0], delta[1]};
     mwinPost(platform->context, (uint32_t)slot, &record);
 }
@@ -563,7 +587,7 @@ static void PostPen(mwinX11Platform* platform, mwinX11Pen* pen, mwinX11PenInput 
                            valuators->words, valuators->values, valuators->count, &record) > 0 &&
         slot >= 0)
     {
-        record.timeNs = mwinMonotonicFromMilliseconds(event->time);
+        record.timeNs = TimeOf(platform, event->time);
         mwinPost(platform->context, (uint32_t)slot, &record);
     }
 }
@@ -590,7 +614,7 @@ static void OnXiMotion(mwinX11Platform* platform, const xcb_input_motion_event_t
     {
         return;
     }
-    uint64_t timeNs = mwinMonotonicFromMilliseconds(event->time);
+    uint64_t timeNs = TimeOf(platform, event->time);
     if (x != 0.0f || y != 0.0f)
     {
         PostWheel(platform, (uint32_t)slot, x, y, timeNs);
@@ -652,7 +676,7 @@ static void OnXiTouch(mwinX11Platform* platform, const xcb_input_touch_begin_eve
                              valuators->words, valuators->values, valuators->count, &record) > 0 &&
         slot >= 0)
     {
-        record.timeNs = mwinMonotonicFromMilliseconds(event->time);
+        record.timeNs = TimeOf(platform, event->time);
         mwinPost(platform->context, (uint32_t)slot, &record);
     }
 }

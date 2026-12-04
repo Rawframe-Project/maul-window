@@ -4,8 +4,11 @@
 // The Wayland backend against a real compositor (a headless weston in
 // CI): the window a first configure makes, the outputs as monitors, the
 // native handles, the requests the protocol carries out or refuses, a
-// mode the compositor grants, and destruction. Without WAYLAND_DISPLAY
-// the test is skipped (exit status 77).
+// mode the compositor grants, fullscreen asked for on an output by its
+// monitor and granted, and destruction. The window draws nothing, so
+// the compositor puts it on no output, and which output it is
+// fullscreen on is not seen here. Without WAYLAND_DISPLAY the test is
+// skipped (exit status 77).
 
 #include "test_harness.h"
 
@@ -25,6 +28,7 @@ typedef enum Phase
     phaseCreate,
     phaseRequests,
     phaseMode,
+    phaseFullscreen,
     phaseDestroy,
     phaseDone,
 } Phase;
@@ -168,6 +172,25 @@ static void Step(Program* program, mwinContext* context)
                    (program->completion.outcome == mwin_outcomeDone &&
                     state.mode == mwin_modeMaximized)),
               "the next configure answers the mode");
+        mwinMonitorId monitors[4];
+        size_t count = 0;
+        mwinRequestId request = {0};
+        CHECK(mwinContext_GetMonitors(context, monitors, 4, &count) == mwin_success && count >= 1 &&
+                  mwinWindow_RequestFullscreen(context, program->window, monitors[0], &request) ==
+                      mwin_success,
+              "fullscreen on the first output");
+        Wait(program, request);
+        program->phase = phaseFullscreen;
+        return;
+    }
+    case phaseFullscreen:
+    {
+        mwinWindowState state;
+        CHECK(mwinWindow_GetState(context, program->window, &state) == mwin_success &&
+                  (program->completion.outcome == mwin_outcomeDenied ||
+                   (program->completion.outcome == mwin_outcomeDone &&
+                    state.mode == mwin_modeBorderlessFullscreen)),
+              "the next configure answers fullscreen on that output");
         program->seen = 0;
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "destroy");
         program->phase = phaseDestroy;

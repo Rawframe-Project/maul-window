@@ -42,6 +42,8 @@ Places and sizes are logical units, measured down and to the right from the top 
 - On iOS a window is a scene's, which the system sizes and places; its title is what the app switcher shows. A program on an iPhone has one window. On an iPad, with `UIApplicationSupportsMultipleScenes` in the Info.plist, each further window is a new scene, made once iPadOS connects it (or failed after ten seconds), and a scene the user closes asks its window to close. Android has one window, the activity's, drawn edge to edge behind the system bars; `safeArea` in the window state says what they cover.
 - A macOS window has no icon of its own, so an icon request sets the application's. A Windows window given no icon shows the program's own.
 
+`mwinWindow_RequestFullscreen` asks for borderless full screen on a monitor of `mwinContext_GetMonitors`, where the mode request covers the monitor showing most of the window; the null monitor asks for that one. It is a mode request, superseding and superseded by the others, and a monitor unplugged before the call is `mwin_errorStale`. Windows, X11 and macOS move the window to the monitor first, a window already full screen on another monitor included; on macOS that leaves the full screen space and makes one on the monitor asked for. Wayland names the monitor's output to the compositor. On X11 and Wayland the window manager or compositor has the last word, and the window's state names the monitor the window shows on. iOS, Android and the web have one monitor.
+
 An icon is up to four RGBA images (straight alpha) of up to 256 pixels a side; the platform takes the smallest at least as large as the size it shows, else the largest.
 
 ## Owned windows and popups

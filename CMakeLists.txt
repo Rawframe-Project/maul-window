@@ -488,6 +488,10 @@ if(MAUL_WINDOW_BUILD_TESTS)
         maul_add_test(x11_monitor_facts POSIX)
         target_compile_definitions(test_x11_monitor_facts PRIVATE _POSIX_C_SOURCE=200809L)
         target_link_libraries(test_x11_monitor_facts PRIVATE PkgConfig::MWIN_TEST_RANDR m)
+        # Fullscreen on a RandR monitor, against a stand-in window manager.
+        maul_add_test(x11_fullscreen POSIX)
+        target_compile_definitions(test_x11_fullscreen PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(test_x11_fullscreen PRIVATE PkgConfig::MWIN_TEST_RANDR)
         # The wheel movement of scroll valuators.
         maul_add_test(x11_scroll WHITEBOX)
         # Which devices are pens, and the records their events make.
@@ -511,13 +515,14 @@ if(MAUL_WINDOW_BUILD_TESTS)
         set_tests_properties(x11 x11_input x11_clipboard x11_clipboard_data
                              x11_clipboard_limits x11_clipboard_readers x11_hints x11_icon
                              x11_drop x11_owned x11_chrome x11_monitor x11_monitor_facts
-                             x11_visibility PROPERTIES
+                             x11_fullscreen x11_visibility PROPERTIES
                              # hygiene: exit 77 is a missing platform, and CI fails any skipped test
                              SKIP_RETURN_CODE 77
                              RESOURCE_LOCK x11-focus)
         mwin_display_tests(x11 x11_input x11_message_box x11_clipboard x11_clipboard_data
                            x11_clipboard_limits x11_clipboard_readers x11_hints x11_icon x11_drop
-                           x11_owned x11_chrome x11_monitor x11_monitor_facts x11_visibility)
+                           x11_owned x11_chrome x11_monitor x11_monitor_facts x11_fullscreen
+                           x11_visibility)
     endif()
     if(MAUL_WINDOW_WAYLAND OR MAUL_WINDOW_X11)
         # Stand-ins for zenity and kdialog on PATH.

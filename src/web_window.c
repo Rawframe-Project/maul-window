@@ -160,7 +160,7 @@ static int CarryOut(mwinContext* context, uint32_t slot, const mwinRequest* requ
         mwinWebSetSize(context, slot, request->value.size.width, request->value.size.height);
         return mwin_outcomeDone;
     case mwin_requestMode:
-        return SetMode(context, slot, request->value.mode);
+        return SetMode(context, slot, request->value.mode.kind);
     case mwin_requestVisible:
         mwinWebSetVisible(context, slot, request->value.visible);
         PostType(PlatformOf(context), slot,

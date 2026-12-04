@@ -93,7 +93,14 @@ typedef struct mwinRequest
     {
         mwinSize size;
         mwinPosition position;
-        mwinWindowMode mode;
+        // A mode, and for borderless fullscreen the monitor asked for, the
+        // null monitor for the one showing most of the window
+        // (mwinFullscreenMonitor).
+        struct
+        {
+            mwinWindowMode kind;
+            mwinMonitorId monitor;
+        } mode;
         bool visible;
         // A cursor mode or shape.
         uint8_t code;
@@ -601,6 +608,11 @@ mwinResult mwinBeginRequest(mwinContext* context, mwinWindowId window, mwinReque
 // Hands a started request to the backend and reports its id.
 void mwinSubmitRequest(mwinContext* context, uint32_t slot, int32_t request,
                        mwinRequestId* requestOut);
+
+// The slot of the monitor a mode request asks borderless fullscreen on,
+// or -1 for the one showing most of the window: another mode, the null
+// monitor, or a monitor gone since it was asked.
+int32_t mwinFullscreenMonitor(const mwinContext* context, const mwinRequest* request);
 
 // The request slot of an active request of a kind, or -1.
 int32_t mwinFindActiveRequest(const mwinWindow* window, uint16_t count, mwinRequestKind kind);

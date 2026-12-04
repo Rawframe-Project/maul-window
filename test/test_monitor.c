@@ -4,7 +4,10 @@
 // The monitor contract against the test backend: hotplug records, facts
 // including HDR, a snapshot with the primary first, changes merged per
 // monitor, a window's monitor, ids that stay stale after a disconnect
-// until the record is drained, and the monitor limit.
+// until the record is drained, and the monitor limit. Borderless
+// fullscreen on a monitor moves the window there and answers done, on
+// the null monitor stays on the window's own, and on a monitor unplugged
+// is refused as stale with no request made.
 
 #include "test_program.h"
 
@@ -208,9 +211,79 @@ static void TestSlotReuse(void)
     CHECK(RunWith(&program, def) == mwin_success, "the program runs");
 }
 
+// The step's one completion of a request, with its outcome.
+static bool Answered(const Program* program, mwinRequestId request, mwinOutcome outcome)
+{
+    int found = 0;
+    for (int i = 0; i < program->eventCount; i++)
+    {
+        const mwinEvent* event = &program->events[i];
+        found += event->kind == mwin_eventRequestCompleted &&
+                 event->data.completion.request.index1 == request.index1 &&
+                 event->data.completion.request.generation == request.generation &&
+                 event->data.completion.outcome == outcome;
+    }
+    return found == 1;
+}
+
+static void FullscreenStep(Program* program, mwinContext* context, int step)
+{
+    mwinWindowState state;
+    if (step == 0)
+    {
+        mwinMonitorInfo main = Info("Main", true, 1.0f);
+        mwinMonitorInfo side = Info("Side", false, 2.0f);
+        CHECK(mwinAddTestMonitor(context, &main, &s_monitors[0]) == mwin_success &&
+                  mwinAddTestMonitor(context, &side, &s_monitors[1]) == mwin_success &&
+                  mwinAddTestMonitor(context, &side, &s_monitors[2]) == mwin_success &&
+                  mwinRemoveTestMonitor(context, s_monitors[2]) == mwin_success,
+              "two monitors, and a third unplugged");
+        program->windows[0] = Create(context, nullptr);
+        return;
+    }
+    Drain(program, context);
+    if (step == 1)
+    {
+        mwinRequestId id = {7, 7};
+        CHECK(mwinWindow_RequestFullscreen(context, program->windows[0], s_monitors[2], &id) ==
+                      mwin_errorStale &&
+                  id.index1 == 0 && id.generation == 0,
+              "fullscreen on an unplugged monitor is stale, and asks nothing");
+        CHECK(mwinWindow_RequestFullscreen(context, program->windows[0], s_monitors[1],
+                                           &program->requests[0]) == mwin_success,
+              "fullscreen on the other monitor asked");
+        return;
+    }
+    CHECK(mwinWindow_GetState(context, program->windows[0], &state) == mwin_success,
+          "the window's state");
+    if (step == 2)
+    {
+        CHECK(Answered(program, program->requests[0], mwin_outcomeDone) &&
+                  state.mode == mwin_modeBorderlessFullscreen &&
+                  SameMonitor(state.monitor, s_monitors[1]),
+              "the window moves to that monitor, fullscreen, and the request is done");
+        CHECK(mwinWindow_RequestFullscreen(context, program->windows[0], (mwinMonitorId){0},
+                                           &program->requests[1]) == mwin_success,
+              "fullscreen on the null monitor asked");
+        return;
+    }
+    CHECK(Answered(program, program->requests[1], mwin_outcomeDone) &&
+              state.mode == mwin_modeBorderlessFullscreen &&
+              SameMonitor(state.monitor, s_monitors[1]),
+          "the null monitor keeps the window on its own monitor");
+    program->done = true;
+}
+
+static void TestFullscreen(void)
+{
+    Program program = {.step = FullscreenStep};
+    CHECK(Run(&program) == mwin_success && program.done, "the program runs");
+}
+
 int main(void)
 {
     TestHotplug();
+    TestFullscreen();
     TestLimit();
     TestSlotReuse();
     return s_failures == 0 ? 0 : 1;

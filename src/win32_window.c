@@ -552,7 +552,7 @@ static HWND Make(mwinWin32Window* window, const mwinWindow* core, DWORD style)
                            nullptr, platform->instance, window);
 }
 
-static void EnterFullscreen(mwinWin32Window* window);
+static void EnterFullscreen(mwinWin32Window* window, int32_t monitor);
 
 void mwinWin32CreateWindow(mwinContext* context, uint32_t slot)
 {
@@ -592,7 +592,7 @@ void mwinWin32CreateWindow(mwinContext* context, uint32_t slot)
     mwinWin32WatchOcclusion(window);
     if (core->def.mode == mwin_modeBorderlessFullscreen)
     {
-        EnterFullscreen(window);
+        EnterFullscreen(window, -1);
     }
     static const int shows[] = {SW_SHOWNORMAL, SW_SHOWNORMAL, SW_SHOWMINIMIZED, SW_SHOWMAXIMIZED};
     if (core->def.visible)
@@ -628,24 +628,42 @@ void mwinWin32DestroyWindow(mwinContext* context, uint32_t slot)
     mwinWin32ReleaseIcons(&icons);
 }
 
-// A popup covering the window's monitor, its placement kept.
-static void EnterFullscreen(mwinWin32Window* window)
+// A popup covering a monitor, by its slot, or the window's own for -1;
+// the windowed placement is kept from the first time. A fullscreen
+// window asked for another monitor moves to it.
+static void EnterFullscreen(mwinWin32Window* window, int32_t monitor)
 {
-    if (window->fullscreen)
+    if (window->fullscreen && monitor < 0)
     {
         return;
     }
-    window->restore.length = sizeof(window->restore);
-    GetWindowPlacement(window->hwnd, &window->restore);
-    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
-    GetMonitorInfoW(MonitorFromWindow(window->hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+    if (!window->fullscreen)
+    {
+        window->restore.length = sizeof(window->restore);
+        GetWindowPlacement(window->hwnd, &window->restore);
+    }
+    RECT bounds = {0};
+    if (monitor >= 0)
+    {
+        mwinPixelRect area = window->platform->context->monitors[monitor].info.bounds;
+        bounds = (RECT){area.x, area.y, area.x + (LONG)area.width, area.y + (LONG)area.height};
+    }
+    else
+    {
+        MONITORINFO info = {.cbSize = sizeof(info)};
+        GetMonitorInfoW(MonitorFromWindow(window->hwnd, MONITOR_DEFAULTTONEAREST), &info);
+        bounds = info.rcMonitor;
+    }
+    bool entering = !window->fullscreen;
     window->fullscreen = true;
     DWORD visible = CurrentStyle(window) & WS_VISIBLE;
     SetWindowLongPtrW(window->hwnd, GWL_STYLE, (LONG_PTR)(WS_POPUP | visible));
-    RECT bounds = monitor.rcMonitor;
     SetWindowPos(window->hwnd, HWND_TOP, bounds.left, bounds.top, bounds.right - bounds.left,
                  bounds.bottom - bounds.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
-    PostMode(window, mwin_modeBorderlessFullscreen);
+    if (entering)
+    {
+        PostMode(window, mwin_modeBorderlessFullscreen);
+    }
 }
 
 static void LeaveFullscreen(mwinWin32Window* window)
@@ -664,7 +682,9 @@ static void LeaveFullscreen(mwinWin32Window* window)
     PostMode(window, mwin_modeWindowed);
 }
 
-static mwinOutcome SetMode(mwinWin32Window* window, mwinWindowMode mode)
+// A mode, and for borderless fullscreen the monitor's slot, -1 for the
+// window's own.
+static mwinOutcome SetMode(mwinWin32Window* window, mwinWindowMode mode, int32_t monitor)
 {
     if (mode == mwin_modeBorderlessFullscreen)
     {
@@ -672,7 +692,7 @@ static mwinOutcome SetMode(mwinWin32Window* window, mwinWindowMode mode)
         {
             ShowWindow(window->hwnd, SW_RESTORE);
         }
-        EnterFullscreen(window);
+        EnterFullscreen(window, monitor);
         return mwin_outcomeDone;
     }
     LeaveFullscreen(window);
@@ -789,7 +809,8 @@ static int CarryOut(mwinWin32Window* window, mwinWindow* core, uint32_t index)
     case mwin_requestPosition:
         return SetPosition(window, request->value.position);
     case mwin_requestMode:
-        return SetMode(window, request->value.mode);
+        return SetMode(window, request->value.mode.kind,
+                       mwinFullscreenMonitor(window->platform->context, request));
     case mwin_requestVisible:
         if (request->value.visible)
         {

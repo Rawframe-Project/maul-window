@@ -319,6 +319,35 @@ extern "C"
                                                               mwinWindowMode mode,
                                                               mwinRequestId* requestOut);
 
+    /// Asks for borderless fullscreen on a monitor: the window covers that
+    /// monitor without decorations, where mwinWindow_RequestMode's
+    /// mwin_modeBorderlessFullscreen covers the one showing most of the
+    /// window. It is a mode request: a later mode request supersedes it,
+    /// and it supersedes one in flight. Windows, X11 and macOS move the
+    /// window to the monitor first, a window already fullscreen on another
+    /// monitor included; Wayland names the monitor to the compositor. On
+    /// X11 and Wayland the window manager or compositor has the last word
+    /// on where the window goes, and the window's state names the monitor
+    /// it shows on. iOS, Android and the web have one monitor. A monitor
+    /// unplugged after the call, before the platform carries the request
+    /// out, leaves the window on its own monitor, and the request is done
+    /// there. A popup answers mwin_outcomeUnsupported.
+    ///
+    /// @param context     The context.
+    /// @param window      The window.
+    /// @param monitor     A monitor of mwinContext_GetMonitors, or the null
+    ///                    monitor for the one showing most of the window.
+    /// @param requestOut  Receives the request's id. May be NULL. The null
+    ///                    request on failure.
+    /// @return As mwinWindow_RequestTitle, with `mwin_errorStale` for a
+    ///         monitor no longer connected.
+    /// @par Thread safety
+    /// Main thread only.
+    MWIN_NODISCARD MWIN_API mwinResult mwinWindow_RequestFullscreen(mwinContext* context,
+                                                                    mwinWindowId window,
+                                                                    mwinMonitorId monitor,
+                                                                    mwinRequestId* requestOut);
+
     /// Asks to show or hide a window. It asks the platform for a state of
     /// the window, which mwinWindowState's visible reports, and switches
     /// no part of the library.

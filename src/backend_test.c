@@ -224,6 +224,20 @@ static int32_t PrimaryMonitor(const mwinContext* context)
     return count > 0 ? (int32_t)(primary.index1 - 1) : -1;
 }
 
+// A window asked to be fullscreen on a monitor moves to it, as a
+// platform's would; -1 leaves it where it is.
+static void MoveToMonitor(mwinContext* context, uint32_t slot, int32_t monitor)
+{
+    if (monitor >= 0)
+    {
+        mwinEvent display = {0};
+        display.kind = mwin_eventDisplayChanged;
+        display.timeNs = Now(context);
+        display.data.monitor = mwinMonitorIdOf(context, (uint32_t)monitor);
+        mwinPost(context, slot, &display);
+    }
+}
+
 static void Create(mwinContext* context, uint32_t slot)
 {
     mwinWindow* window = &context->windows[slot];
@@ -299,7 +313,8 @@ static mwinOutcome CarryOut(mwinContext* context, uint32_t slot, const mwinReque
         break;
     }
     case mwin_requestMode:
-        PostMode(context, slot, request->value.mode);
+        MoveToMonitor(context, slot, mwinFullscreenMonitor(context, request));
+        PostMode(context, slot, request->value.mode.kind);
         break;
     case mwin_requestVisible:
         PostType(context, slot, request->value.visible ? mwin_eventShown : mwin_eventHidden);

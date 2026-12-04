@@ -165,6 +165,7 @@ static void Requests(mwinContext* context, mwinWindowId window, mwinResult statu
     EXPECT(status, id, mwinWindow_RequestSize, context, window, (mwinSize){64.0f, 48.0f}, &id);
     EXPECT(status, id, mwinWindow_RequestPosition, context, window, (mwinPosition){0}, &id);
     EXPECT(status, id, mwinWindow_RequestMode, context, window, mwin_modeWindowed, &id);
+    EXPECT(status, id, mwinWindow_RequestFullscreen, context, window, (mwinMonitorId){0}, &id);
     EXPECT(status, id, mwinWindow_RequestVisible, context, window, true, &id);
     EXPECT(status, id, mwinWindow_RequestSizeLimits, context, window, (mwinSize){1.0f, 1.0f},
            (mwinSize){100.0f, 100.0f}, &id);

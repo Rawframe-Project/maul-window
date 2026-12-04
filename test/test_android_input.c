@@ -74,7 +74,16 @@ static void Collect(Program* program, mwinContext* context)
     mwinEvent event;
     while (mwinContext_NextEvent(context, &event) == mwin_success)
     {
-        program->shown |= event.kind == mwin_eventShown;
+        // A rotation that relaunches the activity takes its surface away
+        // and gives it a new one: shown again only on that.
+        if (event.kind == mwin_eventShown || event.kind == mwin_eventSurfaceRestored)
+        {
+            program->shown = true;
+        }
+        else if (event.kind == mwin_eventSurfaceLost)
+        {
+            program->shown = false;
+        }
         program->keyboard |=
             event.kind == mwin_eventVirtualKeyboardChanged && event.data.rect.height > 0.0f;
         if (event.kind == mwin_eventTextInput &&
@@ -224,7 +233,8 @@ static bool Ready(const Program* program, mwinContext* context)
     switch (program->phase)
     {
     case 0:
-        return program->shown && Natural(program, context, state.pixelSize);
+        // The focus comes once the activity's window takes input.
+        return program->shown && state.focused && Natural(program, context, state.pixelSize);
     case 1:
     case 2:
         return Find(program, mwin_eventTouchUp) != nullptr;

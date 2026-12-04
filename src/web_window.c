@@ -10,6 +10,7 @@
 #include "web_drop.h"
 #include "web_input.h"
 #include "web_js.h"
+#include "web_motion.h"
 #include "web_page.h"
 #include "web_services.h"
 #include "web_text.h"
@@ -195,6 +196,9 @@ static int CarryOut(mwinContext* context, uint32_t slot, const mwinRequest* requ
     case mwin_requestKeepAwake:
         // The pump keeps the screen awake from the windows' state.
         return mwinWebCanKeepAwake();
+    case mwin_requestDeviceMotion:
+        // The pump listens to the motion from the windows' state.
+        return mwinWebSetDeviceMotion(context, slot, request->value.deviceMotion);
     case mwin_requestVirtualKeyboard:
         // The purpose in the low bits, the high bit set to show.
         return mwinWebSetVirtualKeyboard(PlatformOf(context), slot,

@@ -4,7 +4,8 @@
 // Fuzzes the web backend's reading of the records the page queues for it
 // (mwinWebHandleRecord and the web_*.c handlers): keys, text, the mouse,
 // the wheel, locked motion, touches, pens, focus, sizes, scales,
-// fullscreen, compositions, the clipboard's answers, drags and drops. The
+// fullscreen, compositions, the clipboard's answers, drags and drops, and
+// the device's motion and the answer to the question for it. The
 // page holds other scripts, which can reach the queue and the strings
 // beside it, so every field of a record and every string is the input's.
 // The web backend's C files are built for the host, its page's functions
@@ -12,15 +13,17 @@
 // here from the input, each keeping what its JavaScript promises (a
 // length within the room given, or -1). Each input runs on a context of
 // the test backend: its windows' slots hold the web backend's windows,
-// and the requests the page answers (the clipboard, the cursor mode,
-// fullscreen) stay waiting for its records. The input is a script of
+// the requests the page answers (the clipboard, the cursor mode,
+// fullscreen, the device's motion) stay waiting for its records, and the
+// device's motion runs. The input is a script of
 // records, such requests, windows destroyed, and drains.
 //
 // Every request completes exactly once with an outcome there is; a read's
 // text is UTF-8 within the clipboard limit; a drop's paths and text are
 // UTF-8 within their limits; text and compositions are UTF-8 within the
 // window's limit, a composition's offsets on character boundaries;
-// positions, sizes, scales, wheel turns and motion are finite, a scale
+// positions, sizes, scales, wheel turns and motion, the device's too, are
+// finite, its attitude a unit or absent, a scale
 // above zero and a size not below it; pressures are from 0 to 1 (a
 // touch's may be -1), tilts finite; buttons, modifiers, key codes, what
 // keys mean and the facts are ones there are; and the sanitizers see no read past an array and no
@@ -351,7 +354,7 @@ static void Request(mwinContext* context, mwinWindowId window, uint8_t op)
     mwinResult result = mwin_errorInvalid;
     mwinRequestKind kind = mwin_requestClipboardRead;
     context->backend = &s_ops;
-    switch ((op >> 4) % 6)
+    switch ((op >> 4) % 7)
     {
     case 0:
         result = mwinWindow_RequestClipboardRead(context, window, &id);
@@ -373,6 +376,10 @@ static void Request(mwinContext* context, mwinWindowId window, uint8_t op)
         result = mwinWindow_RequestCursorMode(
             context, window, (op & 0x40) != 0 ? mwin_cursorCaptured : mwin_cursorVisible, &id);
         break;
+    case 5:
+        kind = mwin_requestDeviceMotion;
+        result = mwinWindow_RequestDeviceMotion(context, window, true, &id);
+        break;
     default:
         kind = mwin_requestMode;
         result = mwinWindow_RequestMode(
@@ -391,12 +398,12 @@ static void Record(const mwinContext* context, uint8_t op)
 {
     mwinWebRecord record = {0};
     uint8_t kind = Byte();
-    record.kind = kind < 0xF0 ? kind % 28 : Integer();
+    record.kind = kind < 0xF0 ? kind % 32 : Integer();
     record.slot = Slot();
     record.code = Integer();
-    // A clipboard answer names its window's generation.
-    bool generation =
-        record.kind == mwin_webClipboardWritten || record.kind == mwin_webClipboardRead;
+    // A clipboard answer and the motion's name their window's generation.
+    bool generation = record.kind == mwin_webClipboardWritten ||
+                      record.kind == mwin_webClipboardRead || record.kind == mwin_webMotionAnswered;
     record.extra = generation && (op & 0x10) != 0 && record.slot >= 0 && record.slot < SLOTS
                        ? (int32_t)context->windows[record.slot].generation
                        : Integer();
@@ -539,8 +546,34 @@ static void CheckFacts(const mwinContext* context)
            facts.lowPower <= mwin_yes);
 }
 
+static bool FiniteAll(const float* values, int count)
+{
+    for (int i = 0; i < count; i++)
+    {
+        if (!isfinite(values[i]))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void CheckDeviceMotion(mwinContext* context)
+{
+    mwinDeviceMotion motion;
+    ExpectEqual(mwinContext_TakeDeviceMotion(context, &motion), mwin_success);
+    Expect(FiniteAll(motion.acceleration, 3) && FiniteAll(motion.rotationRate, 3) &&
+           FiniteAll(motion.rotation, 3) && FiniteAll(motion.gravity, 3) &&
+           FiniteAll(motion.attitude, 4));
+    const float* q = motion.attitude;
+    float length = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+    Expect((motion.sensors & mwin_sensorAttitude) != 0 ? fabsf(length - 1.0f) < 1e-3f
+                                                       : length == 0.0f);
+}
+
 static void Drain(mwinContext* context)
 {
+    CheckDeviceMotion(context);
     mwinEvent event;
     while (mwinContext_NextEvent(context, &event) == mwin_success)
     {
@@ -642,6 +675,9 @@ static mwinResult Init(mwinContext* context, void* user)
     s_ops = *s_test;
     s_ops.submit = Submit;
     s_ops.now = Now;
+    // The device's motion runs, as a pump starts it for a window that
+    // asks, so that readings reach it.
+    context->deviceMotionOn = true;
     for (uint32_t i = 0; i < WINDOWS; i++)
     {
         Open(context, i);

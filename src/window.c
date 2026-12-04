@@ -86,6 +86,9 @@ static void Carried(mwinWindow* window, const mwinRequest* request)
     case mwin_requestKeepAwake:
         window->state.awake = request->value.awake;
         break;
+    case mwin_requestDeviceMotion:
+        window->state.deviceMotion = request->value.deviceMotion;
+        break;
     default:
         break;
     }

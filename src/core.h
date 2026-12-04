@@ -126,6 +126,7 @@ typedef struct mwinRequest
             uint32_t length;
         } text;
         bool awake;
+        bool deviceMotion;
         // A file dialog's def, given back when the request is answered
         // (dialog.h).
         struct mwinDialogCopy* dialog;
@@ -277,6 +278,11 @@ struct mwinContext
     struct mwinCursor* cursors;
     mwinRing gamepadRings[2];
     uint64_t arrivals;
+    // The device's motion sensors: whether they run, their motion since
+    // it was last taken, and when the rotation rate last came.
+    bool deviceMotionOn;
+    mwinDeviceMotion deviceMotion;
+    uint64_t rotationRateNs;
     mwinSystemFacts facts;
     char* locales;
     uint16_t localeLength;
@@ -599,6 +605,36 @@ mwinRequestId mwinRequestIdOf(const mwinContext* context, uint32_t slot, uint32_
 // visible and not minimized. Backends keep the display awake while it
 // holds.
 MWIN_NODISCARD bool mwinWantsAwake(const mwinContext* context);
+
+// A reading of the device's motion sensors, in the contract's units and
+// signs but the device's own axes, those of its display in its natural
+// orientation; sensors says which fields hold one. quarterTurns is how
+// far the device is turned from that orientation, counter-clockwise, as
+// the display follows it (Android's display rotation: 1 for a phone
+// turned to landscape with its top to the left). timeNs is on the
+// records' clock.
+typedef struct mwinMotionSample
+{
+    mwinDeviceSensors sensors;
+    float acceleration[3];
+    float rotationRate[3];
+    float gravity[3];
+    float attitude[4];
+    uint32_t quarterTurns;
+    uint64_t timeNs;
+} mwinMotionSample;
+
+// Whether the device's motion sensors should run: some window asked for
+// them and shows, live, visible and not minimized. A change starts the
+// motion anew, all zero. Backends with sensors call it at every pump and
+// start or stop them as it says.
+MWIN_NODISCARD bool mwinFollowDeviceMotion(mwinContext* context);
+
+// A reading of the device's motion sensors, kept while they run (the
+// last mwinFollowDeviceMotion said so): turned into the display's axes,
+// a value that is not finite or an attitude that is not a rotation
+// dropped with its sensor.
+void mwinPostDeviceMotion(mwinContext* context, const mwinMotionSample* sample);
 
 // Frees the drops' files and text; the context's end calls it.
 void mwinReleaseDrops(mwinContext* context);

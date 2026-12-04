@@ -65,6 +65,38 @@ extern "C"
     MWIN_NODISCARD MWIN_API mwinResult mwinContext_IsTestHoldEnabled(const mwinContext* context,
                                                                      bool* enabledOut);
 
+    /// Gives the device's motion sensors a reading, at once, as the
+    /// platform would; kept only while they run. The test platform runs
+    /// them as the windows ask, from the start of each pump.
+    ///
+    /// @param context       A context of the test backend.
+    /// @param reading       The reading, in the device's own axes: its
+    ///                      sensors, and their fields; rotation is
+    ///                      ignored, and timeNs is when it was taken, on
+    ///                      the records' clock.
+    /// @param quarterTurns  How far the device is turned from its natural
+    ///                      orientation, counter-clockwise, as its display
+    ///                      follows it: 0 to 3.
+    /// @return `mwin_success`; `mwin_errorUnsupported` for a context of
+    ///         another backend; `mwin_errorInvalid` for a NULL argument or
+    ///         more than 3 quarter turns.
+    /// @par Thread safety
+    /// Main thread only.
+    MWIN_NODISCARD MWIN_API mwinResult mwinContext_PostTestDeviceMotion(
+        mwinContext* context, const mwinDeviceMotion* reading, uint32_t quarterTurns);
+
+    /// Reads whether the test platform runs the device's motion sensors,
+    /// as the windows asked at the start of the last pump.
+    ///
+    /// @param context  A context of the test backend.
+    /// @param onOut    Receives true while they run. False on failure.
+    /// @return `mwin_success`; `mwin_errorUnsupported` for a context of
+    ///         another backend; `mwin_errorInvalid` for a NULL argument.
+    /// @par Thread safety
+    /// Main thread only.
+    MWIN_NODISCARD MWIN_API mwinResult mwinContext_IsTestDeviceMotionOn(const mwinContext* context,
+                                                                        bool* onOut);
+
     /// Reports what the platform would: the user resized or closed a
     /// window, focus moved, the scale changed, a key went down, text was
     /// typed, the application is suspending. The report reaches the stream

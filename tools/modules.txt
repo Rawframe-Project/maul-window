@@ -15,6 +15,7 @@ android_name: utf8
 android_output: allocator android core
 android_pad: android
 android_pad_map: core
+android_sensors: android core
 android_services: allocator android core
 android_system: allocator android core
 android_text: allocator android core utf8
@@ -34,7 +35,7 @@ backend_test_pads: backend_test core
 backend_test_services: accessibility allocator backend backend_test clipboard_data core dialog icon
 backend_test_text: backend_test core
 backend_wayland: allocator backend core key_reach wayland wayland_api wayland_clipboard wayland_cursor wayland_drop wayland_keyboard wayland_output wayland_seat wayland_tablet wayland_text wayland_window xkb_api
-backend_web: allocator backend core web web_clipboard web_cursor web_drop web_input web_js web_pad web_page web_services web_text web_window
+backend_web: allocator backend core web web_clipboard web_cursor web_drop web_input web_js web_motion web_pad web_page web_services web_text web_window
 backend_win32: allocator backend core key_reach win32 win32_dialog win32_drop win32_input win32_occlusion win32_output win32_pad win32_services win32_system win32_touch_keyboard win32_window
 backend_x11: allocator backend core key_reach monotonic x11 x11_api x11_clipboard x11_cursor x11_drop x11_input x11_output x11_reply x11_resources x11_window
 base:
@@ -45,6 +46,7 @@ clipboard: allocator clipboard_data core utf8
 clipboard_data: allocator core utf8
 context: allocator backend core cursor
 core: backend file_list
+device_motion: core
 dbus_api:
 dialog: allocator core file_list utf8
 drop: allocator core utf8
@@ -61,6 +63,7 @@ ios_dialog: answer core dialog ios
 ios_drop: apple_text core ios
 ios_keys: allocator apple_text core ios key_prints
 ios_message_box: message_box
+ios_motion: core ios
 ios_output: core ios
 ios_pointer: clicks core ios
 ios_services: answer apple_clipboard apple_text clipboard_data core ios
@@ -145,11 +148,12 @@ web_cursor: core cursor icon web web_js
 web_input: clicks core key_reach web web_cursor web_js
 web_js:
 web_message_box: message_box web_js
+web_motion: core web web_js
 web_page: core web web_js
 web_pad: core web_js
 web_services: core web web_js
 web_text: core web web_js
-web_window: core web web_clipboard web_cursor web_drop web_input web_js web_page web_services web_text
+web_window: core web web_clipboard web_cursor web_drop web_input web_js web_motion web_page web_services web_text
 win32: clicks core win32_base win32_pad
 win32_accessibility: accessibility core win32
 win32_clipboard: clipboard_data core win32

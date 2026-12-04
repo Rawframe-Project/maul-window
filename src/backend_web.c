@@ -16,6 +16,7 @@
 #include "web_drop.h"
 #include "web_input.h"
 #include "web_js.h"
+#include "web_motion.h"
 #include "web_pad.h"
 #include "web_page.h"
 #include "web_services.h"
@@ -292,6 +293,13 @@ static void Rescale(mwinWebPlatform* platform, float scale, uint64_t timeNs)
 
 void mwinWebHandleRecord(mwinWebPlatform* platform, const mwinWebRecord* reported)
 {
+    // The motion's readings keep the numbers that are not finite, which
+    // the core drops with their sensors rather than read as 0.
+    if (reported->kind >= mwin_webMotionAnswered && reported->kind <= mwin_webDeviceOrientation)
+    {
+        mwinWebHandleMotionRecord(platform, reported);
+        return;
+    }
     mwinContext* context = platform->context;
     mwinWebRecord repaired = *reported;
     const mwinWebRecord* record = &repaired;
@@ -371,6 +379,7 @@ static void Pump(mwinContext* context)
     mwinWebPlatform* platform = PlatformOf(context);
     mwinWebCheckScale(context);
     mwinWebKeepAwake(platform, mwinWantsAwake(context));
+    mwinWebPumpMotion(platform);
     mwinWebRecord record;
     while (mwinWebNext(context, &record))
     {

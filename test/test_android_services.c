@@ -6,8 +6,11 @@
 // it; showing a file, the message box, clipboard data and the primary
 // selection are unsupported; an address opens in the browser, which
 // takes the program to the background; an activity made anew while the
-// window is kept awake keeps the display awake too. The clipboard's text
-// is test_android_clipboard.c's.
+// window is kept awake keeps the display awake too. Then the device's
+// motion: asked for and done, the emulator's virtual sensors held
+// upright reading gravity along the device's y, which the display, turned
+// by the runner, turns into its own axes; no longer asked for, all zero.
+// The clipboard's text is test_android_clipboard.c's.
 
 #include "test_android_app.h"
 #include "test_android_out.h"
@@ -16,19 +19,21 @@
 #include "maul-window/clipboard.h"
 #include "maul-window/context.h"
 #include "maul-window/event.h"
+#include "maul-window/input.h"
 #include "maul-window/native.h"
 #include "maul-window/services.h"
 #include "maul-window/window.h"
 
 #include <android/native_activity.h>
 #include <android/native_window.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #define DEADLINE_NS 20000000000ull
 #define OUT_PATH    "/data/data/" MWIN_TEST_PACKAGE "/files/out"
-#define LAST_PHASE  5
+#define LAST_PHASE  7
 
 // WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.
 #define KEEP_SCREEN_ON 0x80
@@ -139,6 +144,14 @@ static void Paint(const Program* program, mwinContext* context)
     }
 }
 
+// The device's motion as last read.
+static mwinDeviceMotion Motion(mwinContext* context)
+{
+    mwinDeviceMotion motion = {0};
+    (void)mwinContext_TakeDeviceMotion(context, &motion);
+    return motion;
+}
+
 static bool Ready(Program* program, mwinContext* context)
 {
     mwinWindowState state = StateOf(program, context);
@@ -159,6 +172,14 @@ static bool Ready(Program* program, mwinContext* context)
     case 5:
         return (state.pixelSize.width > state.pixelSize.height) == program->wasPortrait &&
                state.focused && Kept(program, context, true);
+    // The sensors start one by one: another's reading may come before
+    // the acceleration's.
+    case 6:
+        return program->completions >= 1 &&
+               ((Motion(context).sensors & mwin_sensorAcceleration) != 0 ||
+                program->outcomes[0] != mwin_outcomeDone);
+    case 7:
+        return program->completions >= 1 && Motion(context).sensors == 0;
     default:
         return true;
     }
@@ -238,6 +259,34 @@ static void Advance(Program* program, mwinContext* context)
     }
     case 5:
         CHECK(Kept(program, context, true), "the activity made anew kept awake too");
+        CHECK(mwinWindow_RequestDeviceMotion(context, program->window, true, nullptr) ==
+                  mwin_success,
+              "the device's motion asked for");
+        break;
+    case 6:
+    {
+        mwinDeviceMotion motion = Motion(context);
+        const float* a = motion.acceleration;
+        printf("motion: sensors %u, acceleration %.2f %.2f %.2f, gravity %.2f %.2f %.2f\n",
+               (unsigned)motion.sensors, (double)a[0], (double)a[1], (double)a[2],
+               (double)motion.gravity[0], (double)motion.gravity[1], (double)motion.gravity[2]);
+        CHECK(outcomes[0] == mwin_outcomeDone && StateOf(program, context).deviceMotion &&
+                  (motion.sensors & mwin_sensorAcceleration) != 0,
+              "the device's motion done, its acceleration read");
+        // Upright, gravity reads along the device's y: in landscape (the
+        // device turned a quarter counter-clockwise) the display's -x.
+        mwinWindowState state = StateOf(program, context);
+        bool landscape = state.pixelSize.width > state.pixelSize.height;
+        CHECK(landscape ? a[0] < -8.0f && fabsf(a[1]) < 2.0f : a[1] > 8.0f && fabsf(a[0]) < 2.0f,
+              "the acceleration in the display's axes");
+        CHECK(mwinWindow_RequestDeviceMotion(context, program->window, false, nullptr) ==
+                  mwin_success,
+              "no longer");
+        break;
+    }
+    case 7:
+        CHECK(outcomes[0] == mwin_outcomeDone && !StateOf(program, context).deviceMotion,
+              "stopped: all zero");
         break;
     default:
         break;

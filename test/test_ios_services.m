@@ -4,23 +4,26 @@
 // The iOS clipboard and services, in the simulator
 // (tools/run_ios_app.sh): text written to the general pasteboard and
 // read back, and text another writer put there read; the display kept
-// awake while asked, through the idle timer; a mailto address, which the
-// simulator has no program for, answered failed when UIKit says so;
-// revealing a file unsupported; and message boxes shown from a frame,
-// one taken away (closed), one answered OK; data by MIME type
-// written with its text and each type read back, a type the
-// pasteboard lacks failed, the primary selection unsupported. Pressing
-// an alert's button
-// has no public way: the test calls the button's handler through its
-// private key, which only a test may do.
+// awake while asked, through the idle timer; the device's motion done
+// where Core Motion has device motion, unsupported where it has none
+// (the simulator); a mailto address, which the simulator has no program
+// for, answered failed when UIKit says so; revealing a file unsupported;
+// and message boxes shown from a frame, one taken away (closed), one
+// answered OK; data by MIME type written with its text and each type
+// read back, a type the pasteboard lacks failed, the primary selection
+// unsupported. Pressing an alert's button has no public way: the test
+// calls the button's handler through its private key, which only a test
+// may do.
 
 #include "test_harness.h"
 
 #include "maul-window/clipboard.h"
 #include "maul-window/event.h"
+#include "maul-window/input.h"
 #include "maul-window/services.h"
 #include "maul-window/window.h"
 
+#import <CoreMotion/CoreMotion.h>
 #import <UIKit/UIKit.h>
 #include <stdlib.h>
 #include <string.h>
@@ -169,14 +172,23 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(mwinWindow_RequestClipboardWrite(context, window, "h\xC3\xA9llo", 6, nullptr) ==
                       mwin_success &&
                   mwinWindow_RequestKeepAwake(context, window, true, nullptr) == mwin_success &&
-                  mwinWindow_RequestRevealFile(context, window, "/tmp", 4, nullptr) == mwin_success,
-              "a write, awake, a file shown");
+                  mwinWindow_RequestRevealFile(context, window, "/tmp", 4, nullptr) ==
+                      mwin_success &&
+                  mwinWindow_RequestDeviceMotion(context, window, true, nullptr) == mwin_success,
+              "a write, awake, a file shown, the device's motion");
         break;
     case 1:
         CHECK(program->outcomes[0] == mwin_outcomeDone &&
                   program->outcomes[1] == mwin_outcomeDone &&
                   program->outcomes[2] == mwin_outcomeUnsupported,
               "written, awake, no file manager");
+        {
+            CMMotionManager* manager = [[CMMotionManager alloc] init];
+            mwinOutcome motion =
+                manager.deviceMotionAvailable ? mwin_outcomeDone : mwin_outcomeUnsupported;
+            [manager release];
+            CHECK(program->outcomes[3] == motion, "the device's motion as Core Motion has it");
+        }
         CHECK([UIPasteboard.generalPasteboard.string isEqual:@"héllo"], "on the pasteboard");
         CHECK(UIApplication.sharedApplication.idleTimerDisabled, "the idle timer off");
         UIPasteboard.generalPasteboard.string = @"from the test";
@@ -221,7 +233,7 @@ static void Advance(Program* program, mwinContext* context)
 
 static bool Ready(const Program* program)
 {
-    static const int answers[] = {0, 3, 2, 1, 4, 1};
+    static const int answers[] = {0, 4, 2, 1, 4, 1};
     return program->phase == 0 ? program->shown : program->completions >= answers[program->phase];
 }
 

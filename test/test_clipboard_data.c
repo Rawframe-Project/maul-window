@@ -9,8 +9,11 @@
 // by type, a type missing failing and the data found kept, data past
 // the limit too large; text/plain refused for a data read; a text write
 // taking the data away; the primary selection written and read apart
-// from the clipboard, repaired, too large.
+// from the clipboard, repaired, too large; a MIME type of NULL refused;
+// and with no memory, each write and read refused at the call, a write
+// whose text found room but whose data did not letting the text go.
 
+#include "counting_allocator.h"
 #include "test_program.h"
 
 #include "maul-window/clipboard.h"
@@ -20,6 +23,19 @@
 #include <string.h>
 
 #define LIMIT 16
+
+// The blocks the allocator still gives: any number while negative.
+static int s_blocksLeft = -1;
+
+static void* Refusing(size_t size, size_t alignment, void* user)
+{
+    if (s_blocksLeft == 0)
+    {
+        return nullptr;
+    }
+    s_blocksLeft -= s_blocksLeft > 0 ? 1 : 0;
+    return CountedAllocate(size, alignment, user);
+}
 
 static int Outcome(const Program* program, int request)
 {
@@ -106,6 +122,32 @@ static void CheckRefusals(mwinContext* context, mwinWindowId window)
               mwinWindow_RequestClipboardReadData(context, window, "png", 3, nullptr) ==
                   mwin_errorInvalid,
           "a data read refused for text/plain or a type that is not one");
+    CHECK(mwinWindow_RequestClipboardReadData(context, window, nullptr, 0, nullptr) ==
+              mwin_errorInvalid,
+          "a data read of no type refused");
+}
+
+static void CheckNoMemory(mwinContext* context, mwinWindowId window)
+{
+    mwinClipboardItem png = Item("image/png", "x", 1);
+    mwinClipboardItem both[2] = {Item("text/plain", "ab", 2), Item("image/png", "x", 1)};
+    size_t before = s_countedBytes;
+    s_blocksLeft = 0;
+    bool refused =
+        mwinWindow_RequestClipboardWrite(context, window, "abc", 3, nullptr) ==
+            mwin_errorCapacity &&
+        mwinWindow_RequestPrimaryWrite(context, window, "abc", 3, nullptr) == mwin_errorCapacity &&
+        mwinWindow_RequestClipboardWriteData(context, window, &png, 1, nullptr) ==
+            mwin_errorCapacity &&
+        mwinWindow_RequestClipboardReadData(context, window, "image/png", 9, nullptr) ==
+            mwin_errorCapacity;
+    s_blocksLeft = 1;
+    bool half = mwinWindow_RequestClipboardWriteData(context, window, both, 2, nullptr) ==
+                mwin_errorCapacity;
+    s_blocksLeft = -1;
+    CHECK(refused, "with no memory, each write and read refused at the call");
+    CHECK(half && s_countedBytes == before,
+          "a write whose text found room but whose data did not, its text let go");
 }
 
 static bool PlatformHas(mwinContext* context, const char* mime, const char* expected, size_t length)
@@ -146,6 +188,7 @@ static void Step(Program* program, mwinContext* context, int step)
     case 1:
     {
         CheckRefusals(context, window);
+        CheckNoMemory(context, window);
         mwinClipboardItem items[3] = {Item("text/plain", "hi", 2), Item("image/png", "\x89PNG", 4),
                                       Item("application/x-maul", "abc", 3)};
         CHECK(mwinWindow_RequestClipboardWriteData(context, window, items, 3,
@@ -310,6 +353,7 @@ int main(void)
     Program program = {.step = Step};
     mwinContextDef def = mwinDefaultContextDef();
     def.limits.clipboardBytes = LIMIT;
+    def.allocator = (mwinAllocator){Refusing, CountedFree, nullptr};
     CHECK(RunWith(&program, def) == mwin_success && program.done, "the program runs");
     return s_failures == 0 ? 0 : 1;
 }

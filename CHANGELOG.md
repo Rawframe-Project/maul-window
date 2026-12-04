@@ -5,6 +5,33 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.17.0](https://github.com/Rawframe-Project/maul-window/compare/v0.16.1...v0.17.0) (2026-12-04)
+
+
+### Added
+
+* **input:** read the motion sensors of the device the program runs on ([#588](https://github.com/Rawframe-Project/maul-window/issues/588)) ([9a3dc31](https://github.com/Rawframe-Project/maul-window/commit/9a3dc31148def1ac6c9f0b1540d6409d1467428e)), closes [#583](https://github.com/Rawframe-Project/maul-window/issues/583)
+* **system:** tell the system's time zone as its IANA id ([#585](https://github.com/Rawframe-Project/maul-window/issues/585)) ([a932f45](https://github.com/Rawframe-Project/maul-window/commit/a932f451ff2ae32f496b85b60394565af5adb945)), closes [#582](https://github.com/Rawframe-Project/maul-window/issues/582)
+* **window:** ask for borderless fullscreen on a chosen monitor ([#584](https://github.com/Rawframe-Project/maul-window/issues/584)) ([0d62820](https://github.com/Rawframe-Project/maul-window/commit/0d62820fb7285261d9ab5b21b4d938b671ad5791)), closes [#581](https://github.com/Rawframe-Project/maul-window/issues/581)
+
+
+### Fixed
+
+* **gamepad:** number a HID device's wide usage ranges in linear time ([#594](https://github.com/Rawframe-Project/maul-window/issues/594)) ([6a763c1](https://github.com/Rawframe-Project/maul-window/commit/6a763c166c5c1ea0007ac3f75e6d83c1f61b908d)), closes [#593](https://github.com/Rawframe-Project/maul-window/issues/593)
+* **linux:** type nothing for a surrogate's keysym on the fast path ([#577](https://github.com/Rawframe-Project/maul-window/issues/577)) ([a256c8e](https://github.com/Rawframe-Project/maul-window/commit/a256c8e72e18fba066920df796212a2bbd6cdba5))
+* **web:** read no more of a drop's names than the program takes ([#597](https://github.com/Rawframe-Project/maul-window/issues/597)) ([4382563](https://github.com/Rawframe-Project/maul-window/commit/43825632e5692d6b84f590abde12a338bde6406e))
+
+
+### Changed
+
+* **linux:** ask libxkbcommon for a key's symbol once ([#576](https://github.com/Rawframe-Project/maul-window/issues/576)) ([9de5cdb](https://github.com/Rawframe-Project/maul-window/commit/9de5cdbffbef03e5a8921a13e46543a2e0635328))
+* **linux:** leave an idle session bus alone at each pump ([#570](https://github.com/Rawframe-Project/maul-window/issues/570)) ([019ddb5](https://github.com/Rawframe-Project/maul-window/commit/019ddb598cf55008709076ff46fbcdb3abfe683b))
+* **wayland:** keep the frame's buffers for every window to share ([#578](https://github.com/Rawframe-Project/maul-window/issues/578)) ([31414ce](https://github.com/Rawframe-Project/maul-window/commit/31414cea3705e3f07d939c2b0d722ad76d46bc0e))
+* **wayland:** stretch the frame's one-color parts with the viewporter ([#573](https://github.com/Rawframe-Project/maul-window/issues/573)) ([22699f4](https://github.com/Rawframe-Project/maul-window/commit/22699f4e208514c94b06772de729377f7685279c))
+* **x11:** read an XI2 motion's valuators once, where it is checked ([#579](https://github.com/Rawframe-Project/maul-window/issues/579)) ([1e154a6](https://github.com/Rawframe-Project/maul-window/commit/1e154a68e2d4c1bcd9ca889231e01a8ffb6b9acc))
+* **x11:** read the clock once a pump, not for every event ([#580](https://github.com/Rawframe-Project/maul-window/issues/580)) ([b2f00bf](https://github.com/Rawframe-Project/maul-window/commit/b2f00bf404750f5d60e297e6ad46ab4865af2520))
+* **x11:** select raw motion only while the cursor is captured ([#569](https://github.com/Rawframe-Project/maul-window/issues/569)) ([8ab2781](https://github.com/Rawframe-Project/maul-window/commit/8ab27810891775b83c10f8350b2f04d735271a0a))
+
 ## [0.16.1](https://github.com/Rawframe-Project/maul-window/compare/v0.16.0...v0.16.1) (2026-11-29)
 
 ### Changed

@@ -60,7 +60,12 @@ static int Outcome(mwinContext* context, Program* program)
     int outcome = -1;
     while (mwinContext_NextEvent(context, &event) == mwin_success)
     {
-        program->seen |= 1ull << event.kind;
+        // A bit for each kind below 64; the later ones (the time zone)
+        // are not looked for here.
+        if (event.kind < 64)
+        {
+            program->seen |= 1ull << event.kind;
+        }
         if (event.kind == mwin_eventCursorMoved || event.kind == mwin_eventButtonDown ||
             event.kind == mwin_eventButtonUp)
         {

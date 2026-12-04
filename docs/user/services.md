@@ -31,7 +31,7 @@ The services around a program's windows are requests of a window, answered by a 
 
 On Linux it runs zenity or kdialog; where neither is there it draws a plain box of its own on the X server `DISPLAY` names, in the core "fixed" font, so text beyond Latin-1 shows as "?". Without any of them it answers `mwin_errorUnsupported`, and the program falls back to its standard error. Android has no message box: it forbids waiting on its main thread.
 
-## System facts and locales
+## System facts, locales and the time zone
 
 `mwinContext_GetSystemFacts` gives the user's preferences and the power state:
 
@@ -42,6 +42,20 @@ On Linux it runs zenity or kdialog; where neither is there it draws a plain box 
 Changes arrive as `mwin_eventThemeChanged` and `mwin_eventPowerChanged`. `mwinContext_GetPreferredLocales` gives the user's languages in order as BCP 47 tags separated by commas (`de-DE,en-GB`), and `mwin_eventLocaleChanged` says they changed. On every platform, a list longer than the `localeBytes` limit keeps the longest beginning of it that fits: the first tag that does not fit is left out with every tag after it, so a less preferred language never appears without the ones before it. Windows hands over its list only whole, so there a list past the limit keeps just its first language, the one Windows shows, where it fits.
 
 Not every platform knows every fact. On Linux they come from the desktop portal, UPower and the environment, so they are unknown for the first frames and then arrive as change records. The locales on Linux start from the program's own environment, which is normally what the desktop set at login (`LANGUAGE=fr ./game` puts `fr` first). After that they follow the desktop: a language changed in GNOME's settings (AccountsService) or KDE Plasma's (`plasma-localerc`) while the program runs replaces the list, and `mwin_eventLocaleChanged` says so. Only a change counts: what the desktop says at the start leaves the environment's list in place, and a list that names no language the library knows goes back to the starting one. A list whose first language does not fit the `localeBytes` limit is empty, as on every platform. Without a system bus or a configuration folder the starting list simply stays. A page knows no accent, text scale or power saving. A fact a platform does not tell stays unknown, never guessed.
+
+### The time zone
+
+`mwinContext_GetTimeZone` gives the system's time zone as its id in the IANA time zone database (`Europe/Istanbul`), and `mwin_eventTimeZoneChanged` says it changed. The library gives only the id. The rules behind it, the zone's offset and when that changes, come from the time zone database, which the program brings (Maul Locale's `zone.h` has it). That is why the C library is no substitute: `localtime` gives an offset but no id, and wasm32-wasi's has no local zone at all.
+
+The id is empty where the platform does not say, and an id that cannot be one is taken as empty too: a byte other than ASCII letters, digits and `/_+-`, a part that is empty or does not begin with a letter, or more than `MWIN_TIME_ZONE_BYTES` (64) bytes. A buffer of `MWIN_TIME_ZONE_BYTES` holds every id.
+
+| Platform | The zone |
+|---|---|
+| Windows | The dynamic time zone's key, mapped to its id by the ICU that Windows carries from 10 1903, for the user's region; none on older Windows. A change comes with `WM_TIMECHANGE`. |
+| macOS and iOS | The system's time zone, read afresh, never a default the program set. |
+| Linux | `TZ` when it is set (`TZ=Asia/Tokyo ./game`, empty for UTC), as the C library reads it; else the zone `/etc/localtime` links to, else Debian's `/etc/timezone`. Without `TZ`, `/etc` is watched, and a change is noticed within half a second. |
+| Android | The `persist.sys.timezone` property, read with the other facts and every two seconds. |
+| The web | The zone `Intl` resolves, read with the facts and when the page shows again: a browser announces no new zone. |
 
 ## Accessibility hooks
 

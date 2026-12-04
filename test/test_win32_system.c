@@ -8,7 +8,9 @@
 // than the user's (dark, or light where the user's is dark) and no
 // animations, tells its window, checks the facts, the record and the
 // title bar, and puts every setting back. The window it leaves open is
-// destroyed at the program's end.
+// destroyed at the program's end. The time zone at start is one that
+// ICU maps back to Windows' own key for the zone; the zone is not
+// changed, which would change the machine's clock for every program.
 
 #include "test_harness.h"
 
@@ -117,6 +119,39 @@ static bool SnapLayouts(void)
            version.dwBuildNumber >= 22000;
 }
 
+// ICU's ucal_getWindowsTimeZoneID, the map back from an IANA id.
+typedef int32_t(__cdecl* WindowsIdOf)(const WCHAR* id, int32_t length, WCHAR* key, int32_t capacity,
+                                      int* status);
+
+static void CheckTimeZone(mwinContext* context)
+{
+    char zone[MWIN_TIME_ZONE_BYTES];
+    size_t length = 0;
+    CHECK(mwinContext_GetTimeZone(context, zone, sizeof(zone), &length) == mwin_success &&
+              length > 0,
+          "a time zone");
+    HMODULE icu = LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    FARPROC found = icu != nullptr ? GetProcAddress(icu, "ucal_getWindowsTimeZoneID") : nullptr;
+    WindowsIdOf back = nullptr;
+    memcpy((void*)&back, (const void*)&found, sizeof(back));
+    WCHAR id[MWIN_TIME_ZONE_BYTES + 1] = {0};
+    for (size_t i = 0; i < length; i++)
+    {
+        id[i] = (WCHAR)(unsigned char)zone[i];
+    }
+    WCHAR key[128] = {0};
+    int status = 0;
+    DYNAMIC_TIME_ZONE_INFORMATION windows = {0};
+    CHECK(back != nullptr && back(id, (int32_t)length, key, 128, &status) > 0 && status <= 0 &&
+              GetDynamicTimeZoneInformation(&windows) != TIME_ZONE_ID_INVALID &&
+              wcscmp(key, windows.TimeZoneKeyName) == 0,
+          "the zone ICU maps back to Windows' key");
+    if (icu != nullptr)
+    {
+        FreeLibrary(icu);
+    }
+}
+
 static void CheckStart(mwinContext* context, const Program* program)
 {
     mwinSystemFacts facts;
@@ -144,6 +179,7 @@ static void CheckStart(mwinContext* context, const Program* program)
     CHECK(bytes > 1 && length >= (size_t)bytes - 1 &&
               memcmp(locales, expected, (size_t)bytes - 1) == 0,
           "the first locale is Windows' first language");
+    CheckTimeZone(context);
 }
 
 static void CheckChanged(mwinContext* context, const Program* program)

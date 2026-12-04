@@ -3,10 +3,10 @@
 //
 // The system facts contract against the test backend: the look and the
 // power each notify only when they change, the preferred locales and
-// the leading tags kept of a list past the limit, the keyboard layout's
-// change, a window's safe area, and the on-screen keyboard's request and
-// the part of the window it covers, and the record the test platform
-// keeps of it.
+// the leading tags kept of a list past the limit, the time zone and
+// the ids taken as none, the keyboard layout's change, a window's safe area, and the on-screen
+// keyboard's request and the part of the window it covers, and the record the test platform keeps
+// of it.
 
 #include "test_program.h"
 
@@ -111,6 +111,95 @@ static void FactsStep(Program* program, mwinContext* context, int step)
     CHECK(mwinContext_PostTestEvent(context, &theme) == mwin_errorInvalid,
           "facts are set, not reported");
     program->done = true;
+}
+
+static bool ZoneIs(const mwinContext* context, const char* id)
+{
+    char read[MWIN_TIME_ZONE_BYTES];
+    size_t length = 99;
+    return mwinContext_GetTimeZone(context, read, sizeof(read), &length) == mwin_success &&
+           length == strlen(id) && memcmp(read, id, length) == 0;
+}
+
+static int ZoneChanges(const Program* program)
+{
+    int count = 0;
+    for (int i = 0; i < program->eventCount; i++)
+    {
+        count += program->events[i].kind == mwin_eventTimeZoneChanged;
+    }
+    return count;
+}
+
+// Each an id that cannot be one, taken as none from Europe/Rome.
+static bool Refused(mwinContext* context, const char* id, size_t length)
+{
+    return mwinContext_SetTestTimeZone(context, "Europe/Rome", 11) == mwin_success &&
+           mwinContext_SetTestTimeZone(context, id, length) == mwin_success && ZoneIs(context, "");
+}
+
+static void ZoneStep(Program* program, mwinContext* context, int step)
+{
+    Drain(program, context);
+    if (step == 0)
+    {
+        CHECK(ZoneIs(context, ""), "no zone at first");
+        CHECK(mwinContext_SetTestTimeZone(context, "Europe/Istanbul", 15) == mwin_success &&
+                  mwinContext_SetTestTimeZone(context, "Europe/Istanbul", 15) == mwin_success,
+              "a zone, and the same again");
+        return;
+    }
+    if (step == 1)
+    {
+        CHECK(ZoneChanges(program) == 1 && ZoneIs(context, "Europe/Istanbul"),
+              "told once, and read back");
+        char zone[MWIN_TIME_ZONE_BYTES];
+        size_t length = 0;
+        CHECK(mwinContext_GetTimeZone(context, zone, 3, &length) == mwin_errorCapacity &&
+                  length == 15 &&
+                  mwinContext_GetTimeZone(context, nullptr, 0, &length) == mwin_errorCapacity &&
+                  length == 15,
+              "a short buffer, and none to measure with");
+        CHECK(mwinContext_GetTimeZone(context, nullptr, 4, &length) == mwin_errorInvalid &&
+                  length == 0 &&
+                  mwinContext_GetTimeZone(nullptr, zone, 4, &length) == mwin_errorInvalid,
+              "a NULL buffer with room, or no context");
+        CHECK(mwinContext_SetTestTimeZone(context, "America/Argentina/ComodRivadavia", 32) ==
+                      mwin_success &&
+                  ZoneIs(context, "America/Argentina/ComodRivadavia") &&
+                  mwinContext_SetTestTimeZone(context, "Etc/GMT+3", 9) == mwin_success &&
+                  ZoneIs(context, "Etc/GMT+3") &&
+                  mwinContext_SetTestTimeZone(context, "UTC", 3) == mwin_success &&
+                  ZoneIs(context, "UTC"),
+              "the database's longest, a sign, a single part");
+        static char longest[MWIN_TIME_ZONE_BYTES + 1];
+        memset(longest, 'A', sizeof(longest));
+        CHECK(mwinContext_SetTestTimeZone(context, longest, MWIN_TIME_ZONE_BYTES) == mwin_success &&
+                  mwinContext_GetTimeZone(context, zone, sizeof(zone), &length) == mwin_success &&
+                  length == MWIN_TIME_ZONE_BYTES,
+              "an id of the room exactly");
+        CHECK(Refused(context, longest, sizeof(longest)), "one past it");
+        CHECK(Refused(context, "../etc/passwd", 13) && Refused(context, "/Europe/Rome", 12) &&
+                  Refused(context, "Europe/", 7) && Refused(context, "Europe//Rome", 12) &&
+                  Refused(context, "Etc/+3", 6) && Refused(context, "<+03>-3", 7) &&
+                  Refused(context, "Europe/K\xC3\xB6ln", 12) &&
+                  Refused(context, "Europe/Rome\n", 12) && Refused(context, "Eur\0pe", 6),
+              "a climb, a leading or trailing or doubled slash, a part not begun by a letter, "
+              "a POSIX rule, a byte past ASCII, a line's end, a NUL");
+        CHECK(mwinContext_SetTestTimeZone(context, nullptr, 0) == mwin_success &&
+                  ZoneIs(context, "") &&
+                  mwinContext_SetTestTimeZone(context, nullptr, 3) == mwin_errorInvalid,
+              "none, and a NULL id with a length");
+        return;
+    }
+    CHECK(ZoneChanges(program) == 1, "the changes of a pump told once");
+    program->done = true;
+}
+
+static void TestZone(void)
+{
+    Program program = {.step = ZoneStep};
+    CHECK(Run(&program) == mwin_success && program.done, "the program runs");
 }
 
 static void TestFacts(void)
@@ -256,6 +345,7 @@ static void TestKeyboardRecord(void)
 int main(void)
 {
     TestFacts();
+    TestZone();
     TestWindowFacts();
     TestKeyboardRecord();
     return s_failures == 0 ? 0 : 1;

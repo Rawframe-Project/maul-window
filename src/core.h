@@ -280,6 +280,8 @@ struct mwinContext
     mwinSystemFacts facts;
     char* locales;
     uint16_t localeLength;
+    char timeZone[MWIN_TIME_ZONE_BYTES];
+    uint8_t timeZoneLength;
     // The text last written to the clipboard and the text the last read
     // found, each in a block of its own length from the allocator; the
     // data last written and the data the last data read found; the
@@ -377,6 +379,14 @@ void mwinSetSystemFacts(mwinContext* context, const mwinSystemFacts* facts, uint
 // that is not UTF-8.
 MWIN_NODISCARD bool mwinSetLocales(mwinContext* context, const char* locales, size_t length,
                                    uint64_t timeNs);
+
+// Whether bytes can be a time zone id (mwinContext_GetTimeZone).
+MWIN_NODISCARD bool mwinIsTimeZoneId(const char* id, size_t length);
+
+// The time zone as the platform reports it, its id or none; an id that
+// cannot be one is taken as none. mwin_eventTimeZoneChanged comes only
+// for a change.
+void mwinSetTimeZone(mwinContext* context, const char* id, size_t length, uint64_t timeNs);
 
 // Gamepads as the backend reports them: a new one's slot (-1 when every
 // slot is taken), a change of its facts, its removal; its buttons and

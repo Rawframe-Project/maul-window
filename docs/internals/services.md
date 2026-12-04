@@ -1,6 +1,6 @@
 # Services
 
-File dialogs, opening addresses, revealing files, keeping the display awake, message boxes, and the system's facts and locales. They are thin over each platform, but their contract rules are deliberate.
+File dialogs, opening addresses, revealing files, keeping the display awake, message boxes, and the system's facts, locales and time zone. They are thin over each platform, but their contract rules are deliberate.
 
 ## Requests of a window
 
@@ -41,7 +41,7 @@ Each backend reports which button answered, its first, its second or none ([mess
 - **macOS:** an `NSAlert` run modally; **iOS:** a `UIAlertController`, waited for by running the main run loop, which needs a scene in the foreground. Their buttons are English, as AppKit names only its own OK.
 - **Android** has none: Android forbids waiting on the main thread.
 
-## System facts and locales
+## System facts, locales and the time zone
 
 The backends report facts; the core keeps them and posts only what changed. A fact a platform does not tell stays unknown, never guessed.
 
@@ -55,3 +55,13 @@ On Linux there is no single source. Locales come from the environment as glibc r
 Each source's first word is only its baseline, so the environment's list stays at the start. A later word that differs from the source's last one replaces the list. A word in which no name converts to BCP 47 brings back the starting list rather than an empty one. A word whose first tag does not fit the `localeBytes` limit gives an empty list, as on the other platforms, and `Languages` that do so are not passed over for `Language`. `mwinSetLocales` posts `mwin_eventLocaleChanged` only when the list really changes, so a repeated signal or a rewrite with the same `LANGUAGE` posts nothing. A missing system bus, AccountsService, user or configuration folder means no live updates and no error. A reply of another shape is left alone, as other input from outside is. A `PropertiesChanged` that arrives in the same pump as the `GetAll` answer before it is taken after that answer, keeping their order.
 
 The look and motion come from the Settings portal (`ReadAll` for the freedesktop, GNOME and KDE namespaces, then `SettingChanged`), low power from the portal's power profile monitor, and on battery from UPower on the system bus. All are asked for at the start without waiting and taken at a later pump, so a program sees unknown facts for its first frames and then a change record. A value of another type than its key's is left alone.
+
+### The time zone
+
+The core keeps the id in the context, `MWIN_TIME_ZONE_BYTES` of it, and `mwinSetTimeZone` takes what a backend read: an id that cannot be one (`mwinIsTimeZoneId`) is none, and `mwin_eventTimeZoneChanged`, a class of the context's own that coalesces, comes only for a change. The check is about shape, not membership: the database grows, and a program's copy may be older or newer than the system's, so an id the program's database does not know is for the program to handle. The shape still keeps out a path that climbs (`../`), a POSIX rule string with `<` or `,`, and anything another program put in a property or a file that is not an id.
+
+- **Linux** ([linux_time_zone.c](../../src/linux_time_zone.c)) reads as glibc does. `TZ` wins when set: empty is UTC, a leading `:` is dropped, a path names the zone after its last `zoneinfo/`, anything else is the name, and `TZ` naming `/etc/localtime` is as if it were unset. Otherwise `/etc/localtime` is a link, followed up to eight links (a relative one from its link's folder) to a path with `zoneinfo/` in it; a `posix/` or `right/` after that is the database's variant, not the name. A copied file rather than a link names nothing, and Debian's `/etc/timezone` is read in its place. Without `TZ`, `/etc` is watched through inotify for `localtime` or `timezone` made, written, renamed into place or removed, which covers `timedatectl` (a link renamed into place) and `ln -sf` (removed and made). Unlike the languages' watch, it is drained at most every half second rather than at every pump: a zone changes rarely, and a read per pump is a system call per frame. A test points the module at a folder of its own in place of `/etc`.
+- **Windows** has its own names for zones (`Turkey Standard Time`). The dynamic zone's key, which `GetDynamicTimeZoneInformation` reads from the registry each time, is mapped by `ucal_getTimeZoneIDForWindowsID` from the ICU in Windows (`icu.dll`, Windows 10 1903 and later, CLDR's windowsZones table), for the user's region from `GetUserDefaultGeoName`, so `W. Europe Standard Time` is `Europe/Amsterdam` in the Netherlands and `Europe/Berlin` with no region. `icu.dll` is loaded from the system folder alone (`LOAD_LIBRARY_SEARCH_SYSTEM32`), so no file beside the program stands in for it. Carrying the table in the library instead would mean vendoring CLDR and keeping it current; Windows updates its own.
+- **Apple** reads `NSTimeZone.systemTimeZone` after `resetSystemTimeZone`, since Foundation caches the zone and a program may set a default of its own; `NSSystemTimeZoneDidChangeNotification` announces a change.
+- **Android** reads the `persist.sys.timezone` property, which bionic's `localtime` reads too, with the other facts and on the two-second power tick, as the change is announced only to broadcast receivers. An unset property is none: bionic falls back to GMT, which no user chose.
+- **The web** asks `Intl.DateTimeFormat().resolvedOptions().timeZone`. Browsers have no event for a new zone, so it is read with the facts (a language or media change) and when the page shows again; a page's script can replace `Intl`, so a throw or anything but a string is none.

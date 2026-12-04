@@ -4,8 +4,9 @@
 // The system's facts, locales and Back on Android, in the emulator
 // (tools/run_android_app.sh, which puts every setting back): reduced
 // motion while the runner's animator scale is 0; the accent from
-// Android 12; preferred locales; the battery unplugged, told within the
-// power's look, then, once the power manager holds it unplugged, battery
+// Android 12; preferred locales; the time zone, as the
+// persist.sys.timezone property has it; the battery unplugged, told
+// within the power's look, then, once the power manager holds it unplugged, battery
 // saver on; the night mode and the font scale changed, told through the
 // activity made anew, with no resize; Back, held, asking the window to
 // close once, on its release, and tapped, asking again, the activity
@@ -32,6 +33,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/system_properties.h>
 #include <time.h>
 
 #define DEADLINE_NS 20000000000ull
@@ -233,6 +235,12 @@ static void CheckStart(Program* program, mwinContext* context)
                   mwin_success &&
               length >= 2 && locales[0] >= 'a' && locales[0] <= 'z',
           "preferred locales");
+    char zone[MWIN_TIME_ZONE_BYTES];
+    char property[PROP_VALUE_MAX] = {0};
+    int said = __system_property_get("persist.sys.timezone", property);
+    CHECK(mwinContext_GetTimeZone(context, zone, sizeof(zone), &length) == mwin_success &&
+              length == (said > 0 ? strlen(property) : 0) && memcmp(zone, property, length) == 0,
+          "the time zone the property has");
     program->theme = facts.theme;
 }
 

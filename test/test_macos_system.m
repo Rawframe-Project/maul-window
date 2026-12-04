@@ -4,7 +4,8 @@
 // The system's facts on macOS against AppKit's own (a CI runner's
 // session): the theme the application's appearance matches, the accent
 // color in sRGB, reduced motion, a text scale of 1, the power source,
-// Low Power Mode, and the preferred languages in order. Their changes
+// Low Power Mode, the preferred languages in order, and the time zone
+// Foundation names. Their changes
 // cannot be made on the runner without changing the user's settings,
 // so what watches them only runs.
 
@@ -61,6 +62,12 @@ static void CheckLocales(mwinContext* context)
               memcmp(list, joined.UTF8String, length) == 0,
           "the preferred languages in order");
     printf("locales %.*s\n", (int)length, list);
+    char zone[MWIN_TIME_ZONE_BYTES];
+    const char* name = NSTimeZone.systemTimeZone.name.UTF8String;
+    CHECK(mwinContext_GetTimeZone(context, zone, sizeof(zone), &length) == mwin_success &&
+              length > 0 && length == strlen(name) && memcmp(zone, name, length) == 0,
+          "the time zone Foundation names");
+    printf("time zone %.*s\n", (int)length, zone);
 }
 
 static mwinResult Init(mwinContext* context, void* user)

@@ -4,7 +4,7 @@
 // The system's facts, locales and accessibility hooks on iOS, in the
 // simulator (tools/run_ios_app.sh): the facts compared with what UIKit
 // says (no accent, iOS having none of the user's); the preferred
-// languages; the window given the other style, posted as a theme
+// languages; the time zone Foundation names; the window given the other style, posted as a theme
 // change; a client's first question about the view told once, before
 // any root; a root as the view's element, held while it is the root,
 // let go with no root.
@@ -115,6 +115,11 @@ static void CheckFacts(const Program* program, mwinContext* context)
               length == strlen(expected.UTF8String) &&
               memcmp(locales, expected.UTF8String, length) == 0,
           "the preferred languages");
+    char zone[MWIN_TIME_ZONE_BYTES];
+    const char* name = NSTimeZone.systemTimeZone.name.UTF8String;
+    CHECK(mwinContext_GetTimeZone(context, zone, sizeof(zone), &length) == mwin_success &&
+              length > 0 && length == strlen(name) && memcmp(zone, name, length) == 0,
+          "the time zone Foundation names");
 }
 
 static bool Ready(const Program* program)

@@ -733,13 +733,15 @@ static void TestRunAndMemory(void)
     def.limits.notificationsPerWindow = 20;
     CHECK(RunWith(&program, def) == mwin_errorInvalid, "limits below the bound");
     // The notifications on both bounds exactly: three a monitor, four a
-    // gamepad and four of the context's own (84 for the default 16
+    // gamepad and five of the context's own (85 for the default 16
     // monitors and 8 gamepads), and 15 beyond the requests.
     def.limits.notificationsPerWindow = 84;
-    def.limits.requestsPerWindow = 69;
+    CHECK(RunWith(&program, def) == mwin_errorInvalid, "one below the context's bound");
+    def.limits.notificationsPerWindow = 85;
+    def.limits.requestsPerWindow = 70;
     program = (Program){.step = CreationStep};
     CHECK(RunWith(&program, def) == mwin_success, "limits on their bounds");
-    def.limits.requestsPerWindow = 70;
+    def.limits.requestsPerWindow = 71;
     CHECK(RunWith(&program, def) == mwin_errorInvalid, "a request past the bound");
     def = mwinDefaultContextDef();
     def.limits.inputPerWindow = 0;

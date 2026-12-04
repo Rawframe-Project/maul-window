@@ -4,8 +4,9 @@
 // The lifecycle contract against the test backend: lifecycle and
 // surface records come before all others, the platform's wait for the
 // program runs a frame at once from inside the pump, suspending resets
-// every window's input, a frame that stops from there ends the loop, and
-// a lost surface shows in the window's state until it is restored.
+// every window's input, a frame that stops from there ends the loop
+// (another such record in the same pump runs no frame), and a lost
+// surface shows in the window's state until it is restored.
 
 #include "test_program.h"
 
@@ -87,8 +88,13 @@ static void StopStep(Program* program, mwinContext* context, int step)
 {
     if (step == 0)
     {
+        // Two records the platform waits on, in one pump: the first
+        // frame stops, so the second runs none.
         mwinEvent suspending = Global(mwin_eventSuspending);
-        CHECK(mwinContext_PostTestEvent(context, &suspending) == mwin_success, "the suspend");
+        mwinEvent suspended = Global(mwin_eventSuspended);
+        CHECK(mwinContext_PostTestEvent(context, &suspending) == mwin_success &&
+                  mwinContext_PostTestEvent(context, &suspended) == mwin_success,
+              "the suspend, then the suspended");
         return;
     }
     CHECK(step == 1, "no frame after a critical frame stops");

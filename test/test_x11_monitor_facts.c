@@ -252,7 +252,7 @@ static bool SetTimedMode(xcb_connection_t* connection, xcb_window_t root, xcb_ra
     return modeOut->made != XCB_NONE && SetCrtc(connection, root, modeOut, output, modeOut->made);
 }
 
-// The output of the X server's first monitor, or none.
+// The output of the X server's first monitor that has one, or none.
 static xcb_randr_output_t FirstOutput(xcb_connection_t* connection, xcb_window_t root)
 {
     xcb_randr_get_monitors_reply_t* reply = xcb_randr_get_monitors_reply(
@@ -260,10 +260,15 @@ static xcb_randr_output_t FirstOutput(xcb_connection_t* connection, xcb_window_t
     xcb_randr_output_t output = XCB_NONE;
     if (reply != nullptr)
     {
+        // A monitor another test set has no output: the first that has
+        // one.
         xcb_randr_monitor_info_iterator_t it = xcb_randr_get_monitors_monitors_iterator(reply);
-        if (it.rem > 0 && xcb_randr_monitor_info_outputs_length(it.data) > 0)
+        for (; it.rem > 0 && output == XCB_NONE; xcb_randr_monitor_info_next(&it))
         {
-            output = xcb_randr_monitor_info_outputs(it.data)[0];
+            if (xcb_randr_monitor_info_outputs_length(it.data) > 0)
+            {
+                output = xcb_randr_monitor_info_outputs(it.data)[0];
+            }
         }
     }
     free(reply);

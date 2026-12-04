@@ -376,9 +376,12 @@ int main(void)
     CHECK(mwinRun(&def) == mwin_success, "the program runs on the X server");
     CHECK(!program.timedOut, "every phase completes in time");
     CHECK(program.phase == phaseDone, "every phase ran");
-    // A monitor or check a failed run left behind would trouble the next.
+    // The test's monitor and check go, as they would trouble the next
+    // test on the server. A round trip sees them done: the server may
+    // take the next test's requests before a closed connection's last.
     xcb_randr_delete_monitor(connection, program.root, program.name);
     xcb_delete_property(connection, program.root, program.atoms[atomCheck]);
+    free(xcb_get_input_focus_reply(connection, xcb_get_input_focus(connection), nullptr));
     xcb_disconnect(connection);
     return s_failures == 0 ? 0 : 1;
 }

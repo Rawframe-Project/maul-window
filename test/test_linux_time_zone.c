@@ -15,6 +15,8 @@
 //   or another file of the folder written, nothing told;
 // - a timezone line that climbs out of the database, or longer than an
 //   id, names none; one without its end is read;
+// - localtime linking to a file outside the database, neither localtime
+//   nor timezone, or a timezone that is a folder, names none;
 // - TZ: an id with or without ':', empty for UTC, a path through
 //   zoneinfo, a POSIX rule that can be no id, and the folder's localtime
 //   read as if TZ were not set; the folder is watched only then;
@@ -92,6 +94,8 @@ static void WatchStep(Program* program, mwinContext* context, int step)
 {
     Drain(program, context);
     uint64_t now = (uint64_t)step * SECOND;
+    // Two looks a step, each past the half second since the last.
+    uint64_t later = 2 * now;
     switch (step)
     {
     case 0:
@@ -161,6 +165,36 @@ static void WatchStep(Program* program, mwinContext* context, int step)
         Write("timezone", line);
         mwinTimeZonePump(&s_zone, now + SECOND);
         CHECK(ZoneIs(context, ""), "a line longer than an id names none");
+        break;
+    }
+    case 8:
+        Write("timezone", "Europe/Rome\n");
+        mwinTimeZonePump(&s_zone, later);
+        Write("plain", "x");
+        Link("localtime", "plain");
+        mwinTimeZonePump(&s_zone, later + SECOND);
+        CHECK(ZoneIs(context, ""), "localtime linking to a file outside the database names none");
+        break;
+    case 9:
+        Remove("localtime");
+        mwinTimeZonePump(&s_zone, later);
+        CHECK(ZoneIs(context, "Europe/Rome"), "timezone once localtime is gone");
+        Remove("timezone");
+        mwinTimeZonePump(&s_zone, later + SECOND);
+        CHECK(ZoneIs(context, ""), "neither localtime nor timezone names none");
+        break;
+    case 10:
+    {
+        Write("timezone", "Europe/Rome\n");
+        mwinTimeZonePump(&s_zone, later);
+        CHECK(ZoneIs(context, "Europe/Rome"), "timezone again");
+        char path[256];
+        Remove("timezone");
+        PathOf(path, sizeof(path), "timezone");
+        CHECK(mkdir(path, 0700) == 0, "a folder named timezone");
+        mwinTimeZonePump(&s_zone, later + SECOND);
+        CHECK(ZoneIs(context, ""), "a timezone that is a folder names none");
+        (void)rmdir(path);
         mwinTimeZoneStop(&s_zone);
         program->done = true;
         break;
@@ -216,7 +250,8 @@ int main(void)
           "a path's zone after its last zoneinfo");
     CHECK(mwinLinuxZoneOfPath("/usr/share/zoneinfo", &id) == 0 && id == nullptr,
           "none without zoneinfo/");
-    static const char* const made[] = {"localtime", "chain", "made-link", "timezone", "hosts"};
+    static const char* const made[] = {"localtime", "chain", "made-link",
+                                       "timezone",  "hosts", "plain"};
     for (size_t i = 0; i < sizeof(made) / sizeof(made[0]); i++)
     {
         Remove(made[i]);

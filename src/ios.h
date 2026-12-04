@@ -25,7 +25,7 @@ typedef struct mwinIOSPlatform mwinIOSPlatform;
 #define MWIN_IOS_KEY_CODES 256
 
 // The notifications that announce changes of the system's facts.
-#define MWIN_IOS_SYSTEM_OBSERVERS 5
+#define MWIN_IOS_SYSTEM_OBSERVERS 6
 
 // A window: nil objects in a free slot. Its size in pixels, its scale,
 // its place in logical units on its screen, its safe area, its monitor

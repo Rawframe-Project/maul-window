@@ -149,7 +149,7 @@ add_library(maul-window ${MAUL_LIBRARY_KIND}
 if(MAUL_WINDOW_WAYLAND OR MAUL_WINDOW_X11)
     set(MWIN_POSIX_SOURCES src/dbus_api.c src/linux_bus.c src/linux_dialog.c src/linux_inhibit.c
         src/linux_languages.c src/linux_locale.c src/linux_power.c src/linux_services.c
-        src/linux_settings.c src/linux_zenity.c src/posix_message_box.c)
+        src/linux_settings.c src/linux_time_zone.c src/linux_zenity.c src/posix_message_box.c)
     target_sources(maul-window PRIVATE ${MWIN_POSIX_SOURCES})
     set_source_files_properties(${MWIN_POSIX_SOURCES} PROPERTIES
         COMPILE_DEFINITIONS _POSIX_C_SOURCE=200809L)
@@ -551,6 +551,12 @@ if(MAUL_WINDOW_BUILD_TESTS)
         if(TARGET test_linux_locale)
             target_compile_definitions(test_linux_locale PRIVATE _POSIX_C_SOURCE=200809L)
         endif()
+        # The time zone from TZ and a folder of the test's own in place of
+        # /etc, watched.
+        maul_add_test(linux_time_zone WHITEBOX POSIX)
+        if(TARGET test_linux_time_zone)
+            target_compile_definitions(test_linux_time_zone PRIVATE _POSIX_C_SOURCE=200809L)
+        endif()
     endif()
     if(MAUL_WINDOW_X11)
         # xdg-open on PATH and a session bus of the test's own; X11, and
@@ -677,6 +683,7 @@ if(MAUL_WINDOW_BUILD_TESTS)
         mwin_add_web_test(web_services)
         mwin_add_web_test(web_drop)
         mwin_add_web_test(web_locales)
+        mwin_add_web_test(web_time_zone)
         mwin_add_web_test(web_power)
         mwin_add_web_test(web_records)
     endif()

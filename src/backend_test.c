@@ -855,6 +855,24 @@ mwinResult mwinContext_SetTestLocales(mwinContext* context, const char* locales,
                                                                   : mwinMisuse(context);
 }
 
+mwinResult mwinContext_SetTestTimeZone(mwinContext* context, const char* id, size_t length)
+{
+    if (mwinIsBusy(context))
+    {
+        return mwinBusy(context);
+    }
+    if (context == nullptr || (id == nullptr && length != 0))
+    {
+        return mwinMisuse(context);
+    }
+    if (mwinTestPlatformOf(context) == nullptr)
+    {
+        return mwin_errorUnsupported;
+    }
+    mwinSetTimeZone(context, id, length, Now(context));
+    return mwin_success;
+}
+
 mwinResult mwinWindow_GetTestCursor(const mwinContext* context, mwinWindowId window,
                                     mwinCursorId* cursorOut, uint32_t* imageOut)
 {

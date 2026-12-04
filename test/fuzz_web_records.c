@@ -215,6 +215,21 @@ uint32_t mwinWebLocales(char* out, uint32_t capacity)
     return length < capacity ? made : length;
 }
 
+// The zone as the page gives it: any bytes, the core judging whether
+// they are an id; one that does not fit says the room, as the page does.
+uint32_t mwinWebTimeZone(char* out, uint32_t capacity)
+{
+    uint32_t length = Length(80);
+    if (length >= capacity)
+    {
+        return capacity;
+    }
+    length = Bytes(length);
+    memcpy(out, s_bytes, length);
+    out[length] = '\0';
+    return length;
+}
+
 int mwinPageTakeString(const mwinContext* context, char* out, uint32_t capacity)
 {
     (void)context;

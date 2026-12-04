@@ -59,7 +59,12 @@ static void Drain(Program* program, mwinContext* context)
     mwinEvent event;
     while (mwinContext_NextEvent(context, &event) == mwin_success)
     {
-        program->seen |= 1ull << event.kind;
+        // A bit for each kind below 64; the later ones (the time zone)
+        // are not looked for here.
+        if (event.kind < 64)
+        {
+            program->seen |= 1ull << event.kind;
+        }
         if (event.kind == mwin_eventResized)
         {
             program->size = event.data.size;

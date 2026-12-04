@@ -212,6 +212,21 @@ extern "C"
                                                                   const char* locales,
                                                                   size_t length);
 
+    /// Sets the system's time zone, at once, as a platform reports it: an
+    /// id that cannot be one (mwinContext_GetTimeZone) is taken as none.
+    /// A change posts mwin_eventTimeZoneChanged.
+    ///
+    /// @param context  A context of the test backend.
+    /// @param id       The id, UTF-8. May be NULL when length is 0.
+    /// @param length   The number of bytes.
+    /// @return `mwin_success`; `mwin_errorUnsupported` for a context of
+    ///         another backend; `mwin_errorInvalid` for a NULL context, or
+    ///         a NULL id with a length.
+    /// @par Thread safety
+    /// Main thread only.
+    MWIN_NODISCARD MWIN_API mwinResult mwinContext_SetTestTimeZone(mwinContext* context,
+                                                                   const char* id, size_t length);
+
     /// Connects a gamepad to the test platform, at once: its
     /// mwin_eventGamepadAdded waits in the stream when this returns.
     ///

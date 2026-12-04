@@ -96,6 +96,15 @@ static void ReadScreen(mwinWebPlatform* platform)
     }
 }
 
+// The browser has no event for a new time zone: it is read with the
+// facts, and when the page shows again.
+static void ReadTimeZone(mwinWebPlatform* platform)
+{
+    char zone[MWIN_TIME_ZONE_BYTES + 1];
+    uint32_t length = mwinWebTimeZone(zone, sizeof(zone));
+    mwinSetTimeZone(platform->context, zone, length < sizeof(zone) ? length : 0, NowNs());
+}
+
 static void ReadFacts(mwinWebPlatform* platform)
 {
     mwinContext* context = platform->context;
@@ -117,6 +126,7 @@ static void ReadFacts(mwinWebPlatform* platform)
     {
         (void)mwinSetLocales(context, locales, length, NowNs());
     }
+    ReadTimeZone(platform);
 }
 
 static void PostLifecycle(mwinContext* context, mwinEventKind type)
@@ -309,6 +319,10 @@ void mwinWebHandleRecord(mwinWebPlatform* platform, const mwinWebRecord* reporte
     case mwin_webVisibility:
         PostToWindows(platform, record->code != 0 ? mwin_eventRevealed : mwin_eventOccluded,
                       timeNs);
+        if (record->code != 0)
+        {
+            ReadTimeZone(platform);
+        }
         break;
     case mwin_webFacts:
         ReadFacts(platform);

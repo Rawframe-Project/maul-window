@@ -249,6 +249,13 @@ static void FullscreenStep(Program* program, mwinContext* context, int step)
                       mwin_errorStale &&
                   id.index1 == 0 && id.generation == 0,
               "fullscreen on an unplugged monitor is stale, and asks nothing");
+        CHECK(mwinWindow_RequestFullscreen(nullptr, program->windows[0], s_monitors[1], &id) ==
+                      mwin_errorInvalid &&
+                  id.index1 == 0 &&
+                  mwinWindow_RequestFullscreen(context, (mwinWindowId){9, 9}, s_monitors[2], &id) ==
+                      mwin_errorStale,
+              "no context is invalid before the monitor is looked at; a window not there is "
+              "stale");
         CHECK(mwinWindow_RequestFullscreen(context, program->windows[0], s_monitors[1],
                                            &program->requests[0]) == mwin_success,
               "fullscreen on the other monitor asked");

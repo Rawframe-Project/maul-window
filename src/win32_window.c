@@ -237,6 +237,9 @@ static void OnMove(mwinWin32Window* window, LPARAM place)
 
 // The window moved to a monitor of another DPI: it takes the size
 // Windows suggests, which keeps its logical size.
+// A new scale, and the rect Windows suggests for it, which a fullscreen
+// window does not take: it keeps covering its monitor, whose pixels are
+// the same at any scale.
 static void OnDpiChanged(mwinWin32Window* window, WPARAM dpi, const RECT* suggested)
 {
     mwinSize size = CoreOf(window)->state.size;
@@ -244,6 +247,10 @@ static void OnDpiChanged(mwinWin32Window* window, WPARAM dpi, const RECT* sugges
     mwinEvent event = {.kind = mwin_eventScaleChanged};
     event.data.scale = (mwinScaleChange){ScaleOf(window), size};
     Post(window, event);
+    if (window->fullscreen)
+    {
+        return;
+    }
     SetWindowPos(window->hwnd, nullptr, suggested->left, suggested->top,
                  suggested->right - suggested->left, suggested->bottom - suggested->top,
                  SWP_NOZORDER | SWP_NOACTIVATE);

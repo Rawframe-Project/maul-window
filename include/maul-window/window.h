@@ -328,8 +328,10 @@ extern "C"
     /// monitor included; Wayland names the monitor to the compositor. On
     /// X11 and Wayland the window manager or compositor has the last word
     /// on where the window goes, and the window's state names the monitor
-    /// it shows on. iOS, Android and the web have one monitor. A popup
-    /// answers mwin_outcomeUnsupported.
+    /// it shows on. iOS, Android and the web have one monitor. A monitor
+    /// unplugged after the call, before the platform carries the request
+    /// out, leaves the window on its own monitor, and the request is done
+    /// there. A popup answers mwin_outcomeUnsupported.
     ///
     /// @param context     The context.
     /// @param window      The window.

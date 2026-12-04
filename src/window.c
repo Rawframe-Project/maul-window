@@ -487,7 +487,14 @@ mwinResult mwinWindow_RequestFullscreen(mwinContext* context, mwinWindowId windo
     {
         return mwinBusy(context);
     }
-    if (monitor.index1 != 0 && mwinFindMonitor(context, monitor) < 0)
+    // The context and the window are checked before the monitor, as a
+    // request's are first.
+    if (context == nullptr)
+    {
+        return mwinMisuse(context);
+    }
+    if (mwinFindWindow(context, window) == nullptr ||
+        (monitor.index1 != 0 && mwinFindMonitor(context, monitor) < 0))
     {
         return mwin_errorStale;
     }

@@ -119,6 +119,7 @@ add_library(maul-window ${MAUL_LIBRARY_KIND}
     src/clipboard.c
     src/clipboard_data.c
     src/context.c
+    src/device_motion.c
     src/dialog.c
     src/drop.c
     src/edid.c
@@ -318,6 +319,7 @@ if(MAUL_WINDOW_BUILD_TESTS)
         endif()
         maul_add_test(monitor)
         maul_add_test(system)
+        maul_add_test(device_motion)
         maul_add_test(ime)
         maul_add_test(properties)
         maul_add_test(clipboard)
@@ -686,6 +688,7 @@ if(MAUL_WINDOW_BUILD_TESTS)
         mwin_add_web_test(web_time_zone)
         mwin_add_web_test(web_power)
         mwin_add_web_test(web_records)
+        mwin_add_web_test(web_device_motion)
     endif()
     if(MAUL_WINDOW_MACOS)
         # Needs the session's window server, which CI's macOS runners have.
@@ -807,6 +810,7 @@ if(MAUL_WINDOW_BUILD_TESTS)
         if(MAUL_WINDOW_GAMEPAD)
             target_link_libraries(test_ios_gamepad PRIVATE "-framework GameController")
         endif()
+        target_link_libraries(test_ios_services PRIVATE "-framework CoreMotion")
     endif()
     if(MAUL_WINDOW_WIN32)
         maul_add_test(win32)
@@ -948,8 +952,8 @@ if(MAUL_WINDOW_FUZZ)
     # functions declared weak (web_js.h); the message box is left out, as
     # the host's own is in the library.
     target_sources(fuzz_web_records PRIVATE src/backend_web.c src/web_clipboard.c
-                   src/web_cursor.c src/web_drop.c src/web_input.c src/web_page.c
-                   src/web_services.c src/web_text.c src/web_window.c)
+                   src/web_cursor.c src/web_drop.c src/web_input.c src/web_motion.c
+                   src/web_page.c src/web_services.c src/web_text.c src/web_window.c)
     # Windows' HID gamepads' numbering and reports, built for the host.
     if(TARGET fuzz_hid)
         target_sources(fuzz_hid PRIVATE src/hid_controls.c)

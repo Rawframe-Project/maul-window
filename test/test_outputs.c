@@ -10,12 +10,12 @@
 // buffer needs, and the dialog's count of paths. A call refused as busy
 // from inside the allocator nulls the id of what it would have made, a
 // window, a cursor, a monitor, a gamepad or a request, and writes none
-// of its other outputs, the next event and a gamepad's motion, which
-// keep the pattern. A call clears its outputs before any other check,
-// so these failures stand for the others each call has (a refused
-// argument, a full limit). A call that fills a caller's buffer or list
-// clears it only when it fails: given more room than it needs, it
-// writes what it reports and leaves the rest as the caller filled it.
+// of its other outputs, the next event and a gamepad's or the device's
+// motion, which keep the pattern. A call clears its outputs before any
+// other check, so these failures stand for the others each call has (a
+// refused argument, a full limit). A call that fills a caller's buffer
+// or list clears it only when it fails: given more room than it needs,
+// it writes what it reports and leaves the rest as the caller filled it.
 
 #include "test_program.h"
 
@@ -161,6 +161,7 @@ static void Requests(mwinContext* context, mwinWindowId window, mwinResult statu
     EXPECT(status, id, mwinWindow_RequestRevealFile, context, window, ROOT "/a",
            sizeof(ROOT "/a") - 1, &id);
     EXPECT(status, id, mwinWindow_RequestKeepAwake, context, window, true, &id);
+    EXPECT(status, id, mwinWindow_RequestDeviceMotion, context, window, true, &id);
     EXPECT(status, id, mwinWindow_RequestTitle, context, window, "Maul", 4, &id);
     EXPECT(status, id, mwinWindow_RequestSize, context, window, (mwinSize){64.0f, 48.0f}, &id);
     EXPECT(status, id, mwinWindow_RequestPosition, context, window, (mwinPosition){0}, &id);
@@ -195,6 +196,8 @@ static void Changes(mwinContext* context, mwinWindowId window, mwinResult status
     mwinMonitorInfo monitorInfo = {.scale = 1.0f};
     mwinMonitorId monitor;
     EXPECT(status, monitor, mwinAddTestMonitor, context, &monitorInfo, &monitor);
+    mwinDeviceMotion deviceMotion;
+    EXPECT_KEPT(status, deviceMotion, mwinContext_TakeDeviceMotion, context, &deviceMotion);
 #ifdef MWIN_TEST_GAMEPAD
     mwinGamepadInfo padInfo = {.mapped = true, .battery = -1};
     mwinGamepadId pad;

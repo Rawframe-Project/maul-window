@@ -172,6 +172,9 @@ extern "C"
         // The window keeps the display awake (mwinWindow_RequestKeepAwake answered
         // done).
         bool awake;
+        // The window reads the device's motion sensors
+        // (mwinWindow_RequestDeviceMotion answered done).
+        bool deviceMotion;
         mwinWindowStyle style;
         // From 0 (clear) to 1 (opaque).
         float opacity;

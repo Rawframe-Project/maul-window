@@ -248,9 +248,13 @@ async function main() {
         // not as a rejection nothing handles yet.
         done.catch(() => {});
         const origin = `http://127.0.0.1:${server.address().port}`;
-        // The clipboard asks the user first; the test is the user.
+        // The clipboard asks the user first; the test is the user. The
+        // permissions named replace all others, which are then denied: the
+        // motion sensors, which Chrome grants a page by itself, are named
+        // too.
         await browser.defaultBrowserContext().overridePermissions(
-            origin, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+            origin, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write',
+                     'accelerometer', 'gyroscope', 'magnetometer']);
         // Chrome cannot emulate dynamic-range: the page's matchMedia
         // answers it from what the hdr command sets, telling a change as
         // Chrome would.

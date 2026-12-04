@@ -378,7 +378,8 @@ static void Deliver(mwinContext* context, const mwinEvent* report)
     }
 }
 
-static void Pump(mwinContext* context)
+// Delivers the reports, then answers the requests.
+static void Answer(mwinContext* context)
 {
     mwinTestPlatform* platform = mwinTestPlatformOf(context);
     for (uint32_t i = 0; i < platform->reportCount; i++)
@@ -434,6 +435,13 @@ static void Pump(mwinContext* context)
         }
         mwinComplete(context, pending.slot, pending.request, outcome);
     }
+}
+
+static void Pump(mwinContext* context)
+{
+    Answer(context);
+    // After the answers, so that the sensors follow a request done now.
+    mwinTestPlatformOf(context)->deviceMotion = mwinFollowDeviceMotion(context);
 }
 
 static mwinResult Run(mwinContext* context)
@@ -578,6 +586,47 @@ mwinResult mwinContext_IsTestHoldEnabled(const mwinContext* context, bool* enabl
         return mwin_errorUnsupported;
     }
     *enabledOut = platform->hold;
+    return mwin_success;
+}
+
+mwinResult mwinContext_PostTestDeviceMotion(mwinContext* context, const mwinDeviceMotion* reading,
+                                            uint32_t quarterTurns)
+{
+    if (mwinIsBusy(context))
+    {
+        return mwinBusy(context);
+    }
+    if (context == nullptr || reading == nullptr || quarterTurns > 3)
+    {
+        return mwinMisuse(context);
+    }
+    if (mwinTestPlatformOf(context) == nullptr)
+    {
+        return mwin_errorUnsupported;
+    }
+    mwinMotionSample sample = {
+        .sensors = reading->sensors, .quarterTurns = quarterTurns, .timeNs = reading->timeNs};
+    memcpy(sample.acceleration, reading->acceleration, sizeof sample.acceleration);
+    memcpy(sample.rotationRate, reading->rotationRate, sizeof sample.rotationRate);
+    memcpy(sample.gravity, reading->gravity, sizeof sample.gravity);
+    memcpy(sample.attitude, reading->attitude, sizeof sample.attitude);
+    mwinPostDeviceMotion(context, &sample);
+    return mwin_success;
+}
+
+mwinResult mwinContext_IsTestDeviceMotionOn(const mwinContext* context, bool* onOut)
+{
+    mwinClearOut(onOut, sizeof *onOut);
+    if (context == nullptr || onOut == nullptr)
+    {
+        return mwinMisuse(context);
+    }
+    const mwinTestPlatform* platform = mwinTestPlatformOf(context);
+    if (platform == nullptr)
+    {
+        return mwin_errorUnsupported;
+    }
+    *onOut = platform->deviceMotion;
     return mwin_success;
 }
 

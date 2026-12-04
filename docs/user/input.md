@@ -47,3 +47,15 @@ Touches and pens are records of their own, never made into mouse records.
 
 - **Touch:** `mwin_eventTouchDown`, `Moved`, `Up` and `Cancelled`, with an id stable for the touch's life, its place and its pressure where the screen measures it (-1 otherwise). X11 tells a program of no cancelled touch.
 - **Pens:** `mwin_eventPenDown`, `Up` and `Moved` (touching or hovering) and `mwin_eventPenButtonDown` and `Up` for the barrel button, with pressure from 0 to 1, tilt in degrees and flags for the eraser end, contact and the barrel button.
+
+## The device's motion
+
+`mwinWindow_RequestDeviceMotion` asks for the motion sensors of the phone or tablet the program runs on. They cost the battery, so they are off until asked for, and they run only while a live window that asked is visible and not minimized; the window's state says whether it asks (`deviceMotion`). `mwinContext_TakeDeviceMotion` takes the latest acceleration with gravity in m/s², rotation rate in rad/s, gravity alone and attitude as a quaternion, with the angle turned about each axis since the last take. A program aiming by turning the device takes it once a frame and loses no part of a quick turn.
+
+- **Axes:** the display's as shown: x to the right, y up, z out of the screen toward the player. They turn with the display, so in landscape x runs along the phone's long side. The units and signs are a gamepad's (`mwinGamepadMotion`): a device lying still face up reads about 9.8 along z. The attitude takes the display's axes to the world's, whose z points up; its x points east where the platform knows north, and else along a direction fixed when the sensors start.
+- **Absent sensors:** `sensors` says which fields hold a reading. A device without a gyroscope reads no rotation rate, not a rate of zero. A value from the platform that is not finite is dropped with its sensor.
+- **Starting anew:** each time the sensors start or stop the motion is all zero again, with no sensors.
+- **Android:** the accelerometer, gyroscope, gravity sensor and rotation vector, 50 readings a second each; unsupported on a device with none of them. They stop while the activity is stopped.
+- **iOS:** Core Motion's device motion; unsupported on a device without it (no gyroscope) and in the simulator. The attitude's x is fixed when the sensors start.
+- **Web:** `devicemotion` and `deviceorientation`. The request is done once the browser grants it. Chrome grants it without asking. Safari asks the user, and only at a tap or a key press, so the request waits for the user's next one and is denied if the user refuses. A browser cannot tell whether the device has the sensors: on a computer the request is done and `sensors` stays empty.
+- **Desktops:** unsupported.

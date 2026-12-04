@@ -22,6 +22,8 @@ Keys Android calls system keys (home, volume, media) go on to Android; Back and 
 
 While a window accepts text each event goes to the input method first; otherwise the method never sees the keys, as it would take some ([Text input](text-input.md)).
 
+The device's motion comes from the NDK's sensor manager: the default accelerometer, gyroscope, gravity sensor and rotation vector, each at Android's game rate (50 a second, which needs no permission). The request is done where the device has any of them. While a window asks, an event queue on the main thread's looper takes their events between frames, each handed to the core as a reading of its one sensor; their times count on the boot clock and are moved onto the monotonic one. Android's units and signs already are the contract's. The display's rotation (`Display.getRotation`, through the Java helper) is read at every pump while they run, so the axes follow a turn within a frame, a half turn too, which changes no configuration. No frame comes while the activity is stopped, so its stop stops the sensors and the first pump after its start starts them again.
+
 ## Window and insets
 
 The window has no title bar and is drawn behind the system bars, which are transparent; the safe area is the bars' and cutouts' insets, and the keyboard's part the input method's inset at the bottom. From Android 14 the input dispatcher gives a window an empty frame until its surface has a buffer, so a window that never showed a frame gets no touches.

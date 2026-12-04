@@ -10,7 +10,9 @@
 // drop at the limits: a name of the window's text bytes kept, one a
 // byte longer left out, text of the drop bytes kept; the same drop
 // again holding no more memory; and a name another script put in the
-// page's drop with a lone surrogate, delivered with U+FFFD in its place.
+// page's drop with a lone surrogate, delivered with U+FFFD in its place;
+// and a drop whose names another script made billions long, read no
+// further than the files the program takes.
 
 #include "counting_allocator.h"
 #include "test_harness.h"
@@ -36,6 +38,7 @@ typedef enum Phase
     phaseLimits,
     phaseAgain,
     phaseLone,
+    phaseMany,
     phaseDone,
 } Phase;
 
@@ -85,8 +88,10 @@ EM_JS(bool, DragEvents, (const char* selector, int which), {
         [['dragenter', 5, 5], ['drop', 5, 5]],
         [['dragenter', 5, 5], ['drop', 5, 5]],
         [['dragenter', 5, 5], ['drop', 5, 5]],
+        [['dragenter', 5, 5], ['drop', 5, 5]],
     ];
-    const kinds = [['files', 'text'], ['files', 'text'], ['html'], ['limits'], ['files']][which];
+    const kinds = [['files', 'text'], ['files', 'text'], ['html'], ['limits'], ['files'],
+                   ['files']][which];
     let kept = false;
     sequences[which].forEach(([type, x, y]) => {
         const event = new DragEvent(type, {bubbles: true, cancelable: true,
@@ -99,6 +104,12 @@ EM_JS(bool, DragEvents, (const char* selector, int which), {
         // it: its first name "a" and a lone U+D800.
         const drops = Module.mwinWeb.values().next().value.drops;
         drops[drops.length - 1].names[0] = 'a' + String.fromCharCode(0xD800);
+    }
+    if (which === 5) {
+        // Another script makes the drop's names the longest an array can
+        // be, all but the first two holes.
+        const drops = Module.mwinWeb.values().next().value.drops;
+        drops[drops.length - 1].names.length = 4294967295;
     }
     return kept;
 });
@@ -192,6 +203,20 @@ static void CheckLone(const Program* program, mwinContext* context)
           "a lone surrogate in a name as U+FFFD");
 }
 
+// The names another script made billions long: the two there are kept,
+// the rest left out unread and the drop marked truncated.
+static void CheckMany(const Program* program, mwinContext* context)
+{
+    const mwinEvent* dropped = Find(program, mwin_eventDropped, 0);
+    char bytes[DROP_BYTES];
+    size_t length = 0;
+    mwinDropId drop = dropped != nullptr ? dropped->data.drop.drop : (mwinDropId){0};
+    CHECK(dropped != nullptr && dropped->data.drop.fileCount == 2 && dropped->data.drop.truncated &&
+              mwinDrop_GetFiles(context, drop, bytes, sizeof(bytes), &length) == mwin_success &&
+              length == 13 && memcmp(bytes, "a.txt\0\xC3\xA9.png\0", 13) == 0,
+          "names past the files the program takes left out");
+}
+
 static bool Ready(Program* program)
 {
     switch (program->phase)
@@ -205,6 +230,7 @@ static bool Ready(Program* program)
     case phaseLimits:
     case phaseAgain:
     case phaseLone:
+    case phaseMany:
         return Find(program, mwin_eventDropped, 0) != nullptr;
     default:
         // Nothing comes: a few frames show it.
@@ -250,8 +276,12 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(s_countedBytes == s_baseline, "the same drop again, holding no more memory");
         (void)DragEvents(program->selector, 4);
         break;
-    default:
+    case phaseLone:
         CheckLone(program, context);
+        (void)DragEvents(program->selector, 5);
+        break;
+    default:
+        CheckMany(program, context);
         break;
     }
     program->phase += 1;

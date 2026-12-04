@@ -5,6 +5,87 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.17.0](https://github.com/Rawframe-Project/maul-window/compare/v0.16.1...v0.17.0) (2026-12-04)
+
+This release adds what a game engine asked for: borderless fullscreen
+on a monitor the player picks, the system's time zone, and the motion
+sensors of a phone or tablet. On Linux, the frame costs less when
+nothing happens.
+
+The iOS device check, that a window shows no flash against the launch
+screen before its first frame, is waived by the owner for this
+release, which ships on the iOS simulator suite: its iOS changes (the
+time zone, and the device's motion, which starts only when a window
+asks) leave the launch and the first frame alone.
+
+### Added
+
+- `mwinWindow_RequestFullscreen` asks for borderless fullscreen on a
+  chosen monitor, and moves a fullscreen window from one monitor to
+  another. The null monitor keeps the window's own, as
+  `mwinWindow_RequestMode` does. A monitor that was unplugged returns
+  `mwin_errorStale`. On X11 and Wayland, the window manager or
+  compositor has the last word; iOS, Android and the web have one
+  monitor
+  ([#584](https://github.com/Rawframe-Project/maul-window/pull/584)).
+- `mwinContext_GetTimeZone` gives the system's time zone as its IANA
+  id (`Europe/Istanbul`), and `mwin_eventTimeZoneChanged` says it
+  changed. Only the id: a time zone database such as Maul Locale's
+  holds the rules. An id longer than `MWIN_TIME_ZONE_BYTES` (64), or
+  not shaped like one, reads as none. On Windows before 10 1903 it is
+  none. `mwinContext_SetTestTimeZone` sets it on the test
+  backend. The event is a coalescing class of its own, so the bound
+  on `notificationsPerWindow` is one higher: 85 for the default 16
+  monitors and 8 gamepads, which the default 256 covers
+  ([#585](https://github.com/Rawframe-Project/maul-window/pull/585)).
+- Android, iOS and the web: `mwinWindow_RequestDeviceMotion` asks for
+  the device's motion sensors, and `mwinContext_TakeDeviceMotion`
+  takes the latest reading: the acceleration with gravity, the
+  rotation rate, gravity alone, the attitude as a unit quaternion and
+  the angle turned since the last take, with a `sensors` mask of the
+  fields that hold a reading. Units and signs are a gamepad's, in the
+  display's axes. The sensors run only while a visible window asks.
+  Safari asks the user at the next tap or key; the desktops answer
+  unsupported. `mwinContext_PostTestDeviceMotion` drives it on the
+  test backend
+  ([#588](https://github.com/Rawframe-Project/maul-window/pull/588)).
+
+### Changed
+
+- Linux: a pump with nothing to wait for no longer calls libdbus
+  while the session bus is idle; it asks the bus's socket first
+  ([#570](https://github.com/Rawframe-Project/maul-window/pull/570)).
+- X11: raw mouse motion is selected only while a window holds the
+  cursor captured, so the X server no longer sends it on every move
+  ([#569](https://github.com/Rawframe-Project/maul-window/pull/569)).
+- X11: a pump reads the clock once rather than for every event, and
+  an event's valuators are read once. Each event keeps its own X
+  server time, so the time between two events is unchanged
+  ([#579](https://github.com/Rawframe-Project/maul-window/pull/579),
+  [#580](https://github.com/Rawframe-Project/maul-window/pull/580)).
+- X11 and Wayland: a key press asks libxkbcommon for its symbol once
+  ([#576](https://github.com/Rawframe-Project/maul-window/pull/576),
+  [#577](https://github.com/Rawframe-Project/maul-window/pull/577)).
+- Wayland: the window frame drawn by Maul Window costs less to make.
+  With the viewporter, the caption and margins are one pixel each,
+  stretched, and windows of the same scale and theme share one set of
+  frame buffers, about 19 KB at scale 1
+  ([#573](https://github.com/Rawframe-Project/maul-window/pull/573),
+  [#578](https://github.com/Rawframe-Project/maul-window/pull/578)).
+
+### Fixed
+
+- Windows: a Raw Input gamepad whose capabilities name wide usage
+  ranges, up to all 65,536 usages of a page, is numbered in linear
+  time. Before, such a device took seconds to add, and the pump
+  stalled while it did
+  ([#594](https://github.com/Rawframe-Project/maul-window/pull/594)).
+- Web: a drop reads no more file names than `droppedFiles` allows, as
+  every other platform does, and is marked truncated when it holds
+  more. A script on the page that changed a drop's list of names
+  could make one frame read billions of them
+  ([#597](https://github.com/Rawframe-Project/maul-window/pull/597)).
+
 ## [0.16.1](https://github.com/Rawframe-Project/maul-window/compare/v0.16.0...v0.16.1) (2026-11-29)
 
 ### Changed

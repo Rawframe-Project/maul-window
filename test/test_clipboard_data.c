@@ -13,28 +13,45 @@
 // and with no memory, each write and read refused at the call, a write
 // whose text found room but whose data did not letting the text go.
 
-#include "counting_allocator.h"
 #include "test_program.h"
 
 #include "maul-window/clipboard.h"
 #include "maul-window/test.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define LIMIT 16
 
-// The blocks the allocator still gives: any number while negative.
+// The blocks the allocator still gives, any number while negative, and
+// the bytes it has given and not had back. Like the library's own, it
+// gives no alignment past max_align_t.
 static int s_blocksLeft = -1;
+static size_t s_bytesOut;
 
 static void* Refusing(size_t size, size_t alignment, void* user)
 {
-    if (s_blocksLeft == 0)
+    (void)user;
+    if (s_blocksLeft == 0 || alignment > alignof(max_align_t))
     {
         return nullptr;
     }
     s_blocksLeft -= s_blocksLeft > 0 ? 1 : 0;
-    return CountedAllocate(size, alignment, user);
+    void* memory = malloc(size);
+    s_bytesOut += memory != nullptr ? size : 0;
+    return memory;
+}
+
+static void Free(void* memory, size_t size, size_t alignment, void* user)
+{
+    (void)alignment;
+    (void)user;
+    if (memory != nullptr)
+    {
+        s_bytesOut -= size;
+        free(memory);
+    }
 }
 
 static int Outcome(const Program* program, int request)
@@ -131,7 +148,7 @@ static void CheckNoMemory(mwinContext* context, mwinWindowId window)
 {
     mwinClipboardItem png = Item("image/png", "x", 1);
     mwinClipboardItem both[2] = {Item("text/plain", "ab", 2), Item("image/png", "x", 1)};
-    size_t before = s_countedBytes;
+    size_t before = s_bytesOut;
     s_blocksLeft = 0;
     bool refused =
         mwinWindow_RequestClipboardWrite(context, window, "abc", 3, nullptr) ==
@@ -146,7 +163,7 @@ static void CheckNoMemory(mwinContext* context, mwinWindowId window)
                 mwin_errorCapacity;
     s_blocksLeft = -1;
     CHECK(refused, "with no memory, each write and read refused at the call");
-    CHECK(half && s_countedBytes == before,
+    CHECK(half && s_bytesOut == before,
           "a write whose text found room but whose data did not, its text let go");
 }
 
@@ -353,7 +370,7 @@ int main(void)
     Program program = {.step = Step};
     mwinContextDef def = mwinDefaultContextDef();
     def.limits.clipboardBytes = LIMIT;
-    def.allocator = (mwinAllocator){Refusing, CountedFree, nullptr};
+    def.allocator = (mwinAllocator){Refusing, Free, nullptr};
     CHECK(RunWith(&program, def) == mwin_success && program.done, "the program runs");
     return s_failures == 0 ? 0 : 1;
 }

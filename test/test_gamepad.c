@@ -302,6 +302,22 @@ static void HotplugStep(Program* program, mwinContext* context, int step)
                   mwinGamepad_IsMotionEnabled(context, s_pads[1], &enabled) == mwin_errorStale &&
                   mwinGamepad_SetTestButton(context, s_pads[1], 1, true) == mwin_errorStale,
               "a disconnected gamepad's id is stale at once");
+        bool buttons[2] = {true, true};
+        float axes[2] = {1.0f, 1.0f};
+        size_t buttonCount = 7;
+        size_t axisCount = 7;
+        CHECK(mwinGamepad_GetRawButtons(context, s_pads[1], buttons, 2, &buttonCount) ==
+                      mwin_errorStale &&
+                  mwinGamepad_GetRawAxes(context, s_pads[1], axes, 2, &axisCount) ==
+                      mwin_errorStale &&
+                  buttonCount == 0 && axisCount == 0 && !buttons[0] && !buttons[1] &&
+                  axes[0] == 0.0f && axes[1] == 0.0f,
+              "its raw controls stale, the outputs zeroed");
+        CHECK(mwinGamepad_SetRumble(context, s_pads[1], 0.5f, 0.5f, 100) == mwin_errorStale &&
+                  mwinGamepad_SetTriggerRumble(context, s_pads[1], 0.5f, 0.5f, 100) ==
+                      mwin_errorStale &&
+                  mwinGamepad_EnableMotion(context, s_pads[1], true) == mwin_errorStale,
+              "and its rumble, trigger rumble and motion");
         mwinGamepadInfo again = Info("Again", false);
         CHECK(mwinAddTestGamepad(context, &again, &s_pads[2]) == mwin_success &&
                   s_pads[2].index1 != s_pads[1].index1,

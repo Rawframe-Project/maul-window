@@ -12,8 +12,11 @@
 // buttons numbered among the keys it has and its axes with Android's
 // values; and the edges: a hat as the first axes or half way, a trigger
 // with no range, DPAD_UP as button 0, a raw gamepad's keys past 32;
-// and, under a context limit of 64 axes, a raw gamepad of every axis id
-// Android has, all kept.
+// every key a mapped gamepad names, each pressed and let go alone, as
+// its button or as none; the keys told as a gamepad's from others; a
+// layout of more axes than it holds cut to them; and, under a context
+// limit of 64 axes, a raw gamepad of every axis id Android has, all
+// kept.
 
 #include "android_pad_map.h"
 #include "test_program.h"
@@ -35,12 +38,29 @@ enum
     AXIS_BRAKE = 23,
     KEY_BACK = 4,
     KEY_DPAD_UP = 19,
+    KEY_DPAD_DOWN = 20,
+    KEY_DPAD_LEFT = 21,
+    KEY_DPAD_RIGHT = 22,
+    KEY_DPAD_CENTER = 23,
+    KEY_A = 29,
+    KEY_ENTER = 66,
     KEY_MENU = 82,
     KEY_BUTTON_A = 96,
+    KEY_BUTTON_B = 97,
+    KEY_BUTTON_C = 98,
     KEY_BUTTON_X = 99,
     KEY_BUTTON_Y = 100,
+    KEY_BUTTON_Z = 101,
+    KEY_BUTTON_L1 = 102,
+    KEY_BUTTON_R1 = 103,
     KEY_BUTTON_L2 = 104,
+    KEY_BUTTON_THUMBL = 106,
+    KEY_BUTTON_THUMBR = 107,
+    KEY_BUTTON_START = 108,
+    KEY_BUTTON_SELECT = 109,
+    KEY_BUTTON_MODE = 110,
     KEY_BUTTON_1 = 188,
+    KEY_BUTTON_16 = 203,
 };
 
 static uint64_t s_timeNs = 1000000000u;
@@ -74,7 +94,9 @@ static mwinAndroidPadLayout Layout(mwinContext* context, uint64_t keys, const in
     }
     mwinGamepadInfo info = {.battery = -1};
     mwinAndroidPadLayoutOf(&layout, &info);
-    *slotOut = (uint32_t)mwinAddGamepad(context, &info, s_timeNs);
+    int32_t slot = mwinAddGamepad(context, &info, s_timeNs);
+    CHECK(slot >= 0, "a gamepad slot for the layout");
+    *slotOut = slot >= 0 ? (uint32_t)slot : 0;
     return layout;
 }
 
@@ -244,6 +266,71 @@ static void CheckEdges(Program* program, mwinContext* context)
           "a raw gamepad of 36 keys: the 33rd as button 32, the 32nd as 31");
 }
 
+// Every key a mapped gamepad names, by Android's key codes, pressed and
+// let go alone: its button, or none for a key of no place.
+static void CheckButtons(Program* program, mwinContext* context)
+{
+    static const struct
+    {
+        int32_t key;
+        int32_t button;
+    } s_keys[] = {
+        {KEY_BUTTON_A, mwin_padFaceSouth},
+        {KEY_BUTTON_B, mwin_padFaceEast},
+        {KEY_BUTTON_X, mwin_padFaceWest},
+        {KEY_BUTTON_Y, mwin_padFaceNorth},
+        {KEY_BUTTON_L1, mwin_padShoulderLeft},
+        {KEY_BUTTON_R1, mwin_padShoulderRight},
+        {KEY_BUTTON_THUMBL, mwin_padStickLeft},
+        {KEY_BUTTON_THUMBR, mwin_padStickRight},
+        {KEY_BUTTON_START, mwin_padStart},
+        {KEY_MENU, mwin_padStart},
+        {KEY_BUTTON_SELECT, mwin_padSelect},
+        {KEY_BACK, mwin_padSelect},
+        {KEY_BUTTON_MODE, mwin_padGuide},
+        {KEY_DPAD_UP, mwin_padDpadUp},
+        {KEY_DPAD_DOWN, mwin_padDpadDown},
+        {KEY_DPAD_LEFT, mwin_padDpadLeft},
+        {KEY_DPAD_RIGHT, mwin_padDpadRight},
+        {KEY_BUTTON_C, -1},
+        {KEY_BUTTON_Z, -1},
+        {KEY_BUTTON_1, -1},
+    };
+    static const int32_t axes[] = {AXIS_X, AXIS_Y};
+    uint32_t slot = 0;
+    mwinAndroidPadLayout layout = Layout(context, KeyBit(KEY_BUTTON_A), axes, 2, &slot);
+    bool each = true;
+    for (size_t i = 0; i < sizeof(s_keys) / sizeof(s_keys[0]); i++)
+    {
+        uint32_t wanted = s_keys[i].button >= 0 ? 1u << s_keys[i].button : 0;
+        mwinAndroidPadKey(context, slot, &layout, s_keys[i].key, true, s_timeNs);
+        bool down = StateOf(context, slot).buttons == wanted;
+        mwinAndroidPadKey(context, slot, &layout, s_keys[i].key, false, s_timeNs);
+        each = each && down && StateOf(context, slot).buttons == 0;
+    }
+    CHECK(each, "each key of a mapped gamepad as its button, C, Z and BUTTON_1 as none");
+    Drain(program, context);
+}
+
+// The keys of Android's gamepads told from a keyboard's, and a layout
+// of more axes than it holds cut to them.
+static void CheckKeysAndAxes(void)
+{
+    CHECK(mwinAndroidIsPadKey(KEY_BUTTON_A) && mwinAndroidIsPadKey(KEY_BUTTON_L2) &&
+              mwinAndroidIsPadKey(KEY_BUTTON_16) && mwinAndroidIsPadKey(KEY_DPAD_RIGHT) &&
+              mwinAndroidIsPadKey(KEY_BACK) && mwinAndroidIsPadKey(KEY_MENU),
+          "a gamepad's keys, BUTTON_A to BUTTON_16, the dpad, Back and Menu");
+    CHECK(!mwinAndroidIsPadKey(KEY_A) && !mwinAndroidIsPadKey(KEY_ENTER) &&
+              !mwinAndroidIsPadKey(KEY_DPAD_CENTER) && !mwinAndroidIsPadKey(KEY_BUTTON_16 + 1) &&
+              !mwinAndroidIsPadKey(0),
+          "a keyboard's A and Enter, the dpad's center and a key past BUTTON_16 are not");
+    mwinAndroidPadLayout layout = {.axisCount = MWIN_ANDROID_PAD_AXES + 1};
+    mwinGamepadInfo info = {.battery = -1};
+    mwinAndroidPadLayoutOf(&layout, &info);
+    CHECK(layout.axisCount == MWIN_ANDROID_PAD_AXES && info.rawAxisCount == MWIN_ANDROID_PAD_AXES,
+          "a layout of 65 axes cut to the 64 it holds");
+}
+
 // A raw gamepad of all 64 axis ids, its last read.
 static void CheckAllAxes(Program* program, mwinContext* context)
 {
@@ -268,6 +355,17 @@ static void CheckAllAxes(Program* program, mwinContext* context)
                   mwin_success &&
               count == MWIN_ANDROID_PAD_AXES && raw[MWIN_ANDROID_PAD_AXES - 1] == 0.5f,
           "a raw gamepad of all 64 axis ids: every one kept, the last read");
+}
+
+// In a program of its own: the others take every gamepad slot.
+static void ButtonsStep(Program* program, mwinContext* context, int step)
+{
+    if (step == 0)
+    {
+        CheckButtons(program, context);
+        CheckKeysAndAxes();
+        program->done = true;
+    }
 }
 
 static void AllAxesStep(Program* program, mwinContext* context, int step)
@@ -300,6 +398,8 @@ int main(void)
 {
     Program program = {.step = Step};
     CHECK(Run(&program) == mwin_success && program.done, "the program runs");
+    Program buttons = {.step = ButtonsStep};
+    CHECK(Run(&buttons) == mwin_success && buttons.done, "the program of buttons runs");
     Program all = {.step = AllAxesStep};
     mwinContextDef def = mwinDefaultContextDef();
     def.limits.rawAxesPerGamepad = MWIN_ANDROID_PAD_AXES;

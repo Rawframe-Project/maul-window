@@ -16,7 +16,9 @@
 //   its range centred; ranges as wide as 32 bits;
 // - an index past the controls read as nothing;
 // - how many reports a raw input holds: as many as fit, never more than
-//   it counts, and none of size 0.
+//   it counts, and none of size 0;
+// - thousands of capabilities, each over its whole page, numbered in a
+//   time that does not grow with a range's size.
 
 #include "hid_controls.h"
 #include "test_harness.h"
@@ -195,6 +197,47 @@ static void TestWide(void)
           "a hat whose range spans 32 bits: down at its middle, up and up-left at its ends");
 }
 
+// A device's ranges as wide as a page, as in fuzz_hid's seed
+// finding-wide-button-range (a Button page range from 0x026F to 0xFF00):
+// 2048 Button page capabilities and 2048 Generic Desktop ones, each over
+// the whole page, numbered without walking a range usage by usage.
+#define WIDE_CAPS 4096
+static mwinHidCap s_wideCaps[WIDE_CAPS];
+static uint16_t s_wideUsages[65536];
+static bool s_wideButtons[65536];
+static mwinHidValue s_wideAxes[8 + 3 * WIDE_CAPS / 2];
+static float s_wideValues[8 + 3 * WIDE_CAPS / 2];
+static mwinHidValue s_wideHats[WIDE_CAPS / 2];
+static uint8_t s_wideHatBits[WIDE_CAPS / 2];
+
+static void TestWholePages(void)
+{
+    for (size_t i = 0; i < WIDE_CAPS; i++)
+    {
+        s_wideCaps[i] = i % 2 == 0 ? Cap(MWIN_HID_PAGE_BUTTON, 0, UINT16_MAX, 1, 0, 1)
+                                   : Cap(MWIN_HID_PAGE_GENERIC, 0, UINT16_MAX, 8, 0, 255);
+    }
+    mwinHidControls hid = {.buttons = s_wideUsages, .axes = s_wideAxes, .hats = s_wideHats};
+    hid.rooms = mwinHidMeasure(s_wideCaps, WIDE_CAPS, s_wideCaps, WIDE_CAPS);
+    CHECK(hid.rooms.buttons == 65536 && hid.rooms.axes == 8 + 3 * WIDE_CAPS / 2 &&
+              hid.rooms.hats == WIDE_CAPS / 2,
+          "every capability over its page measured: the page's usages, three axes and a hat each");
+    hid.controls.buttons = s_wideButtons;
+    hid.controls.axes = s_wideValues;
+    hid.controls.hats = s_wideHatBits;
+    mwinHidAddButtons(&hid, s_wideCaps, WIDE_CAPS);
+    bool ordered = hid.controls.buttonCount == 65536;
+    for (uint32_t i = 0; ordered && i < hid.controls.buttonCount; i++)
+    {
+        ordered = s_wideUsages[i] == i;
+    }
+    CHECK(ordered, "every usage of the Button page numbered in order, each once");
+    mwinHidAddValues(&hid, s_wideCaps, WIDE_CAPS);
+    CHECK(hid.controls.axisCount == 8 + 3 * WIDE_CAPS / 2 - 2 &&
+              hid.controls.hatCount == WIDE_CAPS / 2,
+          "six axes, then the sliders, dials and wheels of every capability, and a hat each");
+}
+
 static void TestReports(void)
 {
     CHECK(mwinHidReports(100, 3, 10) == 3 && mwinHidReports(25, 3, 10) == 2 &&
@@ -211,6 +254,7 @@ int main(void)
     TestButtons();
     TestValues();
     TestWide();
+    TestWholePages();
     TestReports();
     return s_failures == 0 ? 0 : 1;
 }

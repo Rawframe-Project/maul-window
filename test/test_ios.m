@@ -27,15 +27,18 @@
 
 #import <UIKit/UIKit.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
 #define DEADLINE_NS 20000000000ull
-// Another application launched in front of this one takes simctl up to
-// 13 s on a CI runner once the simulator has launched it before (the
-// tests' setup does). The deadline counts from the phase's start until
-// the application is in the background, where bringing it back is the
-// runner's to bound, and again from UIKit making it active.
+// Another application launched in front of this one takes simctl
+// seconds on a CI runner once the simulator has launched it before (the
+// tests' setup does), and once in a while over a minute. The deadline
+// counts from the runner having done the launch (MWIN_TEST_RAN), which
+// the runner's own limit bounds, until the application is in the
+// background, where bringing it back is the runner's to bound, and again
+// from UIKit making it active.
 #define DRIVE_DEADLINE_NS 45000000000ull
 
 typedef struct Program
@@ -63,6 +66,8 @@ typedef struct Program
     // From the frame that tells of the suspending behind another
     // application until UIKit makes this one active again.
     bool away;
+    // Whether the runner has done the launch of Settings.
+    bool launched;
     UIWindowScene* scene;
 } Program;
 
@@ -84,6 +89,23 @@ static double Since(void)
 static bool SameWindow(mwinWindowId a, mwinWindowId b)
 {
     return a.index1 == b.index1 && a.generation == b.generation;
+}
+
+// How many of the test's lines the runner has run, 0 before any.
+static int RunnerDone(void)
+{
+    const char* path = getenv("MWIN_TEST_RAN");
+    FILE* file = path != nullptr ? fopen(path, "r") : nullptr;
+    int done = 0;
+    if (file != nullptr)
+    {
+        if (fscanf(file, "%d", &done) != 1)
+        {
+            done = 0;
+        }
+        (void)fclose(file);
+    }
+    return done;
 }
 
 // In the frame that tells of the suspending behind another application:
@@ -337,6 +359,16 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         {
             printf("phase %d at %.2f s\n", program->phase, Since());
             Advance(program, context);
+        }
+    }
+    else if (program->phase == 4 && !program->launched)
+    {
+        // Settings is the runner's first line: the deadline starts once
+        // it is done.
+        if (RunnerDone() >= 1)
+        {
+            program->launched = true;
+            program->startNs = NowNs();
         }
     }
     else if (!program->away &&

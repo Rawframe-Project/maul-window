@@ -10,8 +10,8 @@
 // orientation; the cursor entering at its first motion, never leaving
 // on a hover's end, and moving at a hover's enter while inside, buttons from the state's changes
 // (Back and Forward too), quick clicks within the double tap's time, a press with no button state
-// as the primary button and the pointer's going up releasing it, the wheel; and everything
-// forgotten.
+// as the primary button and the pointer's going up releasing it, the wheel; everything
+// forgotten; and the system's values repaired.
 
 #include "android_motion.h"
 #include "test_program.h"
@@ -242,6 +242,51 @@ static void CheckEnterAgain(Program* program, mwinContext* context)
           "entered at the first enter; a second enter after a hover's end moved the cursor");
 }
 
+// The system's values repaired, as fuzz_android_motion found them
+// unrepaired: a tilt below upright or past flat (an eraser's of -209.92,
+// the finding's) kept to them, so tilts stay within 90 degrees; a
+// position, pressure or scrolling that is not finite 0.
+static void CheckRepaired(Program* program, mwinContext* context)
+{
+    mwinAndroidForgetPointers(&s_pointers);
+    mwinAndroidPointer eraser = Stylus(mwin_androidEraser, -208.18f, -209.86f, -209.92f, 0.0f);
+    Sample(context, mwin_androidDown, 0, false, 0, &eraser, nullptr);
+    mwinAndroidPointer pen = Stylus(mwin_androidStylus, 5.0f, 6.0f, 3.0f, 0.0f);
+    Sample(context, mwin_androidMove, 0, false, 0, &pen, nullptr);
+    Sample(context, mwin_androidUp, 0, false, 0, &pen, nullptr);
+    mwinAndroidPointer finger = Finger(2, NAN, INFINITY, NAN);
+    Sample(context, mwin_androidDown, 0, false, 0, &finger, nullptr);
+    Sample(context, mwin_androidCancel, 0, false, 0, &finger, nullptr);
+    mwinAndroidMotion scroll = {.action = mwin_androidScroll,
+                                .mouse = true,
+                                .scroll = {NAN, -INFINITY},
+                                .timeNs = s_timeNs,
+                                .count = 1};
+    scroll.pointers[0] = (mwinAndroidPointer){0, mwin_androidMouse, {6.0f, 5.0f}, 0, 0, 0};
+    mwinAndroidMotionSample(context, s_slot, &s_pointers, &scroll);
+    Drain(program, context);
+    static const mwinEventKind types[] = {
+        mwin_eventPenDown,        mwin_eventPenMoved,      mwin_eventPenUp, mwin_eventTouchDown,
+        mwin_eventTouchCancelled, mwin_eventCursorEntered, mwin_eventWheel};
+    CHECK(Types(program, types, 7), "the pen, a touch and the wheel");
+    if (program->eventCount != 7)
+    {
+        return;
+    }
+    const mwinEvent* events = program->events;
+    CHECK(Near(events[0].data.pen.tiltX, 0.0f) && Near(events[0].data.pen.tiltY, 0.0f) &&
+              events[0].data.pen.position.x == -208.18f,
+          "a tilt below upright upright");
+    CHECK(Near(events[1].data.pen.tiltX, 0.0f) && Near(events[1].data.pen.tiltY, 90.0f) &&
+              events[1].data.pen.tiltY <= 90.0f,
+          "a tilt past flat flat, toward positive y, within 90 degrees");
+    CHECK(events[3].data.touch.position.x == 0.0f && events[3].data.touch.position.y == 0.0f &&
+              events[3].data.touch.pressure == 0.0f,
+          "a position and pressure that are not finite 0");
+    CHECK(events[6].data.wheel.x == 0.0f && events[6].data.wheel.y == 0.0f,
+          "scrolling that is not finite 0");
+}
+
 static void Step(Program* program, mwinContext* context, int step)
 {
     switch (step)
@@ -258,6 +303,7 @@ static void Step(Program* program, mwinContext* context, int step)
         CheckSideButtons(program, context);
         CheckForgetting(program, context);
         CheckEnterAgain(program, context);
+        CheckRepaired(program, context);
         program->done = true;
         break;
     default:

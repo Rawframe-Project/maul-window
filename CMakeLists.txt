@@ -913,8 +913,9 @@ if(MAUL_WINDOW_FUZZ)
     target_compile_options(maul-window PRIVATE -fsanitize=fuzzer-no-link,address,undefined
                                                -fno-sanitize-recover=all)
     target_link_options(maul-window PUBLIC -fsanitize=address,undefined)
-    # The web backend's records run on the host too (web_records).
-    set(MWIN_FUZZ_AREAS edid payload preedit web_records)
+    # The web backend's records and Android's motion translator run on the
+    # host too (web_records, android_motion).
+    set(MWIN_FUZZ_AREAS android_motion edid payload preedit web_records)
     if(MAUL_WINDOW_WAYLAND OR MAUL_WINDOW_X11)
         list(APPEND MWIN_FUZZ_AREAS locale)
     endif()
@@ -950,6 +951,8 @@ if(MAUL_WINDOW_FUZZ)
     target_sources(fuzz_web_records PRIVATE src/backend_web.c src/web_clipboard.c
                    src/web_cursor.c src/web_drop.c src/web_input.c src/web_motion.c
                    src/web_page.c src/web_services.c src/web_text.c src/web_window.c)
+    # Android's pointers as the contract's records, built for the host.
+    target_sources(fuzz_android_motion PRIVATE src/android_motion.c)
     # Windows' HID gamepads' numbering and reports, built for the host.
     if(TARGET fuzz_hid)
         target_sources(fuzz_hid PRIVATE src/hid_controls.c)

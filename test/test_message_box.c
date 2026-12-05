@@ -7,7 +7,8 @@
 // OK alone closed, each as its answer; an error
 // of zenity's own; kdialog where zenity is missing, the longest title
 // whole; none where both are and no X server answers (the library's own
-// box, test_x11_message_box.c); and defs refused before anything runs,
+// box, test_x11_message_box.c); none, with nothing run, where no display
+// is named; and defs refused before anything runs,
 // with text past its named bound as mwin_errorLimit. A failure leaves
 // the answer as it was.
 
@@ -91,6 +92,23 @@ static void CheckZenity(void)
     unsetenv("MWIN_EXIT");
 }
 
+// zenity exits 1 when GTK opens no display, as a refused box does: where
+// no display is named it is not run, and the program hears unsupported.
+static void CheckNoDisplay(void)
+{
+    (void)unsetenv("WAYLAND_DISPLAY");
+    mwinMessageAnswer answer = mwin_answerYes;
+    mwinMessageBoxDef question = Def(mwin_messageError, mwin_choiceYesNo);
+    CHECK(mwinShowMessageBox(&question, &answer) == mwin_errorUnsupported &&
+              answer == mwin_answerYes && !Ran(""),
+          "no display named: nothing run, unsupported, the answer left as it was");
+    setenv("WAYLAND_DISPLAY", "", 1);
+    CHECK(mwinShowMessageBox(&question, &answer) == mwin_errorUnsupported && !Ran(""),
+          "an empty name is none");
+    // A name no compositor has: the stand-ins open nothing.
+    setenv("WAYLAND_DISPLAY", "mwin-no-compositor", 1);
+}
+
 static void CheckKdialog(void)
 {
     char path[128];
@@ -172,9 +190,13 @@ int main(void)
         return 1;
     }
     setenv("PATH", s_directory, 1);
+    // The stand-ins open no display, but the library runs them only where
+    // one is named: a name no compositor has, and no X server.
+    setenv("WAYLAND_DISPLAY", "mwin-no-compositor", 1);
     (void)unsetenv("DISPLAY");
     StandIn("zenity");
     CheckRefused();
+    CheckNoDisplay();
     CheckZenity();
     CheckKdialog();
     (void)rmdir(s_directory);

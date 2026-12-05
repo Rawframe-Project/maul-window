@@ -170,6 +170,8 @@ static void WatchStep(Program* program, mwinContext* context, int step)
     case 8:
         Write("timezone", "Europe/Rome\n");
         mwinTimeZonePump(&s_zone, later);
+        // A known zone first, so the none below is localtime's own.
+        CHECK(ZoneIs(context, "Europe/Rome"), "timezone before localtime is linked");
         Write("plain", "x");
         Link("localtime", "plain");
         mwinTimeZonePump(&s_zone, later + SECOND);

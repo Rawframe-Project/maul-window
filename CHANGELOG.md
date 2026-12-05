@@ -5,6 +5,13 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.17.3](https://github.com/Rawframe-Project/maul-window/compare/v0.17.2...v0.17.3) (2026-12-05)
+
+
+### Fixed
+
+* **x11:** keep a pen's contact when the devices are read again ([#623](https://github.com/Rawframe-Project/maul-window/issues/623)) ([d68fd62](https://github.com/Rawframe-Project/maul-window/commit/d68fd62a79e6f01b086d35bbb843e66ebff387c9))
+
 ## [0.17.2](https://github.com/Rawframe-Project/maul-window/compare/v0.17.1...v0.17.2) (2026-12-05)
 
 ### Fixed

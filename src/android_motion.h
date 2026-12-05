@@ -127,8 +127,9 @@ typedef struct mwinAndroidPointers
 } mwinAndroidPointers;
 
 // Posts what a sample tells of the window in a slot, its values repaired
-// first: what is not finite is 0, a tilt is kept from upright to flat and
-// a pressure from 0 to 1.
+// first: a position, orientation or scrolling that is not finite is 0, a
+// tilt is kept from upright to flat (NaN as upright) and a pressure from
+// 0 to 1 (NaN as 0).
 void mwinAndroidMotionSample(mwinContext* context, uint32_t slot, mwinAndroidPointers* pointers,
                              const mwinAndroidMotion* sample);
 

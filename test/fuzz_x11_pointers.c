@@ -3,8 +3,9 @@
 //
 // Fuzzes the pen and touch records of XInput2 events, as the X server
 // and its devices report them: tables of pens and touch screens with
-// valuators of any number and range from the input's first bytes, then
-// events of any device, button, valuator mask and fixed-point values.
+// valuators of any number and range from the input's first bytes, read
+// again now and then, and events of any device, button, valuator mask
+// and fixed-point values.
 // A record's kind follows its event; a pen's pressure is from 0 to 1, 0
 // while hovering, its tilts within 90 degrees, its eraser flag its
 // device's and its contact flag the tip's last state; a touch's id is
@@ -216,7 +217,11 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         int count = event.count % 9;
         if (event.what % 8 == 7)
         {
-            // The devices read again: the touches going on are kept.
+            // The devices read again, as when a tablet is plugged in: the
+            // pens anew, the touches going on kept.
+            model.pens = (mwinX11Pens){0};
+            memset(model.contact, 0, sizeof(model.contact));
+            AddPens(&model, &data, &size);
             mwinX11ClearTouchDevices(&model.touches);
             AddTouchScreens(&model, &data, &size);
         }

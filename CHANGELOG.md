@@ -5,6 +5,13 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.17.1](https://github.com/Rawframe-Project/maul-window/compare/v0.17.0...v0.17.1) (2026-12-05)
+
+
+### Fixed
+
+* **linux:** run no message box program where no display is named ([#607](https://github.com/Rawframe-Project/maul-window/issues/607)) ([f869153](https://github.com/Rawframe-Project/maul-window/commit/f8691531a4791184d28abc76aea6e300c1043aa1))
+
 ## [0.17.0](https://github.com/Rawframe-Project/maul-window/compare/v0.16.1...v0.17.0) (2026-12-04)
 
 This release adds what a game engine asked for: borderless fullscreen

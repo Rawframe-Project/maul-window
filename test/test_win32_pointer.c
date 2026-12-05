@@ -6,7 +6,9 @@
 // one id and its pressure; a touch Windows takes from the window while
 // it is down (WM_POINTERCAPTURECHANGED, sent as Windows sends it),
 // cancelled with its id and never lifted; and a pen hovering, its barrel
-// button, down with pressure and tilt, and up. Where Windows injects neither (wine),
+// button, down with pressure and tilt, and up; and a pen Windows takes
+// while it is down with its barrel button held, its button let go and
+// its tip lifted once. Where Windows injects neither (wine),
 // the test is skipped (exit status 77). Injection now and then loses a
 // gesture, the first after a window shows most of all, so a gesture
 // that brings nothing is sent again.
@@ -43,6 +45,8 @@ typedef enum Phase
     phaseCancelDown,
     phaseCancelled,
     phasePen,
+    phasePenDown,
+    phasePenTaken,
     phaseDone,
 } Phase;
 
@@ -64,8 +68,10 @@ typedef struct Program
     bool timedOut;
 } Program;
 
-// The pointer messages the thread took, for a failure's report.
+// The pointer messages the thread took, for a failure's report, and the
+// pointer id of the last pen to go down, 0 for none.
 static int s_pointerMessages = 0;
+static UINT32 s_penPointer = 0;
 
 static LRESULT CALLBACK OnMessage(int code, WPARAM wParam, LPARAM lParam)
 {
@@ -74,6 +80,12 @@ static LRESULT CALLBACK OnMessage(int code, WPARAM wParam, LPARAM lParam)
         message->message <= WM_POINTERROUTEDRELEASED)
     {
         s_pointerMessages += 1;
+        POINTER_INPUT_TYPE type = PT_POINTER;
+        UINT32 id = GET_POINTERID_WPARAM(message->wParam);
+        if (message->message == WM_POINTERDOWN && GetPointerType(id, &type) && type == PT_PEN)
+        {
+            s_penPointer = id;
+        }
         (void)printf("    message 0x%x, pointer %u\n", message->message,
                      (unsigned)GET_POINTERID_WPARAM(message->wParam));
     }
@@ -124,6 +136,16 @@ static const mwinEvent* Find(const Program* program, mwinEventKind type)
     return nullptr;
 }
 
+static int Count(const Program* program, mwinEventKind type)
+{
+    int count = 0;
+    for (int i = 0; i < program->count; i++)
+    {
+        count += program->records[i].kind == type ? 1 : 0;
+    }
+    return count;
+}
+
 // Whether a position in logical units is a pixel of the client area.
 static bool At(const Program* program, mwinPosition position, float x, float y)
 {
@@ -155,7 +177,8 @@ static bool Touch(const Program* program, LONG x, LONG y, POINTER_FLAGS flags)
     return taken;
 }
 
-static void Pen(const Program* program, LONG x, LONG y, POINTER_FLAGS flags, PEN_FLAGS pen)
+// Whether Windows took the pen's report.
+static bool Pen(const Program* program, LONG x, LONG y, POINTER_FLAGS flags, PEN_FLAGS pen)
 {
     POINTER_TYPE_INFO info = {.type = PT_PEN};
     info.penInfo.pointerInfo.pointerType = PT_PEN;
@@ -166,20 +189,37 @@ static void Pen(const Program* program, LONG x, LONG y, POINTER_FLAGS flags, PEN
     info.penInfo.pressure = (flags & POINTER_FLAG_INCONTACT) != 0 ? 256 : 0;
     info.penInfo.tiltX = 30;
     info.penInfo.tiltY = -15;
-    if (!program->inject(program->pen, &info, 1))
+    bool taken = program->inject(program->pen, &info, 1) != 0;
+    if (!taken)
     {
         (void)printf("  pen not taken: error %lu\n", GetLastError());
     }
     // hygiene: injected contacts a frame apart, as a digitizer reports
     Sleep(16);
+    return taken;
 }
 
-// A touch down, moved and lifted; a pen hovering with its barrel button
-// held, down, and lifted with it let go.
-static void SendGesture(Program* program)
+// The pen hovering with its barrel button held, then down.
+static bool PenDown(const Program* program)
 {
     const POINTER_FLAGS contact = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
     const POINTER_FLAGS hover = POINTER_FLAG_INRANGE | POINTER_FLAG_UPDATE;
+    bool hovered = Pen(program, 200, 150, hover, PEN_FLAG_BARREL);
+    return Pen(program, 200, 150, POINTER_FLAG_DOWN | contact, PEN_FLAG_BARREL) && hovered;
+}
+
+// The pen lifted with its button let go, then out of range.
+static void PenUp(const Program* program)
+{
+    (void)Pen(program, 200, 150, POINTER_FLAG_UP | POINTER_FLAG_INRANGE, PEN_FLAG_NONE);
+    (void)Pen(program, 200, 150, POINTER_FLAG_UPDATE, PEN_FLAG_NONE);
+}
+
+// A touch down, moved and lifted; a pen hovering with its barrel button
+// held, down, and lifted with it let go; the pen down again, then taken.
+static void SendGesture(Program* program)
+{
+    const POINTER_FLAGS contact = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
     program->count = 0;
     program->sentMs = GetTickCount64();
     if (program->phase == phaseTouch)
@@ -202,12 +242,22 @@ static void SendGesture(Program* program)
                      MAKEWPARAM((WORD)program->cancelled, 0), 0);
         program->lifted = Touch(program, 100, 80, POINTER_FLAG_UP);
     }
+    else if (program->phase == phasePen)
+    {
+        (void)PenDown(program);
+        PenUp(program);
+    }
+    else if (program->phase == phasePenDown)
+    {
+        s_penPointer = 0;
+        (void)PenDown(program);
+    }
     else
     {
-        Pen(program, 200, 150, hover, PEN_FLAG_BARREL);
-        Pen(program, 200, 150, POINTER_FLAG_DOWN | contact, PEN_FLAG_BARREL);
-        Pen(program, 200, 150, POINTER_FLAG_UP | POINTER_FLAG_INRANGE, PEN_FLAG_NONE);
-        Pen(program, 200, 150, POINTER_FLAG_UPDATE, PEN_FLAG_NONE);
+        // Windows takes the pen from the window while it is down with its
+        // button held: the message it sends then. The pen is lifted only
+        // once that is read, so that only the backend can lift it before.
+        SendMessageW(program->hwnd, WM_POINTERCAPTURECHANGED, MAKEWPARAM((WORD)s_penPointer, 0), 0);
     }
 }
 
@@ -226,6 +276,12 @@ static bool Ready(const Program* program)
         // Long enough for the lifting to arrive, were it posted.
         return Find(program, mwin_eventTouchCancelled) != nullptr &&
                GetTickCount64() - program->sentMs > SETTLE_MS;
+    case phasePenDown:
+        return Find(program, mwin_eventPenDown) != nullptr && s_penPointer != 0;
+    case phasePenTaken:
+        // Long enough for every record of the message to be read; the
+        // pen stays down in Windows until then.
+        return GetTickCount64() - program->sentMs > SETTLE_MS;
     default:
         return Find(program, mwin_eventPenUp) != nullptr;
     }
@@ -266,6 +322,20 @@ static void CheckPen(const Program* program)
     CHECK(Find(program, mwin_eventButtonDown) == nullptr, "no mouse made of the pen");
 }
 
+static void CheckPenTaken(const Program* program)
+{
+    const mwinEvent* released = Find(program, mwin_eventPenButtonUp);
+    const mwinEvent* up = Find(program, mwin_eventPenUp);
+    CHECK(released != nullptr && released->data.pen.button == mwin_penButtonBarrel &&
+              released->data.pen.flags == mwin_penContact,
+          "a pen Windows takes: its barrel button let go, the tip still down");
+    CHECK(up != nullptr && released != nullptr && released < up && up->data.pen.flags == 0 &&
+              At(program, up->data.pen.position, 200.0f, 150.0f),
+          "then its tip lifted where it was");
+    CHECK(Count(program, mwin_eventPenUp) == 1 && Count(program, mwin_eventPenButtonUp) == 1,
+          "the pen lifted and its button let go once");
+}
+
 static void Advance(Program* program, mwinContext* context)
 {
     if (program->phase == phaseCreate)
@@ -295,9 +365,14 @@ static void Advance(Program* program, mwinContext* context)
                   Find(program, mwin_eventTouchUp) == nullptr,
               "a touch Windows takes: cancelled, its id, and no lifting after");
     }
-    else
+    else if (program->phase == phasePen)
     {
         CheckPen(program);
+    }
+    else if (program->phase == phasePenTaken)
+    {
+        CheckPenTaken(program);
+        PenUp(program);
     }
     program->phase += 1;
     program->startMs = GetTickCount64();
@@ -344,8 +419,18 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
             (void)Touch(program, 100, 80, POINTER_FLAG_DOWN | contact);
         }
     }
+    else if (program->phase == phasePenDown)
+    {
+        // Kept down as the touch is, until the backend has read it.
+        const POINTER_FLAGS contact = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
+        if (!Pen(program, 200, 150, POINTER_FLAG_UPDATE | contact, PEN_FLAG_BARREL))
+        {
+            // The down was lost: it is sent again.
+            (void)PenDown(program);
+        }
+    }
     else if (program->phase != phaseCreate && program->phase != phaseCancelled &&
-             now - program->sentMs > RESEND_MS)
+             program->phase != phasePenTaken && now - program->sentMs > RESEND_MS)
     {
         Dump(program);
         (void)printf("  phase %d: sent again\n", (int)program->phase);

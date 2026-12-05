@@ -109,8 +109,9 @@ struct mwinWin32Window
     mwinClickCounter clickCounter;
     // The first half of a character outside the BMP, 0 for none.
     WCHAR highSurrogate;
-    // The pen's flags at its last record.
+    // The pen's flags and where it was at its last record.
     mwinPenFlags penFlags;
+    mwinPosition penPosition;
     // Where the program's caret is, for the input method's windows.
     mwinRect caret;
     // The touches down on the window, by pointer id; 0 for none.

@@ -5,8 +5,20 @@
 
 #include "win32_pointer.h"
 
-// Windows' pressure runs from 0 to 1024.
+// Windows' pressure runs from 0 to 1024, and a pen's tilt from -90 to 90
+// degrees; a driver's values past them are held to them.
 #define PRESSURE_RANGE 1024.0f
+#define MOST_TILT      90
+
+static float PressureOf(UINT32 pressure)
+{
+    return pressure < (UINT32)PRESSURE_RANGE ? (float)pressure / PRESSURE_RANGE : 1.0f;
+}
+
+static float TiltOf(INT32 tilt)
+{
+    return (float)(tilt < -MOST_TILT ? -MOST_TILT : tilt > MOST_TILT ? MOST_TILT : tilt);
+}
 
 static void Post(mwinWin32Window* window, const mwinEvent* event)
 {
@@ -81,7 +93,7 @@ static void OnTouch(mwinWin32Window* window, UINT message, UINT32 id)
         window->touches[slot] = 0;
     }
     float pressure =
-        (info.touchMask & TOUCH_MASK_PRESSURE) != 0 ? (float)info.pressure / PRESSURE_RANGE : -1.0f;
+        (info.touchMask & TOUCH_MASK_PRESSURE) != 0 ? PressureOf(info.pressure) : -1.0f;
     PostTouch(window, type, id, PositionOf(window, info.pointerInfo.ptPixelLocation), pressure,
               TimeOf(window, &info.pointerInfo));
 }
@@ -105,8 +117,9 @@ static void PostPen(mwinWin32Window* window, mwinEventKind type, const mwinPenEv
     Post(window, &event);
 }
 
-// A pen: its barrel button's changes, then where it is.
-static void OnPen(mwinWin32Window* window, UINT message, UINT32 id)
+// A pen: its barrel button's changes, then where it is, down or up as
+// its contact changes.
+static void OnPen(mwinWin32Window* window, UINT32 id)
 {
     POINTER_PEN_INFO info;
     if (!GetPointerPenInfo(id, &info))
@@ -119,10 +132,10 @@ static void OnPen(mwinWin32Window* window, UINT message, UINT32 id)
     mwinPenEvent pen = {0};
     pen.position = PositionOf(window, info.pointerInfo.ptPixelLocation);
     // Without a measure, the pen presses fully or not at all.
-    pen.pressure = (info.penMask & PEN_MASK_PRESSURE) != 0 ? (float)info.pressure / PRESSURE_RANGE
+    pen.pressure = (info.penMask & PEN_MASK_PRESSURE) != 0 ? PressureOf(info.pressure)
                                                            : (contact ? 1.0f : 0.0f);
-    pen.tiltX = (info.penMask & PEN_MASK_TILT_X) != 0 ? (float)info.tiltX : 0.0f;
-    pen.tiltY = (info.penMask & PEN_MASK_TILT_Y) != 0 ? (float)info.tiltY : 0.0f;
+    pen.tiltX = (info.penMask & PEN_MASK_TILT_X) != 0 ? TiltOf(info.tiltX) : 0.0f;
+    pen.tiltY = (info.penMask & PEN_MASK_TILT_Y) != 0 ? TiltOf(info.tiltY) : 0.0f;
     pen.flags = flags;
     if (((flags ^ window->penFlags) & mwin_penBarrel) != 0)
     {
@@ -132,11 +145,33 @@ static void OnPen(mwinWin32Window* window, UINT message, UINT32 id)
                 &pen, timeNs);
         pen.button = mwin_penButtonNone;
     }
+    bool touched = ((flags ^ window->penFlags) & mwin_penContact) != 0;
     window->penFlags = flags;
-    mwinEventKind type = message == WM_POINTERDOWN ? mwin_eventPenDown
-                         : message == WM_POINTERUP ? mwin_eventPenUp
-                                                   : mwin_eventPenMoved;
+    window->penPosition = pen.position;
+    mwinEventKind type = !touched  ? mwin_eventPenMoved
+                         : contact ? mwin_eventPenDown
+                                   : mwin_eventPenUp;
     PostPen(window, type, &pen, timeNs);
+}
+
+// A pen Windows takes from the window: its messages stop here, so its
+// barrel button is let go of and its tip lifted where they are held.
+static void TakePen(mwinWin32Window* window, uint64_t timeNs)
+{
+    mwinPenEvent pen = {.position = window->penPosition, .flags = window->penFlags};
+    if ((pen.flags & mwin_penBarrel) != 0)
+    {
+        pen.flags &= (mwinPenFlags)~mwin_penBarrel;
+        pen.button = mwin_penButtonBarrel;
+        PostPen(window, mwin_eventPenButtonUp, &pen, timeNs);
+        pen.button = mwin_penButtonNone;
+    }
+    if ((pen.flags & mwin_penContact) != 0)
+    {
+        pen.flags &= (mwinPenFlags)~mwin_penContact;
+        PostPen(window, mwin_eventPenUp, &pen, timeNs);
+    }
+    window->penFlags = pen.flags;
 }
 
 bool mwinWin32HandlePointer(mwinWin32Window* window, UINT message, WPARAM wParam)
@@ -154,15 +189,20 @@ bool mwinWin32HandlePointer(mwinWin32Window* window, UINT message, WPARAM wParam
     }
     if (message == WM_POINTERCAPTURECHANGED)
     {
-        // Windows took a touch still down: it will not come up here.
+        // Windows took a touch or a pen still down: it will not come up
+        // here. A message Windows may send rather than post: the time it
+        // is handled.
+        uint64_t timeNs = mwinWin32InputTime(window->platform, mwinWin32Now());
         int slot = type == PT_TOUCH && id != 0 ? TouchSlot(window, id) : -1;
         if (slot >= 0)
         {
             window->touches[slot] = 0;
-            // A message Windows may send rather than post: the time it
-            // is handled.
             PostTouch(window, mwin_eventTouchCancelled, id, (mwinPosition){0.0f, 0.0f}, -1.0f,
-                      mwinWin32InputTime(window->platform, mwinWin32Now()));
+                      timeNs);
+        }
+        if (type == PT_PEN)
+        {
+            TakePen(window, timeNs);
         }
         return true;
     }
@@ -172,7 +212,7 @@ bool mwinWin32HandlePointer(mwinWin32Window* window, UINT message, WPARAM wParam
     }
     else
     {
-        OnPen(window, message, id);
+        OnPen(window, id);
     }
     return true;
 }

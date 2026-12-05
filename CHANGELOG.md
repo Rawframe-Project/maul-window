@@ -5,6 +5,16 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.17.2](https://github.com/Rawframe-Project/maul-window/compare/v0.17.1...v0.17.2) (2026-12-05)
+
+
+### Fixed
+
+* **android:** read a NaN gamepad axis as nothing and hold raw values ([#621](https://github.com/Rawframe-Project/maul-window/issues/621)) ([c61f0a2](https://github.com/Rawframe-Project/maul-window/commit/c61f0a2e0634b66b9695dbe3e692c886a663d707))
+* **android:** repair the system's pointer values before they are posted ([#610](https://github.com/Rawframe-Project/maul-window/issues/610)) ([a986f57](https://github.com/Rawframe-Project/maul-window/commit/a986f57115544703105793687b9bb80f0cddac01))
+* **wayland:** let go of a pen's barrel button where no release comes ([#618](https://github.com/Rawframe-Project/maul-window/issues/618)) ([abb7b33](https://github.com/Rawframe-Project/maul-window/commit/abb7b33c610f9fc451a60b3d71e4337ebc286f21))
+* **x11:** read a long Xft.dpi fraction as a fraction to its end ([#615](https://github.com/Rawframe-Project/maul-window/issues/615)) ([72c81ec](https://github.com/Rawframe-Project/maul-window/commit/72c81ec28664510e8ad844f420482582ab914c3f))
+
 ## [0.17.1](https://github.com/Rawframe-Project/maul-window/compare/v0.17.0...v0.17.1) (2026-12-05)
 
 ### Fixed

@@ -9,8 +9,11 @@
 // full pressure and a quarter turn, it clicks its barrel button, and lifts, the button's release
 // before the lift; the eraser comes near with its flag and no tilt, and
 // leaving while down lifts it; motion alone and coming near alone are
-// told; a puck has no tilt and presses fully; a tool removed while down
-// lifts; the tablet removed troubles nothing, and the pen near a window
+// told; the barrel button held as the pen leaves, its release left out as
+// on a change of surface, is let go of, and its late release tells
+// nothing; a puck has no tilt and presses fully; a tool removed while
+// down, its barrel button held, lets go of the button and lifts; the
+// tablet removed troubles nothing, and the pen near a window
 // that goes is near no other, a new one in the same slot either. No
 // mouse record comes from any of it. Skipped (exit status 77) without
 // XDG_RUNTIME_DIR or xkb data.
@@ -42,6 +45,9 @@ typedef enum Phase
     phaseHover,
     phaseMoved,
     phaseNearOnly,
+    phaseHeld,
+    phaseHeldLeft,
+    phaseLateRelease,
     phaseMouse,
     phaseRemoved,
     phaseGone,
@@ -123,7 +129,12 @@ static bool Ready(const Program* program)
     case phaseHover:
     case phaseMoved:
     case phaseNearOnly:
+    case phaseLateRelease:
         return Find(program, mwin_eventPenMoved) >= 0;
+    case phaseHeld:
+        return Find(program, mwin_eventPenButtonDown) >= 0;
+    case phaseHeldLeft:
+        return Find(program, mwin_eventPenButtonUp) >= 0;
     case phaseMouse:
         return Find(program, mwin_eventPenDown) >= 0;
     case phaseGone:
@@ -165,6 +176,35 @@ static void AdvanceLast(Program* program, mwinContext* context)
     case phaseNearOnly:
         pen = PenOf(program, mwin_eventPenMoved);
         CHECK(Near(pen->position.x, 2.0f) && pen->flags == 0, "coming near alone is told");
+        change.button = BTN_STYLUS;
+        change.pressed = true;
+        TabletSend(&program->tablet, tabletPen, change);
+        break;
+    case phaseHeld:
+        pen = PenOf(program, mwin_eventPenButtonDown);
+        CHECK(pen->button == mwin_penButtonBarrel && pen->flags == mwin_penBarrel,
+              "the barrel button, hovering");
+        // Leaving with the button held: a compositor sends no release
+        // when the pen goes to another surface.
+        change.left = true;
+        TabletSend(&program->tablet, tabletPen, change);
+        break;
+    case phaseHeldLeft:
+        pen = PenOf(program, mwin_eventPenButtonUp);
+        CHECK(pen->button == mwin_penButtonBarrel && pen->flags == 0,
+              "leaving lets go of the barrel button");
+        change.near = true;
+        change.moves = true;
+        change.x = 3.0;
+        change.y = 3.0;
+        change.button = BTN_STYLUS;
+        change.pressed = false;
+        TabletSend(&program->tablet, tabletPen, change);
+        break;
+    case phaseLateRelease:
+        CHECK(Find(program, mwin_eventPenButtonUp) < 0 &&
+                  PenOf(program, mwin_eventPenMoved)->flags == 0,
+              "the button's late release tells nothing");
         change.near = true;
         change.moves = true;
         change.x = 4.0;
@@ -172,17 +212,22 @@ static void AdvanceLast(Program* program, mwinContext* context)
         change.tiltX = 20.0;
         change.tiltY = 20.0;
         change.down = true;
+        change.button = BTN_STYLUS;
+        change.pressed = true;
         TabletSend(&program->tablet, tabletMouse, change);
         break;
     case phaseMouse:
         pen = PenOf(program, mwin_eventPenDown);
         CHECK(pen->tiltX == 0.0f && pen->tiltY == 0.0f && pen->pressure == 1.0f &&
-                  pen->flags == mwin_penContact,
+                  pen->flags == (mwin_penContact | mwin_penBarrel),
               "a puck: no tilt, and pressing fully without a pressure axis");
         TabletRemoveTool(&program->tablet, tabletMouse);
         break;
     case phaseRemoved:
-        CHECK(PenOf(program, mwin_eventPenUp)->flags == 0, "a tool removed while down lifts");
+        CHECK(PenOf(program, mwin_eventPenUp)->flags == 0 &&
+                  Find(program, mwin_eventPenButtonUp) >= 0 &&
+                  Find(program, mwin_eventPenButtonUp) < Find(program, mwin_eventPenUp),
+              "a tool removed while down lets go of its button and lifts");
         TabletRemoveTablet(&program->tablet);
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success,
               "the window goes with the pen near");

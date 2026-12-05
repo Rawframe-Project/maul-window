@@ -14,12 +14,15 @@
 // with no range, DPAD_UP as button 0, a raw gamepad's keys past 32;
 // every key a mapped gamepad names, each pressed and let go alone, as
 // its button or as none; the keys told as a gamepad's from others; a
-// layout of more axes than it holds cut to them; and, under a context
-// limit of 64 axes, a raw gamepad of every axis id Android has, all
-// kept.
+// layout of more axes than it holds cut to them; under a context limit
+// of 64 axes, a raw gamepad of every axis id Android has, all kept; and
+// the values repaired: NaN reads nothing, a mapped stick or trigger past
+// its range or infinite is held to it, and a raw value to -1..1.
 
 #include "android_pad_map.h"
 #include "test_program.h"
+
+#include <math.h>
 
 // Android's axes and keys the layouts are described with.
 enum
@@ -377,6 +380,48 @@ static void AllAxesStep(Program* program, mwinContext* context, int step)
     }
 }
 
+// The values another process hands over repaired.
+static void CheckRepaired(Program* program, mwinContext* context)
+{
+    static const int32_t axes[] = {AXIS_X,     AXIS_Y,     AXIS_Z,        AXIS_RZ,
+                                   AXIS_HAT_X, AXIS_HAT_Y, AXIS_LTRIGGER, AXIS_RTRIGGER};
+    uint32_t slot = 0;
+    mwinAndroidPadLayout layout = Layout(context, KeyBit(KEY_BUTTON_A), axes, 8, &slot);
+    const float before[] = {0.5f, -0.5f, 0.0f, 0.0f, -1.0f, 0.0f, 0.25f, 0.0f};
+    mwinAndroidPadAxes(context, slot, &layout, before, s_timeNs);
+    const float broken[] = {NAN, INFINITY, -INFINITY, 7.0f, NAN, 1.0f, NAN, INFINITY};
+    mwinAndroidPadAxes(context, slot, &layout, broken, s_timeNs);
+    mwinGamepadState state = StateOf(context, slot);
+    CHECK(state.axes[mwin_padStickLeftX] == 0.5f && state.axes[mwin_padTriggerLeft] == 0.25f &&
+              state.buttons == 1u << mwin_padDpadLeft,
+          "NaN reads nothing: a stick, a trigger and a hat keep their values");
+    CHECK(state.axes[mwin_padStickLeftY] == 1.0f && state.axes[mwin_padStickRightX] == -1.0f &&
+              state.axes[mwin_padStickRightY] == 1.0f && state.axes[mwin_padTriggerRight] == 1.0f,
+          "infinities and values past the range held to it");
+    static const int32_t rawAxes[] = {AXIS_X, AXIS_Y, AXIS_HAT_X};
+    layout = Layout(context, KeyBit(KEY_BUTTON_1), rawAxes, 3, &slot);
+    const float rawBefore[] = {0.25f, 0.25f, 0.25f};
+    mwinAndroidPadAxes(context, slot, &layout, rawBefore, s_timeNs);
+    const float rawBroken[] = {2.5f, -3.0f, NAN};
+    mwinAndroidPadAxes(context, slot, &layout, rawBroken, s_timeNs);
+    float read[3] = {0};
+    size_t count = 0;
+    CHECK(mwinGamepad_GetRawAxes(context, mwinGamepadIdOf(context, slot), read, 3, &count) ==
+                  mwin_success &&
+              count == 3 && read[0] == 1.0f && read[1] == -1.0f && read[2] == 0.25f,
+          "a raw value held to -1..1, NaN reading nothing");
+    Drain(program, context);
+}
+
+static void RepairStep(Program* program, mwinContext* context, int step)
+{
+    if (step == 0)
+    {
+        CheckRepaired(program, context);
+        program->done = true;
+    }
+}
+
 static void Step(Program* program, mwinContext* context, int step)
 {
     switch (step)
@@ -404,5 +449,7 @@ int main(void)
     mwinContextDef def = mwinDefaultContextDef();
     def.limits.rawAxesPerGamepad = MWIN_ANDROID_PAD_AXES;
     CHECK(RunWith(&all, def) == mwin_success && all.done, "the program of 64 axes runs");
+    Program repaired = {.step = RepairStep};
+    CHECK(Run(&repaired) == mwin_success && repaired.done, "the program of repairs runs");
     return s_failures == 0 ? 0 : 1;
 }

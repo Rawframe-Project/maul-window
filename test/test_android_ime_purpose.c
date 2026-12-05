@@ -12,7 +12,9 @@
 // asked for: the input method service's own history of input starts
 // (dumpsys input_method, written to the test's files through the runner)
 // ends, for this window, with input started anew by the application, for
-// a number's input type.
+// a number's input type. The request completes once the application has
+// asked; the service records the restart in its own time, so the history
+// is read again until it holds it, for RESTART_WAIT_NS at most.
 
 #include "test_android_app.h"
 #include "test_android_out.h"
@@ -46,6 +48,8 @@
 #define DUMP_STARTS                                                                                \
     "adb: sh -c 'dumpsys input_method | run-as " MWIN_TEST_PACKAGE                                 \
     " sh -c \"cat > files/starts.part && mv files/starts.part files/starts\"'\n"
+// How long the service may take to record the number's restart.
+#define RESTART_WAIT_NS 10000000000ull
 
 // Android's input types (android.text.InputType).
 #define TYPE_CLASS_TEXT               0x1
@@ -60,6 +64,9 @@ typedef struct Program
     mwinWindowId window;
     bool shown;
     int completions;
+    // When the history was first asked for, and how many times it was.
+    uint64_t dumpedNs;
+    int dumps;
 } Program;
 
 static uint64_t NowNs(void)
@@ -297,6 +304,8 @@ static void Advance(Program* program, mwinContext* context)
     }
     else if (program->phase == ROUNDS_END + 1)
     {
+        program->dumpedNs = NowNs();
+        program->dumps = 1;
         (void)unlink(STARTS_PATH);
         printf("%s", DUMP_STARTS);
     }
@@ -305,9 +314,20 @@ static void Advance(Program* program, mwinContext* context)
         char reason[64] = "";
         long type = 0;
         bool found = LastStart(reason, sizeof(reason), &type);
-        printf("the last input start: %s, input type 0x%lx\n", found ? reason : "none", type);
-        CHECK(found && strcmp(reason, "APP_CALLED_RESTART_INPUT_API") == 0 && type == TYPE_NUMBER,
-              "input started anew by the application, for a number");
+        bool number =
+            found && strcmp(reason, "APP_CALLED_RESTART_INPUT_API") == 0 && type == TYPE_NUMBER;
+        if (!number && NowNs() - program->dumpedNs < RESTART_WAIT_NS)
+        {
+            // Not recorded yet: the history asked for again, in this phase.
+            program->dumps += 1;
+            (void)unlink(STARTS_PATH);
+            printf("%s", DUMP_STARTS);
+            program->startNs = NowNs();
+            return;
+        }
+        printf("the last input start: %s, input type 0x%lx, in history %d\n",
+               found ? reason : "none", type, program->dumps);
+        CHECK(number, "input started anew by the application, for a number");
     }
     else if (StepOf(program) == 0)
     {

@@ -7,13 +7,32 @@ may change the API, the ABI and the behavior.
 
 ## [0.17.2](https://github.com/Rawframe-Project/maul-window/compare/v0.17.1...v0.17.2) (2026-12-05)
 
-
 ### Fixed
 
-* **android:** read a NaN gamepad axis as nothing and hold raw values ([#621](https://github.com/Rawframe-Project/maul-window/issues/621)) ([c61f0a2](https://github.com/Rawframe-Project/maul-window/commit/c61f0a2e0634b66b9695dbe3e692c886a663d707))
-* **android:** repair the system's pointer values before they are posted ([#610](https://github.com/Rawframe-Project/maul-window/issues/610)) ([a986f57](https://github.com/Rawframe-Project/maul-window/commit/a986f57115544703105793687b9bb80f0cddac01))
-* **wayland:** let go of a pen's barrel button where no release comes ([#618](https://github.com/Rawframe-Project/maul-window/issues/618)) ([abb7b33](https://github.com/Rawframe-Project/maul-window/commit/abb7b33c610f9fc451a60b3d71e4337ebc286f21))
-* **x11:** read a long Xft.dpi fraction as a fraction to its end ([#615](https://github.com/Rawframe-Project/maul-window/issues/615)) ([72c81ec](https://github.com/Rawframe-Project/maul-window/commit/72c81ec28664510e8ad844f420482582ab914c3f))
+- Android: a pen's tilt is kept from upright to flat, and a pointer's
+  position, orientation or scrolling that is not finite is read as 0,
+  so a pen's tilts stay within 90 degrees and no NaN or infinity from
+  the system reaches a record. Before, an eraser could report a tilt
+  past 90 degrees, and values that were not finite passed straight
+  through
+  ([#610](https://github.com/Rawframe-Project/maul-window/pull/610)).
+- Android: a gamepad axis read as NaN keeps its value, and a raw
+  gamepad's axes are held from -1 to 1, as `mwinGamepad_GetRawAxes`
+  promises. Before, NaN reached the program, posted again at every
+  read, and a raw axis could leave its range
+  ([#621](https://github.com/Rawframe-Project/maul-window/pull/621)).
+- Wayland: a pen that leaves a window, or is removed, with its barrel
+  button held posts `mwin_eventPenButtonUp` before it goes, and a
+  release for a button not held posts nothing. Before, a compositor
+  that sends no release when the pen moves to another surface, as the
+  tablet protocol allows, left the window with the button down, and
+  the late release came alone to the window the pen was over then
+  ([#618](https://github.com/Rawframe-Project/maul-window/pull/618)).
+- X11: an `Xft.dpi` resource whose fraction runs past about 46 digits
+  is read as a fraction to its end. Before, the digits past that point
+  counted as whole units and a second decimal point was taken, so
+  `Xft.dpi: 0.000...0192` gave a scale of 2
+  ([#615](https://github.com/Rawframe-Project/maul-window/pull/615)).
 
 ## [0.17.1](https://github.com/Rawframe-Project/maul-window/compare/v0.17.0...v0.17.1) (2026-12-05)
 

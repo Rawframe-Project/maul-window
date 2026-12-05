@@ -7,10 +7,17 @@ may change the API, the ABI and the behavior.
 
 ## [0.17.1](https://github.com/Rawframe-Project/maul-window/compare/v0.17.0...v0.17.1) (2026-12-05)
 
-
 ### Fixed
 
-* **linux:** run no message box program where no display is named ([#607](https://github.com/Rawframe-Project/maul-window/issues/607)) ([f869153](https://github.com/Rawframe-Project/maul-window/commit/f8691531a4791184d28abc76aea6e300c1043aa1))
+- Linux: `mwinShowMessageBox` answers `mwin_errorUnsupported`, without
+  running zenity or kdialog, where neither `WAYLAND_DISPLAY` nor
+  `DISPLAY` names a display. Before, with zenity installed and no
+  display to open (an SSH session without X forwarding, a service),
+  GTK exited as a box refused does, and the call answered
+  `mwin_success` with Cancel, No or closed though nothing was shown,
+  so a program reporting why it could not start never fell back to
+  its standard error
+  ([#607](https://github.com/Rawframe-Project/maul-window/pull/607)).
 
 ## [0.17.0](https://github.com/Rawframe-Project/maul-window/compare/v0.16.1...v0.17.0) (2026-12-04)
 

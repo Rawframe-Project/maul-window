@@ -5,6 +5,20 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.17.1](https://github.com/Rawframe-Project/maul-window/compare/v0.17.0...v0.17.1) (2026-12-05)
+
+### Fixed
+
+- Linux: `mwinShowMessageBox` answers `mwin_errorUnsupported`, without
+  running zenity or kdialog, where neither `WAYLAND_DISPLAY` nor
+  `DISPLAY` names a display. Before, with zenity installed and no
+  display to open (an SSH session without X forwarding, a service),
+  GTK exited as a box refused does, and the call answered
+  `mwin_success` with Cancel, No or closed though nothing was shown,
+  so a program reporting why it could not start never fell back to
+  its standard error
+  ([#607](https://github.com/Rawframe-Project/maul-window/pull/607)).
+
 ## [0.17.0](https://github.com/Rawframe-Project/maul-window/compare/v0.16.1...v0.17.0) (2026-12-04)
 
 This release adds what a game engine asked for: borderless fullscreen

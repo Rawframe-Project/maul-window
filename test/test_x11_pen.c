@@ -17,7 +17,10 @@
 //   fully;
 // - valuators numbered from 0 count, and an event with more values than
 //   its mask sets reads no word past the mask;
-// - devices past the table are left out, and only pens are found.
+// - devices past the table are left out, and only pens are found;
+// - the devices read again mid-stroke, as when another device is
+//   plugged in, keep a pen's tip and barrel down and its axes' last
+//   values where the same valuator gives them; a new pen starts up.
 
 #include "test_harness.h"
 #include "x11_pen.h"
@@ -207,6 +210,36 @@ static void TestTable(void)
           "only pens are found");
 }
 
+static void TestReadAgain(void)
+{
+    mwinX11Pens pens = {0};
+    mwinX11Pen* pen = WacomPen(&pens, 7, false);
+    mwinEvent record;
+    (void)Event(pen, mwin_x11PenPress, 1, 1023.5, 32.0, -16.0, &record);
+    (void)Event(pen, mwin_x11PenPress, 2, NONE, NONE, NONE, &record);
+    mwinX11Pens before = pens;
+    // Read again: the pen first now, its tilt X on another valuator, a
+    // new pen beside it.
+    pens = (mwinX11Pens){0};
+    mwinX11Pen* again = mwinX11AddPen(&pens, 7, false);
+    mwinX11SetPenAxis(again, mwin_x11PenPressure, 2, Fixed(0.0), Fixed(2047.0));
+    mwinX11SetPenAxis(again, mwin_x11PenTiltX, 5, Fixed(-64.0), Fixed(63.0));
+    mwinX11SetPenAxis(again, mwin_x11PenTiltY, 4, Fixed(-64.0), Fixed(63.0));
+    mwinX11Pen* other = WacomPen(&pens, 8, false);
+    mwinX11KeepPens(&pens, &before);
+    CHECK(Event(again, mwin_x11PenMotion, 0, NONE, NONE, NONE, &record) == 1 &&
+              record.data.pen.flags == (mwin_penContact | mwin_penBarrel) &&
+              Near(record.data.pen.pressure, 0.5f) && record.data.pen.tiltX == -64.0f &&
+              record.data.pen.tiltY == -16.0f,
+          "read again: tip and barrel down, the values of the same valuators kept");
+    CHECK(Event(other, mwin_x11PenMotion, 0, NONE, NONE, NONE, &record) == 1 &&
+              record.data.pen.flags == 0 && record.data.pen.pressure == 0.0f,
+          "a new pen starts up");
+    CHECK(Event(again, mwin_x11PenRelease, 1, NONE, NONE, NONE, &record) == 1 &&
+              record.kind == mwin_eventPenUp,
+          "and the kept tip lifts");
+}
+
 int main(void)
 {
     TestKinds();
@@ -214,5 +247,6 @@ int main(void)
     TestBare();
     TestNumbers();
     TestTable();
+    TestReadAgain();
     return s_failures == 0 ? 0 : 1;
 }

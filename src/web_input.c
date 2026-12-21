@@ -164,12 +164,12 @@ EM_JS(void, mwinPageWatchPointer, (const mwinContext* context, uint32_t slot), {
         } else if (e.pointerType === 'touch') {
             // Contacts: down, move, up, cancel.
             push(15, slot, [1, -1, -1, 0, 2, 3][phase], x, y, e.pressure, 0, 0, 0, e.pointerId);
-        } else if (phase !== 1 && phase !== 2) {
+        } else if (phase !== 1) {
             // A pen's down and up are its tip's; a barrel button pressed
             // while it hovers is a pointerdown too.
             const flags = ((e.buttons & 32) !== 0 ? 1 : 0) | ((e.buttons & 1) !== 0 ? 2 : 0) |
                           ((e.buttons & 2) !== 0 ? 4 : 0);
-            push(16, slot, 0, x, y, e.pressure, e.tiltX, e.tiltY, 0, flags);
+            push(16, slot, phase === 2 ? 2 : 0, x, y, e.pressure, e.tiltX, e.tiltY, 0, flags);
         }
     };
     // Phases: move, enter, leave, down, up, cancel.
@@ -329,18 +329,30 @@ static void OnTouch(mwinWebPlatform* platform, uint32_t slot, const mwinWebRecor
     Post(platform, slot, &event, record->timeMs);
 }
 
-// A pen: its barrel button's changes, then its tip's or where it is.
+// A pen: its barrel button's changes, then its tip's or where it is. One
+// pressed on the canvas is captured and leaves it only once let go; one
+// that came pressed is not, so what it holds as it leaves is let go of
+// there: the page is told of no release elsewhere.
 static void OnPen(mwinWebPlatform* platform, uint32_t slot, const mwinWebRecord* record)
 {
     mwinWebWindow* window = &platform->windows[slot];
     mwinPenFlags flags =
         (mwinPenFlags)(record->extra & (mwin_penEraser | mwin_penContact | mwin_penBarrel));
+    float pressure = mwinWebUnit(record->z);
+    if (record->code == mwin_webLeft)
+    {
+        flags = window->penFlags & mwin_penEraser;
+        pressure = 0.0f;
+        if (flags == window->penFlags)
+        {
+            return;
+        }
+    }
     // Tilts within 90 degrees of upright.
     float tiltX = record->w < -90.0f ? -90.0f : record->w > 90.0f ? 90.0f : record->w;
     float tiltY = record->v < -90.0f ? -90.0f : record->v > 90.0f ? 90.0f : record->v;
     mwinEvent event = {0};
-    event.data.pen =
-        (mwinPenEvent){{record->x, record->y}, mwinWebUnit(record->z), tiltX, tiltY, flags, 0};
+    event.data.pen = (mwinPenEvent){{record->x, record->y}, pressure, tiltX, tiltY, flags, 0};
     if (((flags ^ window->penFlags) & mwin_penBarrel) != 0)
     {
         event.kind =

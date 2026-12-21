@@ -150,6 +150,17 @@ async function pen(tab, x, y) {
     await send('mouseReleased', 'left', 0, 0);
 }
 
+// A pen pressed elsewhere, its barrel button held, drawn over a point and
+// on to another.
+async function penAcross(tab, x, y, toX, toY) {
+    const session = await tab.createCDPSession();
+    const move = (atX, atY) => session.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x: atX, y: atY, button: 'none', buttons: 3, force: 0.25,
+        pointerType: 'pen'});
+    await move(x, y);
+    await move(toX, toY);
+}
+
 // The commands a test may give.
 async function carryOut(tab, command, args) {
     if (command === 'scale') {
@@ -192,6 +203,10 @@ async function carryOut(tab, command, args) {
     } else if (command === 'pen') {
         const [x, y] = await pointOf(tab, args[0], args[1], args[2]);
         await pen(tab, x, y);
+    } else if (command === 'across') {
+        const from = await pointOf(tab, args[0], args[1], args[2]);
+        const to = await pointOf(tab, args[0], args[3], args[4]);
+        await penAcross(tab, ...from, ...to);
     } else {
         throw new Error('unknown command ' + command);
     }

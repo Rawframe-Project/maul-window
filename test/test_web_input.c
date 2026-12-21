@@ -7,8 +7,8 @@
 // codes, meanings and text, Shift, a repeat, a
 // named key, a key another script gives a lone surrogate typing U+FFFD, the pointer entering and
 // moving, a double click, a chord of two buttons, the wheel, cursor shapes, a cursor made from
-// images and let go when destroyed, a hidden cursor, no confinement, a touch, a pen, and a captured
-// cursor with raw motion after a click.
+// images and let go when destroyed, a hidden cursor, no confinement, a touch, a pen, one that comes
+// and leaves pressed, and a captured cursor with raw motion after a click.
 
 #include "cursor_images.h"
 #include "test_harness.h"
@@ -44,6 +44,7 @@ typedef enum Phase
     phaseConfined,
     phaseTouch,
     phasePen,
+    phasePenLeft,
     phaseClick,
     phaseCapture,
     phaseRaw,
@@ -168,6 +169,7 @@ static bool Ready(const Program* program)
     case phaseTouch:
         return Find(program, mwin_eventTouchUp, 0) != nullptr;
     case phasePen:
+    case phasePenLeft:
         return Find(program, mwin_eventPenUp, 0) != nullptr;
     case phaseClick:
         return Find(program, mwin_eventButtonUp, 0) != nullptr;
@@ -376,23 +378,8 @@ static void AdvanceCapture(Program* program, mwinContext* context)
     }
 }
 
-static void AdvanceContacts(Program* program)
+static void CheckPen(const Program* program)
 {
-    if (program->phase == phaseTouch)
-    {
-        const mwinEvent* down = Find(program, mwin_eventTouchDown, 0);
-        const mwinEvent* moved = Find(program, mwin_eventTouchMoved, 0);
-        const mwinEvent* up = Find(program, mwin_eventTouchUp, 0);
-        CHECK(down != nullptr && down->data.touch.position.x == 50.0f &&
-                  down->data.touch.position.y == 60.0f && down->data.touch.pressure == 0.5f,
-              "a touch down where it lands, with its pressure");
-        CHECK(down != nullptr && moved != nullptr && moved->data.touch.id == down->data.touch.id &&
-                  moved->data.touch.position.x == 60.0f && up->data.touch.id == down->data.touch.id,
-              "the touch moves and lifts, the same id");
-        CHECK(Find(program, mwin_eventButtonDown, 0) == nullptr, "no mouse made of the touch");
-        Ask(program, "pen", " 200 150");
-        return;
-    }
     const mwinEvent* pressed = Find(program, mwin_eventPenButtonDown, 0);
     const mwinEvent* down = Find(program, mwin_eventPenDown, 0);
     const mwinEvent* released = Find(program, mwin_eventPenButtonUp, 0);
@@ -411,7 +398,48 @@ static void AdvanceContacts(Program* program)
     CHECK(Find(program, mwin_eventPenButtonUp, 0) != nullptr &&
               (Find(program, mwin_eventPenUp, 0)->data.pen.flags & mwin_penContact) == 0,
           "the pen up, its button let go");
-    Ask(program, "click", " 100 50");
+}
+
+static void CheckPenLeft(const Program* program)
+{
+    const mwinEvent* down = Find(program, mwin_eventPenDown, 0);
+    const mwinEvent* released = Find(program, mwin_eventPenButtonUp, 0);
+    const mwinEvent* up = Find(program, mwin_eventPenUp, 0);
+    CHECK(down != nullptr && down->data.pen.flags == (mwin_penContact | mwin_penBarrel) &&
+              down->data.pen.position.x == 200.0f,
+          "a pen that comes over the canvas pressed: down, its button held");
+    CHECK(down != nullptr && released != nullptr && down < released && released < up &&
+              up->data.pen.flags == 0 && up->data.pen.pressure == 0.0f &&
+              up->data.pen.position.x == 600.0f,
+          "then its button let go and its tip lifted as it leaves");
+}
+
+static void AdvanceContacts(Program* program)
+{
+    if (program->phase == phaseTouch)
+    {
+        const mwinEvent* down = Find(program, mwin_eventTouchDown, 0);
+        const mwinEvent* moved = Find(program, mwin_eventTouchMoved, 0);
+        const mwinEvent* up = Find(program, mwin_eventTouchUp, 0);
+        CHECK(down != nullptr && down->data.touch.position.x == 50.0f &&
+                  down->data.touch.position.y == 60.0f && down->data.touch.pressure == 0.5f,
+              "a touch down where it lands, with its pressure");
+        CHECK(down != nullptr && moved != nullptr && moved->data.touch.id == down->data.touch.id &&
+                  moved->data.touch.position.x == 60.0f && up->data.touch.id == down->data.touch.id,
+              "the touch moves and lifts, the same id");
+        CHECK(Find(program, mwin_eventButtonDown, 0) == nullptr, "no mouse made of the touch");
+        Ask(program, "pen", " 200 150");
+    }
+    else if (program->phase == phasePen)
+    {
+        CheckPen(program);
+        Ask(program, "across", " 200 150 600 400");
+    }
+    else
+    {
+        CheckPenLeft(program);
+        Ask(program, "click", " 100 50");
+    }
 }
 
 static void Advance(Program* program, mwinContext* context)
@@ -444,7 +472,7 @@ static void Advance(Program* program, mwinContext* context)
     {
         AdvancePointer(program, context);
     }
-    else if (program->phase <= phasePen)
+    else if (program->phase <= phasePenLeft)
     {
         AdvanceContacts(program);
     }

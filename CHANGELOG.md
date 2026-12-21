@@ -7,11 +7,19 @@ may change the API, the ABI and the behavior.
 
 ## [0.17.3](https://github.com/Rawframe-Project/maul-window/compare/v0.17.2...v0.17.3) (2026-12-21)
 
-
 ### Fixed
 
-* **win32:** lift a pen Windows takes while it is down ([#626](https://github.com/Rawframe-Project/maul-window/issues/626)) ([e519c0a](https://github.com/Rawframe-Project/maul-window/commit/e519c0a26e21c28c5308eecfd3a8470a3587fb74))
-* **x11:** keep a pen's contact when the devices are read again ([#623](https://github.com/Rawframe-Project/maul-window/issues/623)) ([d68fd62](https://github.com/Rawframe-Project/maul-window/commit/d68fd62a79e6f01b086d35bbb843e66ebff387c9))
+- Windows: a pen that Windows takes from the window while it is down
+  posts `mwin_eventPenButtonUp` if its barrel button is held, then
+  `mwin_eventPenUp` where it last was. Before, nothing said that it was
+  taken, and the program saw the pen down until its next contact. A
+  pen's pressure is held from 0 to 1 and its tilts within 90 degrees
+  ([#626](https://github.com/Rawframe-Project/maul-window/pull/626)).
+- X11: a pen that is down when an input device comes or goes stays
+  down, with its barrel button and its last pressure and tilt. Before,
+  a stroke under way went on as a hover with no pressure until it
+  lifted
+  ([#623](https://github.com/Rawframe-Project/maul-window/pull/623)).
 
 ## [0.17.2](https://github.com/Rawframe-Project/maul-window/compare/v0.17.1...v0.17.2) (2026-12-05)
 

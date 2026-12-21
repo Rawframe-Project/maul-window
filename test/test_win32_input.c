@@ -9,10 +9,10 @@
 // a key and buttons handled late stamped with the time they were sent,
 // a key whose own time is older than the one before it stamped no
 // earlier, the pointer entering and moving, a double click, buttons held
-// together and the mouse let go after them, the wheel, cursor shapes, a
-// cursor made from images and its end, a hidden and confined cursor (its
-// clip following the window and the focus), and a captured one with raw
-// motion.
+// together and the mouse let go after them, a button whose capture is
+// taken while it is held, the wheel, cursor shapes, a cursor made from
+// images and its end, a hidden and confined cursor (its clip following
+// the window and the focus), and a captured one with raw motion.
 
 #include "test_harness.h"
 
@@ -50,6 +50,7 @@ typedef enum Phase
     phasePointer,
     phaseClicks,
     phaseButtons,
+    phaseHeld,
     phaseWheel,
     phaseShape,
     phaseImage,
@@ -228,6 +229,8 @@ static bool Ready(const Program* program)
         return Find(program, mwin_eventButtonUp, 1) != nullptr;
     case phaseButtons:
         return Find(program, mwin_eventButtonUp, 1) != nullptr;
+    case phaseHeld:
+        return Find(program, mwin_eventButtonDown, 0) != nullptr;
     case phaseWheel:
         return Find(program, mwin_eventWheel, 0) != nullptr;
     case phaseRaw:
@@ -334,10 +337,21 @@ static void AdvancePointer(Program* program)
                   right->timeNs < program->sentNs + (uint64_t)LATE_MS * 1000000u / 2u,
               "a button handled late carries the time it was sent");
         CHECK(GetCapture() == nullptr, "the mouse let go once both are up");
-        Mouse(MOUSEEVENTF_WHEEL, 0, 0, WHEEL_DELTA);
+        Mouse(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0);
         break;
     }
+    case phaseHeld:
+        // As another window or a menu takes the mouse; the release still
+        // reaches the window here, before the wheel.
+        CHECK(GetCapture() == program->hwnd && ReleaseCapture(), "the held mouse taken");
+        Mouse(MOUSEEVENTF_RIGHTUP, 0, 0, 0);
+        Mouse(MOUSEEVENTF_WHEEL, 0, 0, WHEEL_DELTA);
+        break;
     case phaseWheel:
+        CHECK(Find(program, mwin_eventInputStateReset, 0) != nullptr &&
+                  Find(program, mwin_eventInputStateReset, 1) == nullptr &&
+                  Find(program, mwin_eventButtonUp, 0) == nullptr,
+              "a button whose capture is taken: one reset, and no release after it");
         CHECK(Find(program, mwin_eventWheel, 0)->data.wheel.y == 1.0f,
               "a detent away from the user");
         break;

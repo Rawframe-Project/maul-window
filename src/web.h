@@ -107,7 +107,8 @@ typedef enum mwinWebRecordKind
     mwin_webMotion = 14,
     // A touch: code an mwinWebContact, extra its id, x, y, z pressure.
     mwin_webTouch = 15,
-    // A pen: extra its mwinPenFlags, x, y, z pressure, w and v its tilt.
+    // A pen: code mwin_webMoved, or mwin_webLeft where it left the
+    // canvas, extra its mwinPenFlags, x, y, z pressure, w and v its tilt.
     mwin_webPen = 16,
     // The pointer was locked (code 1) or let go.
     mwin_webLock = 17,

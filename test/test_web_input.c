@@ -9,7 +9,7 @@
 // moving, a double click, a chord of two buttons, a button pressed off the canvas and let go over
 // it, one held as the browser takes the mouse, the wheel, cursor shapes, a cursor made from
 // images and let go when destroyed, a hidden cursor, no confinement, a touch, a pen, one that comes
-// and leaves pressed, and a captured cursor with raw motion after a click.
+// and leaves pressed, and a captured cursor with raw motion and a chord after a click.
 
 #include "cursor_images.h"
 #include "test_harness.h"
@@ -51,6 +51,7 @@ typedef enum Phase
     phaseClick,
     phaseCapture,
     phaseRaw,
+    phaseRawChord,
     phaseRelease,
     phaseDone,
 } Phase;
@@ -173,6 +174,7 @@ static bool Ready(const Program* program)
         return Find(program, mwin_eventCursorMoved, 0) != nullptr;
     case phaseClicks:
     case phaseChord:
+    case phaseRawChord:
         return Find(program, mwin_eventButtonUp, 1) != nullptr;
     case phaseHeld:
         return Find(program, mwin_eventButtonDown, 0) != nullptr;
@@ -399,6 +401,26 @@ static void AdvanceCapture(Program* program, mwinContext* context)
         CHECK(delta->data.delta.x == 10.0f && delta->data.delta.y == -5.0f &&
                   Find(program, mwin_eventCursorMoved, 0) == nullptr,
               "raw motion while captured, no cursor");
+        // Aiming with the right button, firing with the left.
+        Ask(program, "press", "right");
+        Ask(program, "press", "left");
+        Ask(program, "release", "left");
+        Ask(program, "release", "right");
+        break;
+    }
+    case phaseRawChord:
+    {
+        const mwinEvent* aimed = Find(program, mwin_eventButtonDown, 0);
+        const mwinEvent* fired = Find(program, mwin_eventButtonDown, 1);
+        const mwinEvent* letGo = Find(program, mwin_eventButtonUp, 0);
+        const mwinEvent* last = Find(program, mwin_eventButtonUp, 1);
+        CHECK(aimed != nullptr && fired != nullptr && aimed < fired && fired < letGo &&
+                  aimed->data.pointer.button == mwin_mouseButtonRight &&
+                  fired->data.pointer.button == mwin_mouseButtonLeft &&
+                  letGo->data.pointer.button == mwin_mouseButtonLeft &&
+                  last->data.pointer.button == mwin_mouseButtonRight &&
+                  Find(program, mwin_eventCursorMoved, 0) == nullptr,
+              "a chord while captured: left pressed and let go while right is held");
         CHECK(mwinWindow_RequestCursorMode(context, program->window, mwin_cursorVisible, nullptr) ==
                   mwin_success,
               "release");

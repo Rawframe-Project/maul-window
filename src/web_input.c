@@ -141,11 +141,13 @@ EM_JS(void, mwinPageWatchPointer, (const mwinContext* context, uint32_t slot), {
     // The DOM's buttons (left, middle, right, back, forward) as mwinMouseButton.
     const buttonOf = button => [1, 3, 2, 4, 5][button] || 0;
     const mouse = (e, phase, x, y) => {
-        if (phase === 0 && document.pointerLockElement === canvas) {
+        // Locked, a move is its motion alone, none where only a button
+        // changed.
+        if (phase !== 0 || document.pointerLockElement !== canvas) {
+            push(12, slot, phase, x, y, buttonOf(e.button), 0, 0, 0, modifiers(e));
+        } else if (e.movementX !== 0 || e.movementY !== 0) {
             push(14, slot, 0, e.movementX, e.movementY);
-            return;
         }
-        push(12, slot, phase, x, y, buttonOf(e.button), 0, 0, 0, modifiers(e));
         // A button pressed or let go while another is held moves.
         if (phase === 0 && e.button >= 0) {
             const held = (e.buttons & [1, 4, 2, 8, 16][e.button]) !== 0;
@@ -156,7 +158,9 @@ EM_JS(void, mwinPageWatchPointer, (const mwinContext* context, uint32_t slot), {
         const box = canvas.getBoundingClientRect();
         const x = e.clientX - box.left - canvas.clientLeft;
         const y = e.clientY - box.top - canvas.clientTop;
-        if (phase === 3 && e.pointerType !== 'touch') {
+        // Under a pointer lock every event comes here already, and asking
+        // for a capture throws.
+        if (phase === 3 && e.pointerType !== 'touch' && document.pointerLockElement === null) {
             canvas.setPointerCapture(e.pointerId);
         }
         if (e.pointerType === 'mouse') {

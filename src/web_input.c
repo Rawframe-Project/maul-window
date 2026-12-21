@@ -273,11 +273,31 @@ static void OnText(mwinWebPlatform* platform, uint32_t slot, const mwinWebRecord
     Post(platform, slot, &event, record->timeMs);
 }
 
+// The browser took the mouse, for a drag of the page's: the releases of
+// the buttons still held will not come.
+static void OnMouseTaken(mwinWebPlatform* platform, uint32_t slot, double timeMs)
+{
+    mwinWebWindow* window = &platform->windows[slot];
+    if (window->buttons != 0)
+    {
+        window->buttons = 0;
+        mwinEvent reset = {.kind = mwin_eventInputStateReset};
+        Post(platform, slot, &reset, timeMs);
+    }
+}
+
+// The mouse. A release of a button not held, one pressed elsewhere on the
+// page or forgotten with a reset, posts nothing.
 static void OnMouse(mwinWebPlatform* platform, uint32_t slot, const mwinWebRecord* record)
 {
     static const mwinEventKind types[] = {mwin_eventCursorMoved, mwin_eventCursorEntered,
                                           mwin_eventCursorLeft, mwin_eventButtonDown,
                                           mwin_eventButtonUp};
+    if (record->code == mwin_webTaken)
+    {
+        OnMouseTaken(platform, slot, record->timeMs);
+        return;
+    }
     if (record->code < mwin_webMoved || record->code > mwin_webReleased)
     {
         return;
@@ -297,6 +317,10 @@ static void OnMouse(mwinWebPlatform* platform, uint32_t slot, const mwinWebRecor
         window->buttons |= mwinMouseBit(button);
         (void)mwinCountClick(&window->clickCounter, button, position,
                              mwinWebNanoseconds(record->timeMs));
+    }
+    else if ((window->buttons & mwinMouseBit(button)) == 0)
+    {
+        return;
     }
     else
     {

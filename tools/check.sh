@@ -2,18 +2,19 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Sirac Ozmen
 #
-# The checks, in three tiers. Each tier includes the one before it.
+# The checks, in four tiers. Each tier includes the one before it.
 #
-#   tools/check.sh changed   the files changed against origin/main: the
-#                            source and test hygiene rules, formatting, the
-#                            documentation checks, clang-tidy in Release
+#   tools/check.sh quick     the source and test hygiene rules, the
+#                            documentation checks, and the format of the
+#                            files changed against origin/main. Builds
+#                            nothing; the pre-push hook runs it.
+#   tools/check.sh changed   also, for those files, clang-tidy in Release
 #                            and in Debug on the changed library sources
 #                            (on all of them when a library header
 #                            changed), and in the linux-clang-20-asan
 #                            preset the tests the changes reach,
 #                            integration tests left out. Under two
-#                            minutes on built trees; run it before every
-#                            push.
+#                            minutes on built trees.
 #   tools/check.sh pr        what the pull request check runs on Linux:
 #                            every rule, the generated tables, the
 #                            documentation site, clang-tidy, the whole
@@ -36,9 +37,9 @@ set -euo pipefail
 
 tier=${1:-changed}
 case "$tier" in
-changed | pr | full) ;;
+quick | changed | pr | full) ;;
 *)
-    echo "usage: tools/check.sh [changed|pr|full]" >&2
+    echo "usage: tools/check.sh [quick|changed|pr|full]" >&2
     exit 2
     ;;
 esac
@@ -147,7 +148,7 @@ all_c_files() {
         'samples/*.[ch]' | grep -v -E '^(tools/gamepaddb|tools/androidkeys)/'
 }
 
-if [ "$tier" = changed ]; then
+if [ "$tier" = quick ] || [ "$tier" = changed ]; then
     base=$(git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
     mapfile -t changed < <({
         git diff --name-only "$base"
@@ -158,10 +159,6 @@ if [ "$tier" = changed ]; then
         exit 0
     fi
     source_checks
-    ios_scripts='^tools/(run_ios_app|warm_ios_simulator|test_run_ios_app)\.sh$'
-    if printf '%s\n' "${changed[@]}" | grep -q -E "$ios_scripts"; then
-        ios_runner_checks
-    fi
     mapfile -t c_files < <(printf '%s\n' "${changed[@]}" | grep -E '\.[chm]$' |
         grep -v -E '^(src/generated|tools/gamepaddb|tools/androidkeys)/' || true)
     present=()
@@ -169,6 +166,11 @@ if [ "$tier" = changed ]; then
     if [ ${#present[@]} -gt 0 ]; then
         step "clang-format on ${#present[@]} changed files"
         clang-format --dry-run -Werror "${present[@]}"
+    fi
+    [ "$tier" = changed ] || exit 0
+    ios_scripts='^tools/(run_ios_app|warm_ios_simulator|test_run_ios_app)\.sh$'
+    if printf '%s\n' "${changed[@]}" | grep -q -E "$ios_scripts"; then
+        ios_runner_checks
     fi
     # A changed header of the library's reaches sources that did not
     # change, so it checks them all.

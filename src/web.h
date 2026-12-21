@@ -153,6 +153,7 @@ typedef enum mwinWebMouse
     mwin_webLeft = 2,
     mwin_webPressed = 3,
     mwin_webReleased = 4,
+    mwin_webTaken = 5,
 } mwinWebMouse;
 
 typedef enum mwinWebContact

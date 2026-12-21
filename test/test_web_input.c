@@ -6,7 +6,8 @@
 // asks: a captured cursor refused before any gesture, keys with their
 // codes, meanings and text, Shift, a repeat, a
 // named key, a key another script gives a lone surrogate typing U+FFFD, the pointer entering and
-// moving, a double click, a chord of two buttons, the wheel, cursor shapes, a cursor made from
+// moving, a double click, a chord of two buttons, a button pressed off the canvas and let go over
+// it, one held as the browser takes the mouse, the wheel, cursor shapes, a cursor made from
 // images and let go when destroyed, a hidden cursor, no confinement, a touch, a pen, one that comes
 // and leaves pressed, and a captured cursor with raw motion after a click.
 
@@ -35,6 +36,8 @@ typedef enum Phase
     phasePointer,
     phaseClicks,
     phaseChord,
+    phaseStray,
+    phaseHeld,
     phaseWheel,
     phaseShape,
     phaseImage,
@@ -79,6 +82,13 @@ EM_JS(void, PressLone, (const char* selector), {
     for (const type of ['keydown', 'keyup']) {
         canvas.dispatchEvent(new KeyboardEvent(type, {code: 'KeyA', key, bubbles: true}));
     }
+});
+
+// Tells the canvas that the browser took the mouse, as it does when a
+// drag of the page's begins.
+EM_JS(void, TakeMouse, (const char* selector), {
+    document.querySelector(UTF8ToString(selector))
+        .dispatchEvent(new PointerEvent('pointercancel', {pointerType: 'mouse'}));
 });
 
 EM_JS(bool, CursorIs, (const char* selector, const char* cursor), {
@@ -164,6 +174,9 @@ static bool Ready(const Program* program)
     case phaseClicks:
     case phaseChord:
         return Find(program, mwin_eventButtonUp, 1) != nullptr;
+    case phaseHeld:
+        return Find(program, mwin_eventButtonDown, 0) != nullptr;
+    case phaseStray:
     case phaseWheel:
         return Find(program, mwin_eventWheel, 0) != nullptr;
     case phaseTouch:
@@ -279,12 +292,33 @@ static void AdvancePointer(Program* program, mwinContext* context)
                   second < letGo && letGo->data.pointer.button == mwin_mouseButtonRight &&
                   last->data.pointer.button == mwin_mouseButtonLeft,
               "a chord: right pressed and let go while left is held");
-        // The protocol's deltas are in device pixels: 200 at the runner's
-        // ratio of 2 is 100 CSS pixels, a detent.
+        // The wheel turns last, once the release was handled.
+        Ask(program, "move", " 600 400");
+        Ask(program, "press", "left");
+        Ask(program, "move", " 100 50");
+        Ask(program, "release", "left");
         Ask(program, "wheel", "0 200");
         break;
     }
+    case phaseStray:
+        CHECK(Find(program, mwin_eventCursorMoved, 0) != nullptr &&
+                  Find(program, mwin_eventButtonDown, 0) == nullptr &&
+                  Find(program, mwin_eventButtonUp, 0) == nullptr,
+              "a button pressed off the canvas, let go over it: no release");
+        Ask(program, "press", "left");
+        break;
+    case phaseHeld:
+        TakeMouse(program->selector);
+        // The protocol's deltas are in device pixels: 200 at the runner's
+        // ratio of 2 is 100 CSS pixels, a detent.
+        Ask(program, "release", "left");
+        Ask(program, "wheel", "0 200");
+        break;
     case phaseWheel:
+        CHECK(Find(program, mwin_eventInputStateReset, 0) != nullptr &&
+                  Find(program, mwin_eventInputStateReset, 1) == nullptr &&
+                  Find(program, mwin_eventButtonUp, 0) == nullptr,
+              "a button held as the mouse is taken: one reset, and no release after it");
         CHECK(Find(program, mwin_eventWheel, 0)->data.wheel.y == -1.0f &&
                   Find(program, mwin_eventWheel, 0)->data.wheel.x == 0.0f,
               "a detent toward the user");

@@ -8,7 +8,9 @@
 // cancelled with its id and never lifted; and a pen hovering, its barrel
 // button, down with pressure and tilt, and up; and a pen Windows takes
 // while it is down with its barrel button held, its button let go and
-// its tip lifted once. Where Windows injects neither (wine),
+// its tip lifted once; a pen lifted with its button held, which keeps it
+// whatever becomes of the capture, until it hovers off the window; and
+// one drawn off the window and lifted there. Where Windows injects neither (wine),
 // the test is skipped (exit status 77). Injection now and then loses a
 // gesture, the first after a window shows most of all, so a gesture
 // that brings nothing is sent again.
@@ -47,6 +49,9 @@ typedef enum Phase
     phasePen,
     phasePenDown,
     phasePenTaken,
+    phasePenLifted,
+    phasePenLeft,
+    phasePenDrawnOff,
     phaseDone,
 } Phase;
 
@@ -199,6 +204,15 @@ static bool Pen(const Program* program, LONG x, LONG y, POINTER_FLAGS flags, PEN
     return taken;
 }
 
+// A place of the screen off the window, from the client area's top left:
+// the window is at the screen's top left corner, and smaller than it.
+static POINT OffWindow(const Program* program)
+{
+    POINT point = {GetSystemMetrics(SM_CXSCREEN) - 8, 150};
+    ScreenToClient(program->hwnd, &point);
+    return point;
+}
+
 // The pen hovering with its barrel button held, then down.
 static bool PenDown(const Program* program)
 {
@@ -220,6 +234,8 @@ static void PenUp(const Program* program)
 static void SendGesture(Program* program)
 {
     const POINTER_FLAGS contact = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
+    const POINTER_FLAGS hover = POINTER_FLAG_INRANGE | POINTER_FLAG_UPDATE;
+    const POINT off = OffWindow(program);
     program->count = 0;
     program->sentMs = GetTickCount64();
     if (program->phase == phaseTouch)
@@ -252,6 +268,27 @@ static void SendGesture(Program* program)
         s_penPointer = 0;
         (void)PenDown(program);
     }
+    else if (program->phase == phasePenLifted)
+    {
+        // Lifted with its button held, still over the window, with the
+        // message that would end its capture.
+        (void)PenDown(program);
+        (void)Pen(program, 200, 150, POINTER_FLAG_UP | POINTER_FLAG_INRANGE, PEN_FLAG_BARREL);
+        SendMessageW(program->hwnd, WM_POINTERCAPTURECHANGED, MAKEWPARAM((WORD)s_penPointer, 0), 0);
+        (void)Pen(program, 200, 150, hover, PEN_FLAG_BARREL);
+    }
+    else if (program->phase == phasePenLeft)
+    {
+        (void)Pen(program, 200, 150, hover, PEN_FLAG_BARREL);
+        (void)Pen(program, off.x, off.y, hover, PEN_FLAG_BARREL);
+    }
+    else if (program->phase == phasePenDrawnOff)
+    {
+        (void)PenDown(program);
+        (void)Pen(program, off.x, off.y, POINTER_FLAG_UPDATE | contact, PEN_FLAG_BARREL);
+        (void)Pen(program, off.x, off.y, POINTER_FLAG_UP | POINTER_FLAG_INRANGE, PEN_FLAG_BARREL);
+        (void)Pen(program, off.x, off.y, hover, PEN_FLAG_BARREL);
+    }
     else
     {
         // Windows takes the pen from the window while it is down with its
@@ -282,6 +319,13 @@ static bool Ready(const Program* program)
         // Long enough for every record of the message to be read; the
         // pen stays down in Windows until then.
         return GetTickCount64() - program->sentMs > SETTLE_MS;
+    case phasePenLifted:
+    case phasePenDrawnOff:
+        // Long enough for a release or a second one to arrive.
+        return Find(program, mwin_eventPenUp) != nullptr &&
+               GetTickCount64() - program->sentMs > SETTLE_MS;
+    case phasePenLeft:
+        return Find(program, mwin_eventPenButtonUp) != nullptr;
     default:
         return Find(program, mwin_eventPenUp) != nullptr;
     }
@@ -336,6 +380,17 @@ static void CheckPenTaken(const Program* program)
           "the pen lifted and its button let go once");
 }
 
+static void CheckPenDrawnOff(const Program* program)
+{
+    const mwinEvent* up = Find(program, mwin_eventPenUp);
+    CHECK(Count(program, mwin_eventPenDown) == 1 && Count(program, mwin_eventPenUp) == 1 &&
+              up->data.pen.flags == 0,
+          "a pen drawn off the window lifts there once, holding nothing");
+    CHECK(Count(program, mwin_eventPenButtonDown) == 1 &&
+              Count(program, mwin_eventPenButtonUp) == 1,
+          "and its button is let go once");
+}
+
 static void Advance(Program* program, mwinContext* context)
 {
     if (program->phase == phaseCreate)
@@ -344,8 +399,9 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(mwinWindow_GetNativeHandles(context, program->window, &handles) == mwin_success,
               "the window's HWND");
         program->hwnd = handles.handles.win32.hwnd;
-        // Nothing of the desktop's may cover the points touched.
-        SetWindowPos(program->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        // Nothing of the desktop's may cover the points touched, and the
+        // screen has room beside the window.
+        SetWindowPos(program->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE);
     }
     else if (program->phase == phaseTouch)
     {
@@ -372,6 +428,25 @@ static void Advance(Program* program, mwinContext* context)
     else if (program->phase == phasePenTaken)
     {
         CheckPenTaken(program);
+        PenUp(program);
+    }
+    else if (program->phase == phasePenLifted)
+    {
+        CHECK(Find(program, mwin_eventPenUp)->data.pen.flags == mwin_penBarrel &&
+                  Find(program, mwin_eventPenButtonUp) == nullptr &&
+                  Count(program, mwin_eventPenButtonDown) == 1,
+              "a pen lifted over the window with its button held keeps it");
+    }
+    else if (program->phase == phasePenLeft)
+    {
+        CHECK(Find(program, mwin_eventPenButtonUp)->data.pen.flags == 0 &&
+                  At(program, Find(program, mwin_eventPenButtonUp)->data.pen.position, 200.0f,
+                     150.0f),
+              "a pen that hovers off the window lets go of its button where it was");
+    }
+    else if (program->phase == phasePenDrawnOff)
+    {
+        CheckPenDrawnOff(program);
         PenUp(program);
     }
     program->phase += 1;

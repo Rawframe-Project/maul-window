@@ -117,8 +117,17 @@ static void PostPen(mwinWin32Window* window, mwinEventKind type, const mwinPenEv
     Post(window, &event);
 }
 
+// Whether a place on the screen is in the window's client area.
+MWIN_NODISCARD static bool InClient(const mwinWin32Window* window, POINT point)
+{
+    RECT client;
+    return ScreenToClient(window->hwnd, &point) && GetClientRect(window->hwnd, &client) &&
+           PtInRect(&client, point);
+}
+
 // A pen: its barrel button's changes, then where it is, down or up as
-// its contact changes.
+// its contact changes. One lifted past the client area has left it, and
+// lets go of its barrel button there.
 static void OnPen(mwinWin32Window* window, UINT32 id)
 {
     POINTER_PEN_INFO info;
@@ -129,6 +138,10 @@ static void OnPen(mwinWin32Window* window, UINT32 id)
     uint64_t timeNs = TimeOf(window, &info.pointerInfo);
     mwinPenFlags flags = PenFlagsOf(&info);
     bool contact = (flags & mwin_penContact) != 0;
+    if (!contact && !InClient(window, info.pointerInfo.ptPixelLocation))
+    {
+        flags &= (mwinPenFlags)~mwin_penBarrel;
+    }
     mwinPenEvent pen = {0};
     pen.position = PositionOf(window, info.pointerInfo.ptPixelLocation);
     // Without a measure, the pen presses fully or not at all.
@@ -154,30 +167,57 @@ static void OnPen(mwinWin32Window* window, UINT32 id)
     PostPen(window, type, &pen, timeNs);
 }
 
-// A pen Windows takes from the window: its messages stop here, so its
-// barrel button is let go of and its tip lifted where they are held.
-static void TakePen(mwinWin32Window* window, uint64_t timeNs)
+// Lets go of the pen's barrel button, where the pen was last.
+static void ReleaseBarrel(mwinWin32Window* window, uint64_t timeNs)
 {
-    mwinPenEvent pen = {.position = window->penPosition, .flags = window->penFlags};
-    if ((pen.flags & mwin_penBarrel) != 0)
+    if ((window->penFlags & mwin_penBarrel) == 0)
     {
-        pen.flags &= (mwinPenFlags)~mwin_penBarrel;
-        pen.button = mwin_penButtonBarrel;
-        PostPen(window, mwin_eventPenButtonUp, &pen, timeNs);
-        pen.button = mwin_penButtonNone;
+        return;
     }
-    if ((pen.flags & mwin_penContact) != 0)
+    window->penFlags &= (mwinPenFlags)~mwin_penBarrel;
+    mwinPenEvent pen = {
+        .position = window->penPosition, .flags = window->penFlags, .button = mwin_penButtonBarrel};
+    PostPen(window, mwin_eventPenButtonUp, &pen, timeNs);
+}
+
+// Windows took a touch or a pen still down: it will not come up here. A
+// pen is captured only while it is down, so the end of its capture says
+// nothing of one that hovers. Windows may send the message rather than
+// post it, so its time is the one it is handled at.
+static void OnCaptureLost(mwinWin32Window* window, POINTER_INPUT_TYPE type, UINT32 id)
+{
+    uint64_t timeNs = mwinWin32InputTime(window->platform, mwinWin32Now());
+    int slot = type == PT_TOUCH && id != 0 ? TouchSlot(window, id) : -1;
+    if (slot >= 0)
     {
-        pen.flags &= (mwinPenFlags)~mwin_penContact;
+        window->touches[slot] = 0;
+        PostTouch(window, mwin_eventTouchCancelled, id, (mwinPosition){0.0f, 0.0f}, -1.0f, timeNs);
+    }
+    if (type == PT_PEN && (window->penFlags & mwin_penContact) != 0)
+    {
+        ReleaseBarrel(window, timeNs);
+        window->penFlags &= (mwinPenFlags)~mwin_penContact;
+        mwinPenEvent pen = {.position = window->penPosition, .flags = window->penFlags};
         PostPen(window, mwin_eventPenUp, &pen, timeNs);
     }
-    window->penFlags = pen.flags;
+}
+
+// A pen that hovers past the client area, out of range or onto the
+// frame: the release of its barrel button would not be told here. One
+// that is down is captured, and its messages go on.
+static void OnPenLeft(mwinWin32Window* window)
+{
+    if ((window->penFlags & mwin_penContact) == 0)
+    {
+        ReleaseBarrel(window, mwinWin32InputTime(window->platform, mwinWin32MessageTime()));
+    }
 }
 
 bool mwinWin32HandlePointer(mwinWin32Window* window, UINT message, WPARAM wParam)
 {
     if (message != WM_POINTERDOWN && message != WM_POINTERUPDATE && message != WM_POINTERUP &&
-        message != WM_POINTERCAPTURECHANGED)
+        message != WM_POINTERCAPTURECHANGED && message != WM_POINTERLEAVE &&
+        message != WM_NCPOINTERUPDATE)
     {
         return false;
     }
@@ -187,23 +227,18 @@ bool mwinWin32HandlePointer(mwinWin32Window* window, UINT message, WPARAM wParam
     {
         return false;
     }
-    if (message == WM_POINTERCAPTURECHANGED)
+    if (message == WM_POINTERLEAVE || message == WM_NCPOINTERUPDATE)
     {
-        // Windows took a touch or a pen still down: it will not come up
-        // here. A message Windows may send rather than post: the time it
-        // is handled.
-        uint64_t timeNs = mwinWin32InputTime(window->platform, mwinWin32Now());
-        int slot = type == PT_TOUCH && id != 0 ? TouchSlot(window, id) : -1;
-        if (slot >= 0)
-        {
-            window->touches[slot] = 0;
-            PostTouch(window, mwin_eventTouchCancelled, id, (mwinPosition){0.0f, 0.0f}, -1.0f,
-                      timeNs);
-        }
         if (type == PT_PEN)
         {
-            TakePen(window, timeNs);
+            OnPenLeft(window);
         }
+        // The frame's own handling of the pointer goes on.
+        return false;
+    }
+    if (message == WM_POINTERCAPTURECHANGED)
+    {
+        OnCaptureLost(window, type, id);
         return true;
     }
     if (type == PT_TOUCH)

@@ -413,9 +413,10 @@ MWIN_NODISCARD static bool HandleWindowMessage(mwinWin32Window* window, UINT mes
         }
         return true;
     case WM_SHOWWINDOW:
-        // Windows drops what a hidden window showed, the program's picture
-        // too, so all of it is painted again when it shows.
-        window->painted = (SIZE){0, 0};
+        // Windows drops what a window showed as it hides, the program's
+        // picture too, so all of it is painted when it shows again. One
+        // that shows already may be told so again, and keeps its picture.
+        window->painted = wParam != 0 ? window->painted : (SIZE){0, 0};
         PostType(window, wParam != 0 ? mwin_eventShown : mwin_eventHidden);
         return true;
     case WM_DPICHANGED:

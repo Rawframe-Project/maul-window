@@ -813,6 +813,9 @@ if(MAUL_WINDOW_BUILD_TESTS)
         target_link_libraries(test_win32 PRIVATE user32 shcore dwmapi)
         # hygiene: exit 77 is a missing platform, and CI fails any skipped test
         set_tests_properties(win32 PROPERTIES SKIP_RETURN_CODE 77)
+        # Reads the window's pixels from the screen.
+        maul_add_test(win32_background)
+        target_link_libraries(test_win32_background PRIVATE user32 gdi32)
         # Drives the desktop through SendInput.
         maul_add_test(win32_input)
         target_link_libraries(test_win32_input PRIVATE user32)
@@ -885,12 +888,12 @@ if(MAUL_WINDOW_BUILD_TESTS)
         # The accessibility root handed to UI Automation.
         maul_add_test(win32_accessibility)
         target_link_libraries(test_win32_accessibility PRIVATE user32 ole32 oleaut32 uuid)
-        set_tests_properties(win32 win32_input win32_pointer win32_ime win32_system
+        set_tests_properties(win32 win32_background win32_input win32_pointer win32_ime win32_system
                              win32_clipboard win32_drop win32_services win32_dialog win32_owned
                              win32_chrome win32_touch_keyboard win32_message_box
                              win32_window_props
                              PROPERTIES RESOURCE_LOCK desktop)
-        mwin_integration_tests(win32 win32_input win32_pointer win32_ime win32_system
+        mwin_integration_tests(win32 win32_background win32_input win32_pointer win32_ime win32_system
                                win32_clipboard win32_services win32_dialog win32_owned
                                win32_chrome win32_message_box win32_window_props win32_icon
                                win32_class_icon win32_accessibility)

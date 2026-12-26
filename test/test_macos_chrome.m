@@ -222,6 +222,10 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         mwinWindow_GetNativeHandles(context, program->window, &handles) == mwin_success)
     {
         program->host = ((NSView*)handles.handles.apple.view).window;
+        CGColorRef background = program->host.contentView.layer.backgroundColor;
+        CHECK(background != nil &&
+                  CGColorEqualToColor(background, CGColorGetConstantColor(kCGColorBlack)),
+              "a window black before its first picture");
     }
     if (Ready(program))
     {

@@ -5,6 +5,40 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.17.4](https://github.com/Rawframe-Project/maul-window/compare/v0.17.3...v0.17.4) (2026-12-26)
+
+### Fixed
+
+- Windows and macOS: a new window is black until the program's first
+  picture, as on X11 and iOS. Before, Windows showed it white and macOS
+  in the system's window color, a flash before a game's first picture.
+  On Windows a hidden window shown again and what a larger size adds
+  are black too, where leftovers showed
+  ([#646](https://github.com/Rawframe-Project/maul-window/pull/646)).
+- Web: mouse buttons reach the program while the cursor is captured.
+  Before, no press did: the page failed as it asked for a pointer
+  capture under the lock, and a second button pressed or let go while
+  another was held was taken as motion
+  ([#640](https://github.com/Rawframe-Project/maul-window/pull/640)).
+- Web: a mouse button pressed elsewhere on the page and let go over the
+  canvas posts nothing, and one held when the browser takes the mouse
+  is forgotten with `mwin_eventInputStateReset`. Before, the first
+  posted a release with no press, and the second stayed held
+  ([#638](https://github.com/Rawframe-Project/maul-window/pull/638)).
+- Web: a pen that comes over the canvas already pressed lets go of its
+  barrel button and lifts as it leaves. Before, it stayed down until it
+  next came over the canvas
+  ([#632](https://github.com/Rawframe-Project/maul-window/pull/632)).
+- Windows: when a menu, a drag or another window takes the mouse while
+  a button is held, `mwin_eventInputStateReset` follows, and a later
+  release of that button posts nothing. Before, the button stayed held
+  with no word of it
+  ([#637](https://github.com/Rawframe-Project/maul-window/pull/637)).
+- Windows: a pen that hovers off the client area, or is lifted past it,
+  lets go of its barrel button there. Before, the button stayed held
+  until the pen next hovered over the window
+  ([#637](https://github.com/Rawframe-Project/maul-window/pull/637)).
+
 ## [0.17.3](https://github.com/Rawframe-Project/maul-window/compare/v0.17.2...v0.17.3) (2026-12-21)
 
 ### Fixed

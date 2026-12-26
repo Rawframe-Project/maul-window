@@ -6,6 +6,8 @@
 
 The def (`mwinDefaultWindowDef`) gives the title, the logical size, the mode (windowed, borderless full screen, minimized, maximized), visibility and the style bits: resizable, decorated, always on top and custom chrome. On the web it may also name an existing canvas by a CSS selector (`canvas`, `canvasLength`); otherwise the library makes one.
 
+A window shown before the program presents its first picture is black on Windows, X11, macOS and iOS. On Wayland it does not appear until then, and on the web the page behind the canvas shows through. A program that wants no empty window makes it hidden (`visible` false), sets up its renderer, and asks for it to be shown (`mwinWindow_RequestVisible`) right before it presents.
+
 `mwinDestroyWindow` is immediate: the id is stale at once, before the window's blocks reach the allocator's free function, so a getter called from there answers `mwin_errorStale`; the window's requests in flight complete as cancelled, its waiting notifications are dropped, and `mwin_eventWindowDestroyed` follows. Destroying a window destroys the windows it owns first.
 
 Nothing closes a window by itself. The close button sends `mwin_eventCloseRequested`, and the program destroys the window or does not. On Android the Back key and gesture send the same record, so a program goes back a screen or ends.

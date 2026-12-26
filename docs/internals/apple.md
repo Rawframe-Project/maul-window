@@ -1,6 +1,6 @@
 # Apple
 
-The macOS and iOS backends are Objective-C compiled with manual retain and release (`-fno-objc-arc`) at the library's C23 level, as Maul RHI's Metal driver is; only the backends' files are Objective-C and the core stays C. Each window's view is backed by a `CAMetalLayer`, which the native handles give for a GPU layer. What both share lives in the `apple_*` files: the preferred languages, the clipboard's types, the pads and their motors, and converting UTF-16 indexes to UTF-8 offsets for compositions.
+The macOS and iOS backends are Objective-C compiled with manual retain and release (`-fno-objc-arc`) at the library's C23 level, as Maul RHI's Metal driver is; only the backends' files are Objective-C and the core stays C. Each window's view is backed by a `CAMetalLayer`, which the native handles give for a GPU layer. A window's background is black, which shows until the layer has a picture. What both share lives in the `apple_*` files: the preferred languages, the clipboard's types, the pads and their motors, and converting UTF-16 indexes to UTF-8 offsets for compositions.
 
 ## macOS
 

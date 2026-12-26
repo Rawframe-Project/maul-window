@@ -3,8 +3,9 @@
 //
 // What a window shows on Windows before the program draws, read from the
 // screen (a CI runner's desktop): a window made hidden and shown later is
-// black, a picture the program drew stays when Windows asks for the
-// background again, and a larger size adds black beside the picture.
+// black, and is again once hidden and shown; a picture the program drew
+// stays when Windows asks for the background again and when the window is
+// minimized and restored; and a larger size adds black beside it.
 
 #include "test_harness.h"
 
@@ -21,6 +22,10 @@ typedef enum Phase
 {
     phaseCreate,
     phaseShown,
+    phaseHidden,
+    phaseShownAgain,
+    phaseMinimized,
+    phaseRestored,
     phaseLarger,
     phaseDone,
 } Phase;
@@ -78,15 +83,49 @@ static void Draw(HWND hwnd)
     ReleaseDC(hwnd, device);
 }
 
-static void CheckShown(HWND hwnd)
+// The corners and the middle of the first size.
+static const POINT s_places[] = {{0, 0}, {200, 150}, {399, 299}};
+
+static void CheckPicture(HWND hwnd)
 {
-    static const POINT places[] = {{0, 0}, {200, 150}, {399, 299}};
-    CHECK(Shows(hwnd, places, 3, RGB(0, 0, 0)), "a window shown later black before its picture");
     Draw(hwnd);
     CHECK(RedrawWindow(hwnd, nullptr, nullptr,
                        RDW_INVALIDATE | RDW_ERASE | RDW_ERASENOW | RDW_UPDATENOW),
           "Windows asks for the background again");
-    CHECK(Shows(hwnd, places, 3, PICTURE), "the picture stays");
+    CHECK(Shows(hwnd, s_places, 3, PICTURE), "the picture stays");
+}
+
+// What the window shows, then the next change of it: hidden, shown,
+// minimized and restored.
+static void Step(Program* program, mwinContext* context)
+{
+    mwinRequestId* request = &program->request;
+    mwinResult asked = mwin_success;
+    switch (program->phase)
+    {
+    case phaseShown:
+        CHECK(Shows(program->hwnd, s_places, 3, RGB(0, 0, 0)),
+              "a window shown later black before its picture");
+        asked = mwinWindow_RequestVisible(context, program->window, false, request);
+        break;
+    case phaseHidden:
+        asked = mwinWindow_RequestVisible(context, program->window, true, request);
+        break;
+    case phaseShownAgain:
+        CHECK(Shows(program->hwnd, s_places, 3, RGB(0, 0, 0)), "black once hidden and shown again");
+        CheckPicture(program->hwnd);
+        asked = mwinWindow_RequestMode(context, program->window, mwin_modeMinimized, request);
+        break;
+    case phaseMinimized:
+        asked = mwinWindow_RequestMode(context, program->window, mwin_modeWindowed, request);
+        break;
+    default:
+        CHECK(Shows(program->hwnd, s_places, 3, PICTURE), "the picture stays through a minimize");
+        asked =
+            mwinWindow_RequestSize(context, program->window, (mwinSize){600.0f, 400.0f}, request);
+        break;
+    }
+    CHECK(asked == mwin_success, "the next change asked for");
 }
 
 static void Advance(Program* program, mwinContext* context)
@@ -101,12 +140,9 @@ static void Advance(Program* program, mwinContext* context)
                   mwin_success,
               "shown later");
     }
-    else if (program->phase == phaseShown)
+    else if (program->phase < phaseLarger)
     {
-        CheckShown(program->hwnd);
-        CHECK(mwinWindow_RequestSize(context, program->window, (mwinSize){600.0f, 400.0f},
-                                     &program->request) == mwin_success,
-              "a larger size");
+        Step(program, context);
     }
     else
     {

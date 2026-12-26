@@ -5,6 +5,17 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.17.4](https://github.com/Rawframe-Project/maul-window/compare/v0.17.3...v0.17.4) (2026-12-26)
+
+
+### Fixed
+
+* **web:** deliver mouse presses while the cursor is captured ([#640](https://github.com/Rawframe-Project/maul-window/issues/640)) ([c55b8d7](https://github.com/Rawframe-Project/maul-window/commit/c55b8d728f18b33280699dbd08aaba8ca3b2940e))
+* **web:** keep the mouse's buttons in step with the page ([#638](https://github.com/Rawframe-Project/maul-window/issues/638)) ([181acc0](https://github.com/Rawframe-Project/maul-window/commit/181acc0e207d050059f3ea5e88899006eeb2c66f))
+* **web:** lift a pen that leaves the canvas while held ([#632](https://github.com/Rawframe-Project/maul-window/issues/632)) ([6b25784](https://github.com/Rawframe-Project/maul-window/commit/6b2578430660baa5eec8f76377b252eaf7658fbd))
+* **win32:** keep held buttons right as the pen or mouse is lost ([#637](https://github.com/Rawframe-Project/maul-window/issues/637)) ([10799b1](https://github.com/Rawframe-Project/maul-window/commit/10799b19c0b4da9f2d3f9c6c3912d96e8eb5d6b7))
+* **window:** show a new window black until its first picture ([#646](https://github.com/Rawframe-Project/maul-window/issues/646)) ([385ae17](https://github.com/Rawframe-Project/maul-window/commit/385ae1733c4fed686cb295d892822e06accb2c49))
+
 ## [0.17.3](https://github.com/Rawframe-Project/maul-window/compare/v0.17.2...v0.17.3) (2026-12-21)
 
 ### Fixed

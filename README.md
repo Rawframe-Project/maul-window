@@ -21,7 +21,7 @@ The middle monitor is unplugged. The library reports it, the program asks for it
 
 <img src="docs/media/keys.webp" width="100%" alt="A keyboard in front of a screen. Four keys go down and the screen counts 04 keys held. Then another program's window takes the focus. The four keys are still pressed and lit, but the count drops to 00.">
 
-Four keys are down when another program takes the focus, and it will be the one that hears them go up. Many games keep running into the wall from here on. Maul Window puts one record into the stream, `mwin_eventInputStateReset`, and from then on no key counts as held.
+Four keys are down when another program takes the focus, and it will be the one that hears them go up. Many games keep running into the wall from here on. Maul Window puts one record into the stream, `mwin_eventInputStateReset`, and from then on no key counts as held. The records and the count come from a run on the test backend, and Blender drew the keyboard and the screen.
 
 ## See it move
 
@@ -35,6 +35,8 @@ Four keys are down when another program takes the focus, and it will be the one 
 <td width="50%"><img src="docs/media/drop.webp" width="100%" alt="Three files are dragged into a level editor. The window lights up while they are over it, and lists them by name and path when they are dropped."><br><b>Drag and drop.</b> Files and text, reported while they are over the window and when they fall.</td>
 </tr>
 </table>
+
+These four show what a program received on the test backend, drawn by a small script.
 
 ## Every request gets one answer
 

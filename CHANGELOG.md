@@ -7,14 +7,37 @@ may change the API, the ABI and the behavior.
 
 ## [0.17.4](https://github.com/Rawframe-Project/maul-window/compare/v0.17.3...v0.17.4) (2026-12-26)
 
-
 ### Fixed
 
-* **web:** deliver mouse presses while the cursor is captured ([#640](https://github.com/Rawframe-Project/maul-window/issues/640)) ([c55b8d7](https://github.com/Rawframe-Project/maul-window/commit/c55b8d728f18b33280699dbd08aaba8ca3b2940e))
-* **web:** keep the mouse's buttons in step with the page ([#638](https://github.com/Rawframe-Project/maul-window/issues/638)) ([181acc0](https://github.com/Rawframe-Project/maul-window/commit/181acc0e207d050059f3ea5e88899006eeb2c66f))
-* **web:** lift a pen that leaves the canvas while held ([#632](https://github.com/Rawframe-Project/maul-window/issues/632)) ([6b25784](https://github.com/Rawframe-Project/maul-window/commit/6b2578430660baa5eec8f76377b252eaf7658fbd))
-* **win32:** keep held buttons right as the pen or mouse is lost ([#637](https://github.com/Rawframe-Project/maul-window/issues/637)) ([10799b1](https://github.com/Rawframe-Project/maul-window/commit/10799b19c0b4da9f2d3f9c6c3912d96e8eb5d6b7))
-* **window:** show a new window black until its first picture ([#646](https://github.com/Rawframe-Project/maul-window/issues/646)) ([385ae17](https://github.com/Rawframe-Project/maul-window/commit/385ae1733c4fed686cb295d892822e06accb2c49))
+- Windows and macOS: a new window is black until the program's first
+  picture, as on X11 and iOS. Before, Windows showed it white and macOS
+  in the system's window color, a flash before a game's first picture.
+  On Windows a hidden window shown again and what a larger size adds
+  are black too, where leftovers showed
+  ([#646](https://github.com/Rawframe-Project/maul-window/pull/646)).
+- Web: mouse buttons reach the program while the cursor is captured.
+  Before, no press did: the page failed as it asked for a pointer
+  capture under the lock, and a second button pressed or let go while
+  another was held was taken as motion
+  ([#640](https://github.com/Rawframe-Project/maul-window/pull/640)).
+- Web: a mouse button pressed elsewhere on the page and let go over the
+  canvas posts nothing, and one held when the browser takes the mouse
+  is forgotten with `mwin_eventInputStateReset`. Before, the first
+  posted a release with no press, and the second stayed held
+  ([#638](https://github.com/Rawframe-Project/maul-window/pull/638)).
+- Web: a pen that comes over the canvas already pressed lets go of its
+  barrel button and lifts as it leaves. Before, it stayed down until it
+  next came over the canvas
+  ([#632](https://github.com/Rawframe-Project/maul-window/pull/632)).
+- Windows: when a menu, a drag or another window takes the mouse while
+  a button is held, `mwin_eventInputStateReset` follows, and a later
+  release of that button posts nothing. Before, the button stayed held
+  with no word of it
+  ([#637](https://github.com/Rawframe-Project/maul-window/pull/637)).
+- Windows: a pen that hovers off the client area, or is lifted past it,
+  lets go of its barrel button there. Before, the button stayed held
+  until the pen next hovered over the window
+  ([#637](https://github.com/Rawframe-Project/maul-window/pull/637)).
 
 ## [0.17.3](https://github.com/Rawframe-Project/maul-window/compare/v0.17.2...v0.17.3) (2026-12-21)
 

@@ -2,14 +2,15 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // Window chrome on macOS, read back from AppKit (a CI runner's
-// session): custom chrome, its content the whole frame, the title bar
-// clear and its buttons hidden; opacity; an aspect ratio set and lifted;
-// size limits, the window brought into them; the hit regions: a press
-// on the client and on a close button the program's, a press on an
-// edge resizing the window and not reported, a double click on a caption
-// zooming it; then undecorated and always on top. A single press on a
-// caption moves the window through the window server, which the test
-// leaves alone.
+// session): a new window black before the program's first picture, as the
+// window server shows it, under the system's title bar; custom chrome,
+// its content the whole frame, the title bar clear and its buttons
+// hidden; opacity; an aspect ratio set and lifted; size limits, the
+// window brought into them; the hit regions: a press on the client and
+// on a close button the program's, a press on an edge resizing the
+// window and not reported, a double click on a caption zooming it; then
+// undecorated and always on top. A single press on a caption moves the
+// window through the window server, which the test leaves alone.
 
 #include "test_harness.h"
 
@@ -17,6 +18,8 @@
 #include "maul-window/native.h"
 
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
+#include <dlfcn.h>
 #include <time.h>
 
 #define DEADLINE_NS 10000000000ull
@@ -202,6 +205,42 @@ static void Advance(Program* program, mwinContext* context)
     program->startNs = NowNs();
 }
 
+static CGFloat Brightness(NSBitmapImageRep* pixels, NSInteger x, NSInteger y)
+{
+    NSColor* color = [[pixels colorAtX:x y:y] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    return (color.redComponent + color.greenComponent + color.blueComponent) / 3.0;
+}
+
+// The window server's picture of the window, before the program's first:
+// black, under a title bar of the system's color. The SDK no longer
+// declares the function, which macOS still has.
+static void CheckEmpty(NSWindow* window)
+{
+    typedef CGImageRef (*Create)(CGRect, uint32_t, uint32_t, uint32_t);
+    Create create = (Create)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
+    window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+    [window display];
+    [CATransaction flush];
+    CGImageRef image = create == nullptr
+                           ? nil
+                           : create(CGRectNull, 1u << 3, (uint32_t)window.windowNumber, 1u << 0);
+    CHECK(image != nil, "the window server's picture of the window");
+    if (image == nil)
+    {
+        return;
+    }
+    NSBitmapImageRep* pixels = [[NSBitmapImageRep alloc] initWithCGImage:image];
+    NSInteger middle = pixels.pixelsWide / 2;
+    NSInteger points = pixels.pixelsWide / (NSInteger)window.frame.size.width;
+    CGFloat bar = Brightness(pixels, middle, 4 * points);
+    CGFloat inside = Brightness(pixels, middle, pixels.pixelsHigh / 2);
+    printf("title bar %.2f, inside %.2f\n", bar, inside);
+    CHECK(inside == 0.0, "a window black before its first picture");
+    CHECK(bar > 0.5, "its title bar the system's light one");
+    [pixels release];
+    CGImageRelease(image);
+}
+
 static mwinResult Init(mwinContext* context, void* user)
 {
     Program* program = user;
@@ -222,6 +261,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         mwinWindow_GetNativeHandles(context, program->window, &handles) == mwin_success)
     {
         program->host = ((NSView*)handles.handles.apple.view).window;
+        CheckEmpty(program->host);
     }
     if (Ready(program))
     {

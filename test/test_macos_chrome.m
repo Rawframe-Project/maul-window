@@ -233,9 +233,12 @@ static void CheckEmpty(NSWindow* window)
     NSInteger middle = pixels.pixelsWide / 2;
     NSInteger points = pixels.pixelsWide / (NSInteger)window.frame.size.width;
     CGFloat bar = Brightness(pixels, middle, 4 * points);
-    CGFloat inside = Brightness(pixels, middle, pixels.pixelsHigh / 2);
-    printf("title bar %.2f, inside %.2f\n", bar, inside);
-    CHECK(inside > 0.62 && inside < 0.67, "a window in its background before its first picture");
+    NSColor* inside = [[pixels colorAtX:middle y:pixels.pixelsHigh / 2]
+        colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    printf("title bar %.2f, inside %.2f %.2f %.2f\n", bar, inside.redComponent,
+           inside.greenComponent, inside.blueComponent);
+    CHECK(inside.redComponent < 0.3 && inside.greenComponent < 0.3 && inside.blueComponent > 0.9,
+          "a window in its background before its first picture");
     CHECK(bar > 0.5, "its title bar the system's light one");
     [pixels release];
     CGImageRelease(image);
@@ -248,8 +251,8 @@ static mwinResult Init(mwinContext* context, void* user)
     def.title = "Maul macOS chrome";
     def.titleLength = 17;
     def.size = (mwinSize){320.0f, 240.0f};
-    // As bright as 0.644.
-    def.background = 0xA9A2A3FFu;
+    // Blue: the picture is in the screen's colors, which need not be sRGB's.
+    def.background = 0x0000FFFFu;
     program->startNs = NowNs();
     return mwinCreateWindow(context, &def, &program->window, nullptr);
 }

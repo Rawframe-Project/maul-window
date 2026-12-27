@@ -5,7 +5,8 @@
 // the library makes and one of the page's, and one of the page's whose
 // id has a lone surrogate, which no selector can name, refused; their
 // CSS sizes and device
-// pixels at the page's ratio and after it changes, a size, a title, a
+// pixels at the page's ratio and after it changes, one of the page's that
+// no style sizes keeping its box through both, a size, a title, a
 // canvas the page collapses to no width not resized, focus, fullscreen
 // refused without a user's gesture and granted after a click, then
 // left, a window made fullscreen after another click, hiding, the facts
@@ -56,6 +57,7 @@ typedef struct Program
     double startMs;
     mwinWindowId made;
     mwinWindowId page;
+    mwinWindowId plain;
     mwinWindowId full;
     mwinRequestId odd;
     char madeSelector[128];
@@ -189,6 +191,22 @@ EM_JS(void, AddOddCanvas, (void), {
     document.body.appendChild(canvas);
 });
 
+// A canvas of the page's that no style sizes: 300 by 150, as its buffer.
+EM_JS(void, AddPlainCanvas, (void), {
+    const canvas = document.createElement('canvas');
+    canvas.id = 'plain-canvas';
+    document.body.appendChild(canvas);
+});
+
+// Whether its box is still that, and its buffer of a width.
+EM_JS(bool, PlainIs, (int width), {
+    const canvas = document.getElementById('plain-canvas');
+    console.log('plain canvas ' + canvas.clientWidth + ' by ' + canvas.clientHeight + ', buffer ' +
+                canvas.width + ' by ' + canvas.height);
+    return canvas.clientWidth === 300 && canvas.clientHeight === 150 && canvas.width === width &&
+           canvas.height === width / 2;
+});
+
 EM_JS(bool, TitleIs, (const char* title), {
     return document.title === UTF8ToString(title);
 });
@@ -199,7 +217,7 @@ static bool Ready(Program* program)
     switch (program->phase)
     {
     case phaseCreate:
-        return Find(program, mwin_eventRequestCompleted, s_any, 2) != nullptr;
+        return Find(program, mwin_eventRequestCompleted, s_any, 3) != nullptr;
     case phaseScale:
     {
         const mwinEvent* pixels = Last(program, mwin_eventPixelSizeChanged, program->made);
@@ -258,6 +276,8 @@ static void CheckCreated(Program* program, mwinContext* context)
     CHECK(SizeIs(program, program->made, 320.0f, 200.0f, 640, 400) &&
               SizeIs(program, program->page, 200.0f, 100.0f, 400, 200),
           "CSS sizes, and device pixels at a ratio of 2");
+    CHECK(SizeIs(program, program->plain, 300.0f, 150.0f, 600, 300) && PlainIs(600),
+          "a canvas no style sizes keeps its box");
     CHECK(Find(program, mwin_eventScaleChanged, program->made, 0)->data.scale.scale == 2.0f,
           "the scale");
     const mwinEvent* display = Find(program, mwin_eventDisplayChanged, program->made, 0);
@@ -468,6 +488,9 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(Find(program, mwin_eventResized, program->page, 0) == nullptr &&
                   Find(program, mwin_eventPixelSizeChanged, program->page, 0) == nullptr,
               "a canvas collapsed to no width keeps its size");
+        CHECK(PlainIs(900) && Find(program, mwin_eventResized, program->plain, 0) == nullptr,
+              "a canvas no style sizes keeps its box at a new ratio and frames later");
+        CHECK(mwinDestroyWindow(context, program->plain) == mwin_success, "its window closed");
         SetWidth("#page-canvas", "200px");
         CHECK(mwinWindow_RequestFocus(context, program->made, nullptr) == mwin_success, "focus");
         break;
@@ -496,6 +519,11 @@ static mwinResult Init(mwinContext* context, void* user)
     program->startMs = mwinWebNow();
     mwinResult page = mwinCreateWindow(context, &def, &program->page, nullptr);
     AddOddCanvas();
+    AddPlainCanvas();
+    def.canvas = "#plain-canvas";
+    def.canvasLength = 13;
+    CHECK(mwinCreateWindow(context, &def, &program->plain, nullptr) == mwin_success,
+          "a canvas no style sizes");
     mwinWindowId odd = {0};
     def.canvas = ".mwin-odd";
     def.canvasLength = 9;

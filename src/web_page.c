@@ -93,6 +93,22 @@ EM_JS(void, mwinWebAttach, (mwinContext* context, mwinWebLifecycle lifecycle), {
     // canvas's new pixels, whichever the browser reports first, and at
     // each pump for a browser that reports none.
     state.ratio = devicePixelRatio;
+    // Sizes a canvas's drawing buffer, which empties it. A box that no
+    // style sizes follows the buffer, and the buffer the box, without end:
+    // such a box is held where it was.
+    state.size = (canvas, width, height) => {
+        if (canvas.width === width && canvas.height === height) {
+            return;
+        }
+        const style = getComputedStyle(canvas);
+        const before = {width: style.width, height: style.height};
+        canvas.width = width;
+        canvas.height = height;
+        const moved = side => Math.abs(parseFloat(style[side]) - parseFloat(before[side])) >= 1;
+        if (moved('width') || moved('height')) {
+            Object.assign(canvas.style, before);
+        }
+    };
     // A canvas's drawing buffer in the pixels of its CSS box; the
     // browser's count of them where it agrees with the ratio (headless
     // Chrome's does not when it emulates one).
@@ -263,8 +279,8 @@ EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const 
     });
     entry.width = canvas.clientWidth || width;
     entry.height = canvas.clientHeight || height;
-    canvas.width = Math.max(1, Math.round(entry.width * devicePixelRatio));
-    canvas.height = Math.max(1, Math.round(entry.height * devicePixelRatio));
+    state.size(canvas, Math.max(1, Math.round(entry.width * devicePixelRatio)),
+               Math.max(1, Math.round(entry.height * devicePixelRatio)));
     HEAPF32.set([entry.width, entry.height, canvas.width, canvas.height], box >> 2);
     // The drawing buffer follows the box.
     entry.observer = new ResizeObserver(entries => {
@@ -306,16 +322,14 @@ EM_JS(void, mwinWebSetSize, (const mwinContext* context, uint32_t slot, float wi
 // A new size empties the drawing buffer, so the canvas keeps its picture
 // until the program is about to draw the next.
 EM_JS(void, mwinWebFitCanvas, (const mwinContext* context, uint32_t slot), {
-    const entry = Module.mwinWeb.get(context).canvases[slot];
+    const state = Module.mwinWeb.get(context);
+    const entry = state.canvases[slot];
     if (!entry || !entry.pixels) {
         return;
     }
     const [width, height] = entry.pixels;
     entry.pixels = null;
-    if (entry.canvas.width !== width || entry.canvas.height !== height) {
-        entry.canvas.width = width;
-        entry.canvas.height = height;
-    }
+    state.size(entry.canvas, width, height);
 });
 
 EM_JS(void, mwinWebSetVisible, (const mwinContext* context, uint32_t slot, bool visible), {

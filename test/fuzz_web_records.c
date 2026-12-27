@@ -185,6 +185,13 @@ void mwinWebScreen(float* out)
     }
 }
 
+// The size of a canvas's drawing buffer, asked for as a new size's record
+// is read: of a window's canvas only.
+void mwinWebFitCanvas(const mwinContext* context, uint32_t slot)
+{
+    Expect(slot < context->limits.windows && context->windows[slot].status == mwin_slotLive);
+}
+
 bool mwinWebHighDynamicRange(void)
 {
     return (Byte() & 1) != 0;

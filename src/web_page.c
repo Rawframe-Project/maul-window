@@ -187,8 +187,8 @@ EM_JS(bool, mwinWebNext, (const mwinContext* context, mwinWebRecord* out), {
     return true;
 });
 EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const char* selector,
-                              size_t length, float width, float height, bool visible, char* out,
-                              uint32_t capacity, float* box), {
+                              size_t length, float width, float height, bool visible, uint32_t color,
+                              char* out, uint32_t capacity, float* box), {
     const state = Module.mwinWeb.get(context);
     const made = length === 0;
     const canvas = made ? document.createElement('canvas')
@@ -222,6 +222,10 @@ EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const 
         canvas.tabIndex = 0;
     }
     canvas.style.touchAction = 'none';
+    // Unsigned: a color of 0x80000000 and more comes as a negative number.
+    if (color !== 0) {
+        canvas.style.backgroundColor = '#' + (color >>> 0).toString(16).padStart(8, '0');
+    }
     if (!visible) {
         canvas.style.display = 'none';
     }

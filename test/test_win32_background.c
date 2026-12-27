@@ -2,10 +2,11 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // What a window shows on Windows before the program draws, read from the
-// screen (a CI runner's desktop): a window made hidden and shown later is
-// black, and is again once hidden and shown; a picture the program drew
+// screen (a CI runner's desktop), once black and once in the def's color: a
+// window made hidden and shown later shows it, and does again once hidden and
+// shown; a picture the program drew
 // stays when Windows asks for the background again and when the window is
-// minimized and restored; and a larger size adds black beside it.
+// minimized and restored; and a larger size adds the color beside it.
 
 #include "test_harness.h"
 
@@ -37,6 +38,9 @@ typedef struct Program
     mwinWindowId window;
     mwinRequestId request;
     HWND hwnd;
+    // The def's color, and what the screen then shows.
+    uint32_t color;
+    COLORREF background;
 } Program;
 
 // Whether the request the program waits for was answered, and done.
@@ -104,15 +108,16 @@ static void Step(Program* program, mwinContext* context)
     switch (program->phase)
     {
     case phaseShown:
-        CHECK(Shows(program->hwnd, s_places, 3, RGB(0, 0, 0)),
-              "a window shown later black before its picture");
+        CHECK(Shows(program->hwnd, s_places, 3, program->background),
+              "a window shown later in its background before its picture");
         asked = mwinWindow_RequestVisible(context, program->window, false, request);
         break;
     case phaseHidden:
         asked = mwinWindow_RequestVisible(context, program->window, true, request);
         break;
     case phaseShownAgain:
-        CHECK(Shows(program->hwnd, s_places, 3, RGB(0, 0, 0)), "black once hidden and shown again");
+        CHECK(Shows(program->hwnd, s_places, 3, program->background),
+              "its background once hidden and shown again");
         CheckPicture(program->hwnd);
         asked = mwinWindow_RequestMode(context, program->window, mwin_modeMinimized, request);
         break;
@@ -147,7 +152,8 @@ static void Advance(Program* program, mwinContext* context)
     else
     {
         static const POINT added[] = {{599, 0}, {500, 200}, {100, 350}, {599, 399}};
-        CHECK(Shows(program->hwnd, added, 4, RGB(0, 0, 0)), "what a larger size adds is black");
+        CHECK(Shows(program->hwnd, added, 4, program->background),
+              "what a larger size adds is the background");
     }
     program->phase += 1;
 }
@@ -161,6 +167,7 @@ static mwinResult Init(mwinContext* context, void* user)
     // Nothing of the desktop's may cover the places read.
     def.style |= mwin_styleAlwaysOnTop;
     def.visible = false;
+    def.background = program->color;
     return mwinCreateWindow(context, &def, &program->window, &program->request);
 }
 
@@ -177,11 +184,15 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
 
 int main(void)
 {
-    static Program program;
-    mwinAppDef def = mwinDefaultAppDef();
-    def.init = Init;
-    def.frame = Frame;
-    def.user = &program;
-    CHECK(mwinRun(&def) == mwin_success && program.phase == phaseDone, "the program runs");
+    static Program programs[] = {{.background = RGB(0, 0, 0)},
+                                 {.color = 0xA9A2A3FFu, .background = RGB(0xA9, 0xA2, 0xA3)}};
+    for (int i = 0; i < 2; i++)
+    {
+        mwinAppDef def = mwinDefaultAppDef();
+        def.init = Init;
+        def.frame = Frame;
+        def.user = &programs[i];
+        CHECK(mwinRun(&def) == mwin_success && programs[i].phase == phaseDone, "the program runs");
+    }
     return s_failures == 0 ? 0 : 1;
 }

@@ -237,6 +237,29 @@ static void SetInitialProperties(const mwinX11Platform* platform, const mwinWind
     }
 }
 
+// The pixel of a def's color, or black, which the X server paints where the
+// window holds no picture. It is the default colormap's nearest, and black
+// where that has no room left.
+static uint32_t Background(const mwinX11Platform* platform, uint32_t color)
+{
+    if (color == 0)
+    {
+        return platform->screen->black_pixel;
+    }
+    const mwinX11Api* api = &platform->api;
+    // Eight bits as sixteen: 0xFF is 0xFFFF.
+    xcb_alloc_color_reply_t* reply = api->allocColorReply(
+        platform->connection,
+        api->allocColor(platform->connection, platform->screen->default_colormap,
+                        (uint16_t)((color >> 24) * 257u),
+                        (uint16_t)(((color >> 16) & 0xFFu) * 257u),
+                        (uint16_t)(((color >> 8) & 0xFFu) * 257u)),
+        nullptr);
+    const uint32_t pixel = reply != nullptr ? reply->pixel : platform->screen->black_pixel;
+    mwinReleaseSystemMemory(reply);
+    return pixel;
+}
+
 // What a new window is, as it is made: the X server made it at once.
 static void Establish(mwinX11Platform* platform, mwinX11Window* window)
 {
@@ -286,7 +309,7 @@ void mwinX11CreateWindow(mwinContext* context, uint32_t slot)
     {
         PlacePopup(platform, window, core->def.position);
     }
-    const uint32_t values[4] = {platform->screen->black_pixel, 0, popup,
+    const uint32_t values[4] = {Background(platform, core->def.background), 0, popup,
                                 XCB_EVENT_MASK_EXPOSURE | XCB_EVENT_MASK_STRUCTURE_NOTIFY |
                                     XCB_EVENT_MASK_FOCUS_CHANGE | XCB_EVENT_MASK_PROPERTY_CHANGE |
                                     XCB_EVENT_MASK_KEY_PRESS | XCB_EVENT_MASK_KEY_RELEASE |

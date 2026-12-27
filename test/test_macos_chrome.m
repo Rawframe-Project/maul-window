@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // Window chrome on macOS, read back from AppKit (a CI runner's
-// session): a new window black before the program's first picture, as the
-// window server shows it, under the system's title bar; custom chrome,
+// session): a new window in the def's color before the program's first
+// picture, as the window server shows it, under the system's title bar; custom chrome,
 // its content the whole frame, the title bar clear and its buttons
 // hidden; opacity; an aspect ratio set and lifted; size limits, the
 // window brought into them; the hit regions: a press on the client and
@@ -212,7 +212,7 @@ static CGFloat Brightness(NSBitmapImageRep* pixels, NSInteger x, NSInteger y)
 }
 
 // The window server's picture of the window, before the program's first:
-// black, under a title bar of the system's color. The SDK no longer
+// the def's color, under a title bar of the system's. The SDK no longer
 // declares the function, which macOS still has.
 static void CheckEmpty(NSWindow* window)
 {
@@ -235,7 +235,7 @@ static void CheckEmpty(NSWindow* window)
     CGFloat bar = Brightness(pixels, middle, 4 * points);
     CGFloat inside = Brightness(pixels, middle, pixels.pixelsHigh / 2);
     printf("title bar %.2f, inside %.2f\n", bar, inside);
-    CHECK(inside == 0.0, "a window black before its first picture");
+    CHECK(inside > 0.62 && inside < 0.67, "a window in its background before its first picture");
     CHECK(bar > 0.5, "its title bar the system's light one");
     [pixels release];
     CGImageRelease(image);
@@ -248,6 +248,8 @@ static mwinResult Init(mwinContext* context, void* user)
     def.title = "Maul macOS chrome";
     def.titleLength = 17;
     def.size = (mwinSize){320.0f, 240.0f};
+    // As bright as 0.644.
+    def.background = 0xA9A2A3FFu;
     program->startNs = NowNs();
     return mwinCreateWindow(context, &def, &program->window, nullptr);
 }

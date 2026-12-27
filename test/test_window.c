@@ -607,6 +607,10 @@ static void RefusalStep(Program* program, mwinContext* context, int step)
     def.size.width = NAN;
     CHECK(mwinCreateWindow(context, &def, &window, nullptr) == mwin_errorInvalid, "size");
     def = mwinDefaultWindowDef();
+    def.background = 0x20406080u;
+    CHECK(mwinCreateWindow(context, &def, &window, nullptr) == mwin_errorInvalid,
+          "a background one could see through");
+    def = mwinDefaultWindowDef();
     def.title = "\xC0\xAF";
     def.titleLength = 2;
     CHECK(mwinCreateWindow(context, &def, &window, nullptr) == mwin_errorInvalid,
@@ -651,7 +655,7 @@ static void RefusalStep(Program* program, mwinContext* context, int step)
     CHECK(mwinDestroyWindow(context, never) == mwin_errorStale, "an id never given");
     // Each invalid refusal of the live context counts; the capacity
     // refusal, the NULL context and the stale id do not.
-    CHECK(mwinContext_GetMisuse(context) == 11, "every misuse counted");
+    CHECK(mwinContext_GetMisuse(context) == 12, "every misuse counted");
     program->done = true;
 }
 

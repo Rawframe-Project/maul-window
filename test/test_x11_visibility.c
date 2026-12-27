@@ -7,7 +7,8 @@
 // again (occluded); the program's window is hidden, still occluded, the
 // cover goes while it is hidden, and shown again it is revealed, as the
 // X server tells a window anew when it is mapped; the window's state
-// says the same each time. The fixture's Xvfb runs no compositing manager,
+// says the same each time. Before all that the window shows the def's
+// background. The fixture's Xvfb runs no compositing manager,
 // under which the X server would report no window covered. Skipped
 // (exit status 77) without an X server.
 
@@ -19,6 +20,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <xcb/xcb.h>
 
@@ -135,6 +137,18 @@ static void Measure(Program* program, mwinContext* context)
     }
     free(place);
     free(size);
+    // Nothing drew in it yet: Xvfb's screen has eight bits a color.
+    xcb_get_image_reply_t* image = xcb_get_image_reply(
+        program->connection,
+        xcb_get_image(program->connection, XCB_IMAGE_FORMAT_Z_PIXMAP, window, 100, 50, 1, 1, ~0u),
+        nullptr);
+    uint32_t pixel = 0;
+    if (image != nullptr && xcb_get_image_data_length(image) >= 4)
+    {
+        memcpy(&pixel, xcb_get_image_data(image), sizeof(pixel));
+    }
+    free(image);
+    CHECK((pixel & 0xFFFFFFu) == 0xA9A2A3u, "the def's background before the first picture");
 }
 
 // Places the cover over all of the window, or over its left half only.
@@ -217,6 +231,7 @@ static mwinResult Init(mwinContext* context, void* user)
     Program* program = user;
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){200.0f, 100.0f};
+    def.background = 0xA9A2A3FFu;
     program->startNs = NowNs();
     return mwinCreateWindow(context, &def, &program->window, &program->request);
 }

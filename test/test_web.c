@@ -152,6 +152,11 @@ EM_JS(bool, IsHidden, (const char* selector), {
     return document.querySelector(UTF8ToString(selector)).style.display === 'none';
 });
 
+EM_JS(bool, BackgroundIs, (const char* selector, const char* color), {
+    return document.querySelector(UTF8ToString(selector)).style.backgroundColor ===
+           UTF8ToString(color);
+});
+
 EM_JS(bool, LanguagesAre, (const char* text, size_t length), {
     return navigator.languages.join(',') === UTF8ToString(text, length);
 });
@@ -254,6 +259,9 @@ static void CheckCreated(Program* program, mwinContext* context)
     memcpy(program->madeSelector, handles.handles.web.selector, handles.handles.web.selectorLength);
     program->madeSelector[handles.handles.web.selectorLength] = '\0';
     CHECK(Finds(program->madeSelector), "the selector finds the canvas");
+    CHECK(BackgroundIs(program->madeSelector, "rgb(169, 162, 163)") &&
+              BackgroundIs("#page-canvas", ""),
+          "the def's background, and none where it gives none");
     CHECK(mwinWindow_GetNativeHandles(context, program->page, &handles) == mwin_success &&
               handles.handles.web.accessibilityLength == 26 &&
               memcmp(handles.handles.web.accessibility, "#page-canvas-accessibility", 26) == 0 &&
@@ -455,7 +463,9 @@ static mwinResult Init(mwinContext* context, void* user)
     Program* program = user;
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){320.0f, 200.0f};
+    def.background = 0xA9A2A3FFu;
     CHECK(mwinCreateWindow(context, &def, &program->made, nullptr) == mwin_success, "a canvas");
+    def.background = 0;
     def.canvas = "#page-canvas";
     def.canvasLength = 12;
     program->startMs = mwinWebNow();

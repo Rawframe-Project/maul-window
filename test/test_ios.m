@@ -194,6 +194,8 @@ static void CheckWindow(Program* program, mwinContext* context)
     mwinWindowState state = {0};
     CHECK(mwinWindow_GetState(context, program->window, &state) == mwin_success, "the state");
     CHECK([view.layer isKindOfClass:[CAMetalLayer class]], "the view's layer a CAMetalLayer");
+    UIColor* wanted = [UIColor colorWithRed:1.0 green:0.0 blue:51.0 / 255.0 alpha:1.0];
+    CHECK([view.window.backgroundColor isEqual:wanted], "the def's background behind it");
     UIScreen* screen = view.window.windowScene.screen;
     CHECK(state.scale == (float)screen.scale && view.contentScaleFactor == screen.scale,
           "the screen's scale, the view's too");
@@ -344,6 +346,7 @@ static mwinResult Init(mwinContext* context, void* user)
     mwinWindowDef def = mwinDefaultWindowDef();
     def.title = "Maul iOS";
     def.titleLength = 8;
+    def.background = 0xFF0033FFu;
     program->startNs = NowNs();
     return mwinCreateWindow(context, &def, &program->window, nullptr);
 }

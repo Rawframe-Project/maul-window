@@ -85,9 +85,10 @@ void mwinWebCreateWindow(mwinContext* context, uint32_t slot)
         return;
     }
     float box[4];
-    int length = mwinWebOpenCanvas(context, slot, core->def.canvas, core->def.canvasLength,
-                                   core->def.size.width, core->def.size.height, core->def.visible,
-                                   window->selector, MWIN_WEB_SELECTOR_BYTES, box);
+    int length =
+        mwinWebOpenCanvas(context, slot, core->def.canvas, core->def.canvasLength,
+                          core->def.size.width, core->def.size.height, core->def.visible,
+                          core->def.background, window->selector, MWIN_WEB_SELECTOR_BYTES, box);
     if (length < 0)
     {
         mwinComplete(context, slot, (uint32_t)request, mwin_outcomeFailed);

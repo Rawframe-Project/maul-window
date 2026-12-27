@@ -231,6 +231,7 @@ static mwinResult CheckDef(const mwinContext* context, const mwinWindowDef* def)
     bool valid = def->cookie == WINDOW_DEF_COOKIE && IsPositive(def->size) &&
                  (uint32_t)def->mode <= mwin_modeMaximized && def->style <= ALL_STYLES &&
                  (uint32_t)def->kind <= mwin_windowTooltip &&
+                 (def->background == 0 || (def->background & 0xFFu) == 0xFFu) &&
                  (!popup || (def->owner.index1 != 0 && def->mode == mwin_modeWindowed &&
                              isfinite(def->position.x) && isfinite(def->position.y)));
     if (!valid)

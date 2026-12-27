@@ -138,6 +138,12 @@ extern "C"
         // left of its owner's client area; its state's position is the
         // same. Other windows ignore it.
         mwinPosition position;
+        // What the window shows where it holds no picture of the program's,
+        // before the first one above all: 0xRRGGBBAA in sRGB, with AA 0xFF.
+        // 0 for black, and on the web for the page behind the canvas. Wayland
+        // shows no window before its first picture, and on Android the
+        // activity's theme decides.
+        uint32_t background;
     } mwinWindowDef;
 
     // What a window is, as far as the program has been told: the values

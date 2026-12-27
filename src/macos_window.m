@@ -342,7 +342,11 @@ void mwinMacCreateWindow(mwinContext* context, uint32_t slot)
         // Before the first picture, as on the other platforms, where AppKit
         // would show the system's window color. The window's rather than the
         // layer's: a program that makes the window see-through clears it.
-        made.backgroundColor = NSColor.blackColor;
+        const uint32_t color = core->def.background;
+        made.backgroundColor = [NSColor colorWithSRGBRed:(CGFloat)(color >> 24) / 255.0
+                                                   green:(CGFloat)((color >> 16) & 0xFFu) / 255.0
+                                                    blue:(CGFloat)((color >> 8) & 0xFFu) / 255.0
+                                                   alpha:1.0];
         made.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
         if (core->def.kind == mwin_windowNormal)
         {

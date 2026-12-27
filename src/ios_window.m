@@ -212,7 +212,11 @@ static void Attach(mwinIOSPlatform* platform, uint32_t slot, UIWindowScene* scen
         // Opaque from the start: the system's hit test passes over a
         // window that shows nothing, as one does before its view's layer
         // first presents, and its touches would go to what is behind it.
-        made.backgroundColor = UIColor.blackColor;
+        const uint32_t color = core->def.background;
+        made.backgroundColor = [UIColor colorWithRed:(CGFloat)(color >> 24) / 255.0
+                                               green:(CGFloat)((color >> 16) & 0xFFu) / 255.0
+                                                blue:(CGFloat)((color >> 8) & 0xFFu) / 255.0
+                                               alpha:1.0];
         UIView* view = mwinIOSCreateView(platform, slot, made.bounds);
         window->scene = scene;
         window->window = made;

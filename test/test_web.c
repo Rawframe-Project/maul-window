@@ -157,6 +157,25 @@ EM_JS(bool, BackgroundIs, (const char* selector, const char* color), {
            UTF8ToString(color);
 });
 
+// Sees the canvas's drawing buffer as the browser tells of its new box,
+// after the library's observer: what is painted until the next frame.
+EM_JS(void, WatchBuffer, (const char* selector), {
+    const canvas = document.querySelector(UTF8ToString(selector));
+    const seen = Module.testBuffer = {canvas, widths: []};
+    seen.observer = new ResizeObserver(() => seen.widths.push(canvas.width));
+    seen.observer.observe(canvas);
+});
+
+// Whether the buffer first had one width as the box changed, and has
+// another now.
+EM_JS(bool, BufferWaited, (int before, int now), {
+    const seen = Module.testBuffer;
+    seen.observer.disconnect();
+    console.log('buffer ' + seen.widths.join(' ') + ', now ' + seen.canvas.width);
+    return seen.widths.length > 0 && seen.widths.every(width => width === before) &&
+           seen.canvas.width === now;
+});
+
 EM_JS(bool, LanguagesAre, (const char* text, size_t length), {
     return navigator.languages.join(',') === UTF8ToString(text, length);
 });
@@ -420,17 +439,23 @@ static void Advance(Program* program, mwinContext* context)
                   Find(program, mwin_eventResized, program->made, 0) == nullptr,
               "a new ratio: a new scale and pixels, the same size");
         // A new width alone: the device pixels change across only.
+        WatchBuffer(program->madeSelector);
         CHECK(mwinWindow_RequestSize(context, program->made, (mwinSize){400.0f, 200.0f}, nullptr) ==
                   mwin_success,
               "a size");
         break;
     case phaseResize:
+        CHECK(BufferWaited(960, 1200),
+              "the canvas keeps its picture until the frame that hears of the size");
+        CHECK(mwinWindow_RequestBackground(context, program->made, 0, nullptr) == mwin_success,
+              "no background");
         CHECK(mwinWindow_RequestTitle(context, program->made, "Retitled", 8, nullptr) ==
                   mwin_success,
               "a title");
         break;
     case phaseTitle:
         CHECK(TitleIs("Retitled"), "the page's title");
+        CHECK(BackgroundIs(program->madeSelector, ""), "the canvas's own background");
         CHECK(HostOver(program->madeHost, program->madeSelector),
               "the accessibility host over the resized canvas");
         ShiftAndResize(program->madeSelector, 30);

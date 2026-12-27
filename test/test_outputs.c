@@ -173,6 +173,7 @@ static void Requests(mwinContext* context, mwinWindowId window, mwinResult statu
     EXPECT(status, id, mwinWindow_RequestAspectRatio, context, window, 4, 3, &id);
     EXPECT(status, id, mwinWindow_RequestStyle, context, window, mwin_styleDecorated, &id);
     EXPECT(status, id, mwinWindow_RequestOpacity, context, window, 1.0f, &id);
+    EXPECT(status, id, mwinWindow_RequestBackground, context, window, 0x336699FFu, &id);
     EXPECT(status, id, mwinWindow_RequestHitRegions, context, window, &s_region, 1, &id);
     EXPECT(status, id, mwinWindow_RequestIcon, context, window, &s_image, 1, &id);
     EXPECT(status, id, mwinWindow_RequestFocus, context, window, &id);

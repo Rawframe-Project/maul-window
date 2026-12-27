@@ -358,7 +358,7 @@ static LRESULT HitTest(const mwinWin32Window* window, LPARAM place)
     return codes[kind];
 }
 
-// The def's color, or black, before the program's first picture, as on
+// The window's background before the program's first picture, as on
 // the other platforms. Nothing painted, a new window is white, and what a
 // larger size adds is whatever Windows left there. Only that is painted:
 // over what the program has drawn it would flicker. A minimized window
@@ -370,7 +370,7 @@ static void PaintBackground(mwinWin32Window* window, HDC device)
     {
         return;
     }
-    const uint32_t color = window->platform->context->windows[window->slot].def.background;
+    const uint32_t color = window->background;
     // The stock brush takes its color from the device, which is the
     // program's too (CS_OWNDC), so the device gets its own back.
     HBRUSH brush = GetStockObject(DC_BRUSH);
@@ -602,7 +602,10 @@ void mwinWin32CreateWindow(mwinContext* context, uint32_t slot)
     mwinWin32Platform* platform = PlatformOf(context);
     const mwinWindow* core = &context->windows[slot];
     mwinWin32Window* window = &platform->windows[slot];
-    *window = (mwinWin32Window){.platform = platform, .slot = slot, .monitor = -1};
+    *window = (mwinWin32Window){.platform = platform,
+                                .slot = slot,
+                                .monitor = -1,
+                                .background = context->windows[slot].def.background};
     window->dpi = GetDpiForSystem();
     DWORD style = IsPopup(window) ? WS_POPUP : StyleOf(core->def.style, false);
     window->customChrome = (core->def.style & mwin_styleCustomChrome) != 0 && !IsPopup(window);
@@ -838,6 +841,23 @@ static int SetTitle(mwinWin32Window* window, mwinWindow* core)
     return mwin_outcomeDone;
 }
 
+// Carries out the requests that change how the window looks.
+static mwinOutcome CarryOutLook(mwinWin32Window* window, const mwinRequest* request)
+{
+    if (request->kind == mwin_requestStyle)
+    {
+        return SetStyle(window, request->value.code);
+    }
+    if (request->kind == mwin_requestOpacity)
+    {
+        return SetOpacity(window, request->value.opacity);
+    }
+    // Painted where Windows next asks for it: what shows now may be the
+    // program's picture.
+    window->background = request->value.background;
+    return mwin_outcomeDone;
+}
+
 // Carries out a request now: its outcome, or -1 when it is answered
 // later.
 static int CarryOut(mwinWin32Window* window, mwinWindow* core, uint32_t index)
@@ -876,9 +896,9 @@ static int CarryOut(mwinWin32Window* window, mwinWindow* core, uint32_t index)
         window->aspectHeight = request->value.aspect.height;
         return mwin_outcomeDone;
     case mwin_requestStyle:
-        return SetStyle(window, request->value.code);
     case mwin_requestOpacity:
-        return SetOpacity(window, request->value.opacity);
+    case mwin_requestBackground:
+        return CarryOutLook(window, request);
     case mwin_requestCursorMode:
         return mwinWin32SetCursorMode(window, request->value.code);
     case mwin_requestCursorShape:

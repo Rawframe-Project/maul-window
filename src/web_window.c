@@ -85,10 +85,9 @@ void mwinWebCreateWindow(mwinContext* context, uint32_t slot)
         return;
     }
     float box[4];
-    int length =
-        mwinWebOpenCanvas(context, slot, core->def.canvas, core->def.canvasLength,
-                          core->def.size.width, core->def.size.height, core->def.visible,
-                          core->def.background, window->selector, MWIN_WEB_SELECTOR_BYTES, box);
+    int length = mwinWebOpenCanvas(context, slot, core->def.canvas, core->def.canvasLength,
+                                   core->def.size.width, core->def.size.height, core->def.visible,
+                                   window->selector, MWIN_WEB_SELECTOR_BYTES, box);
     if (length < 0)
     {
         mwinComplete(context, slot, (uint32_t)request, mwin_outcomeFailed);
@@ -100,6 +99,7 @@ void mwinWebCreateWindow(mwinContext* context, uint32_t slot)
     memcpy(window->host + length, suffix, sizeof(suffix) - 1);
     window->hostLength = (uint32_t)length + (uint32_t)sizeof(suffix) - 1;
     window->open = true;
+    mwinWebSetBackground(context, slot, core->def.background);
     mwinWebWatchCanvas(context, slot);
     mwinWebWatchDrops(context, slot);
     uint64_t now = mwinWebNanoseconds(mwinWebNow());
@@ -174,6 +174,9 @@ static int CarryOut(mwinContext* context, uint32_t slot, const mwinRequest* requ
     case mwin_requestOpacity:
         mwinWebSetOpacity(context, slot, request->value.opacity);
         return mwin_outcomeDone;
+    case mwin_requestBackground:
+        mwinWebSetBackground(context, slot, request->value.background);
+        return mwin_outcomeDone;
     case mwin_requestCursorMode:
         return mwinWebSetCursorMode(PlatformOf(context), slot, request->value.code);
     case mwin_requestCursorShape:
@@ -239,6 +242,7 @@ void mwinWebHandleWindowRecord(mwinWebPlatform* platform, const mwinWebRecord* r
     switch (record->kind)
     {
     case mwin_webResized:
+        mwinWebFitCanvas(platform->context, slot);
         // A size not below none, its pixels as counts.
         Resize(platform, slot,
                (mwinSize){record->x > 0.0f ? record->x : 0.0f, record->y > 0.0f ? record->y : 0.0f},

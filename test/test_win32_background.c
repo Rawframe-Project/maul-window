@@ -6,7 +6,7 @@
 // a window made hidden and shown later shows it, and does again once
 // hidden and shown; a picture the program drew stays when Windows asks
 // for the background again and when the window is minimized and restored;
-// and a larger size adds the color beside it.
+// and a larger size adds the color asked for since beside it.
 
 #include "test_harness.h"
 
@@ -38,9 +38,12 @@ typedef struct Program
     mwinWindowId window;
     mwinRequestId request;
     HWND hwnd;
-    // The def's color, and what the screen then shows.
+    // The def's color and the one asked for later, and what the screen
+    // then shows.
     uint32_t color;
+    uint32_t later;
     COLORREF background;
+    COLORREF added;
 } Program;
 
 // Whether the request the program waits for was answered, and done.
@@ -126,6 +129,9 @@ static void Step(Program* program, mwinContext* context)
         break;
     default:
         CHECK(Shows(program->hwnd, s_places, 3, PICTURE), "the picture stays through a minimize");
+        CHECK(mwinWindow_RequestBackground(context, program->window, program->later, nullptr) ==
+                  mwin_success,
+              "another background");
         asked =
             mwinWindow_RequestSize(context, program->window, (mwinSize){600.0f, 400.0f}, request);
         break;
@@ -152,8 +158,8 @@ static void Advance(Program* program, mwinContext* context)
     else
     {
         static const POINT added[] = {{599, 0}, {500, 200}, {100, 350}, {599, 399}};
-        CHECK(Shows(program->hwnd, added, 4, program->background),
-              "what a larger size adds is the background");
+        CHECK(Shows(program->hwnd, added, 4, program->added),
+              "what a larger size adds is the background asked for since");
     }
     program->phase += 1;
 }
@@ -184,8 +190,9 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
 
 int main(void)
 {
-    static Program programs[] = {{.background = RGB(0, 0, 0)},
-                                 {.color = 0xA9A2A3FFu, .background = RGB(0xA9, 0xA2, 0xA3)}};
+    static Program programs[] = {
+        {.background = RGB(0, 0, 0), .later = 0x336699FFu, .added = RGB(0x33, 0x66, 0x99)},
+        {.color = 0xA9A2A3FFu, .background = RGB(0xA9, 0xA2, 0xA3), .added = RGB(0, 0, 0)}};
     for (int i = 0; i < 2; i++)
     {
         mwinAppDef def = mwinDefaultAppDef();

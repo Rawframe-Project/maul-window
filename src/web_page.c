@@ -105,8 +105,7 @@ EM_JS(void, mwinWebAttach, (mwinContext* context, mwinWebLifecycle lifecycle), {
         entry.width = width;
         entry.height = height;
         if (pixelWidth > 0 && pixelHeight > 0) {
-            entry.canvas.width = pixelWidth;
-            entry.canvas.height = pixelHeight;
+            entry.pixels = [pixelWidth, pixelHeight];
             push(1, slot, 0, width, height, pixelWidth, pixelHeight);
         }
         entry.place();
@@ -187,8 +186,8 @@ EM_JS(bool, mwinWebNext, (const mwinContext* context, mwinWebRecord* out), {
     return true;
 });
 EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const char* selector,
-                              size_t length, float width, float height, bool visible, uint32_t color,
-                              char* out, uint32_t capacity, float* box), {
+                              size_t length, float width, float height, bool visible, char* out,
+                              uint32_t capacity, float* box), {
     const state = Module.mwinWeb.get(context);
     const made = length === 0;
     const canvas = made ? document.createElement('canvas')
@@ -196,7 +195,8 @@ EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const 
     if (!(canvas instanceof HTMLCanvasElement)) {
         return -1;
     }
-    const entry = {canvas, made, style: canvas.style.cssText, fullscreen: false, lost: false,
+    const entry = {canvas, made, style: canvas.style.cssText,
+                   background: canvas.style.backgroundColor, fullscreen: false, lost: false,
                    listeners: []};
     if (!canvas.id) {
         canvas.id = 'mwin-' + context + '-' + slot;
@@ -222,10 +222,6 @@ EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const 
         canvas.tabIndex = 0;
     }
     canvas.style.touchAction = 'none';
-    // Unsigned: a color of 0x80000000 and more comes as a negative number.
-    if (color !== 0) {
-        canvas.style.backgroundColor = '#' + (color >>> 0).toString(16).padStart(8, '0');
-    }
     if (!visible) {
         canvas.style.display = 'none';
     }
@@ -307,6 +303,21 @@ EM_JS(void, mwinWebSetSize, (const mwinContext* context, uint32_t slot, float wi
     canvas.style.height = height + 'px';
 });
 
+// A new size empties the drawing buffer, so the canvas keeps its picture
+// until the program is about to draw the next.
+EM_JS(void, mwinWebFitCanvas, (const mwinContext* context, uint32_t slot), {
+    const entry = Module.mwinWeb.get(context).canvases[slot];
+    if (!entry || !entry.pixels) {
+        return;
+    }
+    const [width, height] = entry.pixels;
+    entry.pixels = null;
+    if (entry.canvas.width !== width || entry.canvas.height !== height) {
+        entry.canvas.width = width;
+        entry.canvas.height = height;
+    }
+});
+
 EM_JS(void, mwinWebSetVisible, (const mwinContext* context, uint32_t slot, bool visible), {
     const entry = Module.mwinWeb.get(context).canvases[slot];
     entry.canvas.style.display = visible ? 'block' : 'none';
@@ -315,6 +326,13 @@ EM_JS(void, mwinWebSetVisible, (const mwinContext* context, uint32_t slot, bool 
 
 EM_JS(void, mwinWebSetOpacity, (const mwinContext* context, uint32_t slot, float opacity), {
     Module.mwinWeb.get(context).canvases[slot].canvas.style.opacity = opacity;
+});
+
+// Unsigned: a color of 0x80000000 and more comes as a negative number.
+EM_JS(void, mwinWebSetBackground, (const mwinContext* context, uint32_t slot, uint32_t color), {
+    const entry = Module.mwinWeb.get(context).canvases[slot];
+    entry.canvas.style.backgroundColor =
+        color === 0 ? entry.background : '#' + (color >>> 0).toString(16).padStart(8, '0');
 });
 
 // The focus within the window stays where it is: in the text field, or

@@ -26,14 +26,13 @@ MWIN_NODISCARD bool mwinWebNext(const mwinContext* context, mwinWebRecord* out)
     MWIN_WEB_IMPORT(mwinWebNext);
 
 // Finds the canvas a selector names, or makes one of a CSS size, and
-// watches it; its background of the color (0xRRGGBBAA), or the canvas's
-// own for 0. Writes its selector and its box (CSS width and height,
+// watches it. Writes its selector and its box (CSS width and height,
 // pixel width and height); returns the selector's length, or -1 when
 // the selector names no canvas or the selector does not fit.
 MWIN_WEB_IMPORT(mwinWebOpenCanvas)
 int mwinWebOpenCanvas(const mwinContext* context, uint32_t slot, const char* selector,
-                      size_t length, float width, float height, bool visible, uint32_t color,
-                      char* out, uint32_t capacity, float* box);
+                      size_t length, float width, float height, bool visible, char* out,
+                      uint32_t capacity, float* box);
 // Stops watching a canvas, and removes it when the backend made it.
 MWIN_WEB_IMPORT(mwinWebCloseCanvas)
 void mwinWebCloseCanvas(const mwinContext* context, uint32_t slot);
@@ -42,10 +41,16 @@ MWIN_WEB_IMPORT(mwinWebSetTitle)
 void mwinWebSetTitle(const mwinContext* context, uint32_t slot, const char* title, size_t length);
 MWIN_WEB_IMPORT(mwinWebSetSize)
 void mwinWebSetSize(const mwinContext* context, uint32_t slot, float width, float height);
+// Gives a canvas's drawing buffer the size the page last reported.
+MWIN_WEB_IMPORT(mwinWebFitCanvas)
+void mwinWebFitCanvas(const mwinContext* context, uint32_t slot);
 MWIN_WEB_IMPORT(mwinWebSetVisible)
 void mwinWebSetVisible(const mwinContext* context, uint32_t slot, bool visible);
 MWIN_WEB_IMPORT(mwinWebSetOpacity)
 void mwinWebSetOpacity(const mwinContext* context, uint32_t slot, float opacity);
+// The color behind a canvas (0xRRGGBBAA), or the canvas's own for 0.
+MWIN_WEB_IMPORT(mwinWebSetBackground)
+void mwinWebSetBackground(const mwinContext* context, uint32_t slot, uint32_t color);
 // Focuses a canvas: false when the page did not let it.
 MWIN_NODISCARD bool mwinWebFocus(const mwinContext* context, uint32_t slot)
     MWIN_WEB_IMPORT(mwinWebFocus);

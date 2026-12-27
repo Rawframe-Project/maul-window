@@ -212,15 +212,16 @@ EM_JS(bool, PlainIs, (const char* id, int box, int buffer), {
            canvas.width === buffer && canvas.height === buffer / 2;
 });
 
-// The page sizes the plain canvas by a class, in a layer of its own, or
-// no longer.
-EM_JS(void, SizePlain, (bool sized), {
-    if (sized) {
+// The page gives the plain canvas a class, of a layer of its own: "wide"
+// for a width alone, "high" for a height alone, or none.
+EM_JS(void, SizePlain, (const char* name), {
+    if (!document.getElementById('page-layer')) {
         const style = document.createElement('style');
-        style.textContent = '@layer page { .sized { width: 120px; height: 60px; } }';
+        style.id = 'page-layer';
+        style.textContent = '@layer page { .wide { width: 120px; } .high { height: 45px; } }';
         document.head.append(style);
     }
-    document.getElementById('plain-canvas').classList.toggle('sized', sized);
+    document.getElementById('plain-canvas').className = UTF8ToString(name);
 });
 
 EM_JS(bool, TitleIs, (const char* title), {
@@ -529,13 +530,16 @@ static void Advance(Program* program, mwinContext* context)
                   Find(program, mwin_eventResized, program->plain, 0) == nullptr &&
                   Find(program, mwin_eventResized, program->hidden, 0) == nullptr,
               "canvases no style sizes keep their box at a new ratio and frames later");
-        SizePlain(true);
+        SizePlain("wide");
         SetWidth("#page-canvas", "200px");
         CHECK(mwinWindow_RequestFocus(context, program->made, nullptr) == mwin_success, "focus");
         break;
     case phaseFocus:
-        CHECK(PlainIs("plain-canvas", 120, 360), "a size the page gives later is the canvas's");
-        SizePlain(false);
+        CHECK(PlainIs("plain-canvas", 120, 360),
+              "a width the page gives later is the canvas's, its height with it");
+        SizePlain("high");
+        CHECK(PlainIs("plain-canvas", 90, 360), "and a height alone, its width with it");
+        SizePlain("");
         CHECK(mwinDestroyWindow(context, program->plain) == mwin_success &&
                   mwinDestroyWindow(context, program->hidden) == mwin_success &&
                   PlainIs("plain-canvas", 300, 300) && PlainIs("hidden-canvas", 300, 300),

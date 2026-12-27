@@ -6,7 +6,11 @@
 
 The def (`mwinDefaultWindowDef`) gives the title, the logical size, the mode (windowed, borderless full screen, minimized, maximized), visibility and the style bits: resizable, decorated, always on top and custom chrome. On the web it may also name an existing canvas by a CSS selector (`canvas`, `canvasLength`); otherwise the library makes one.
 
-A window shown before the program presents its first picture is black on Windows, X11, macOS and iOS. On Wayland it does not appear until then, and on the web the page behind the canvas shows through. A program that wants no empty window makes it hidden (`visible` false), sets up its renderer, and asks for it to be shown (`mwinWindow_RequestVisible`) right before it presents.
+A window shown before the program presents its first picture is black on Windows, X11, macOS and iOS, or the def's `background` (`0xRRGGBBAA` in sRGB, with `AA` `0xFF`): the color of the first picture, so that one goes over into the other. On the web the canvas has that color behind it, and without one the page shows through. On Wayland the window does not appear until the first picture, and on Android the activity's theme decides what shows.
+
+The background stays after the first picture, since the library cannot see when that comes. It shows again for a moment where a larger size adds to the window (Windows, X11) and when a hidden window is shown again (Windows, X11), and on the web it shows through a transparent picture all the time. So a program that gave the color of a loading picture asks for the one that suits its later pictures, or for 0, once the first is there: `mwinWindow_RequestBackground`. Wayland and Android answer it `mwin_outcomeUnsupported`.
+
+A program that wants no empty window makes it hidden (`visible` false), sets up its renderer, and asks for it to be shown (`mwinWindow_RequestVisible`) right before it presents.
 
 `mwinDestroyWindow` is immediate: the id is stale at once, before the window's blocks reach the allocator's free function, so a getter called from there answers `mwin_errorStale`; the window's requests in flight complete as cancelled, its waiting notifications are dropped, and `mwin_eventWindowDestroyed` follows. Destroying a window destroys the windows it owns first.
 
@@ -36,7 +40,7 @@ Places and sizes are logical units, measured down and to the right from the top 
 
 ## Requests
 
-`mwinWindow_RequestTitle`, `Size`, `Position`, `Mode`, `Visible`, `Focus`, `SizeLimits`, `AspectRatio`, `Style`, `Opacity` and `Icon` change a window. A later request of the same kind on the same window supersedes one in flight. What a platform cannot do it answers `mwin_outcomeUnsupported`:
+`mwinWindow_RequestTitle`, `Size`, `Position`, `Mode`, `Visible`, `Focus`, `SizeLimits`, `AspectRatio`, `Style`, `Opacity`, `Background` and `Icon` change a window. A later request of the same kind on the same window supersedes one in flight. What a platform cannot do it answers `mwin_outcomeUnsupported`:
 
 - Wayland places no window and lets the compositor decide modes; a mode request is answered by the compositor's next configure. A focus request is answered done once activation was asked for; the compositor may still refuse it.
 - X11 leaves modes to the window manager; a mode request is denied when the window manager does not show the mode within half a second, and unsupported without one.

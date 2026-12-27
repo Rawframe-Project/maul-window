@@ -152,6 +152,30 @@ EM_JS(bool, IsHidden, (const char* selector), {
     return document.querySelector(UTF8ToString(selector)).style.display === 'none';
 });
 
+EM_JS(bool, BackgroundIs, (const char* selector, const char* color), {
+    return document.querySelector(UTF8ToString(selector)).style.backgroundColor ===
+           UTF8ToString(color);
+});
+
+// Sees the canvas's drawing buffer as the browser tells of its new box,
+// after the library's observer: what is painted until the next frame.
+EM_JS(void, WatchBuffer, (const char* selector), {
+    const canvas = document.querySelector(UTF8ToString(selector));
+    const seen = Module.testBuffer = {canvas, widths: []};
+    seen.observer = new ResizeObserver(() => seen.widths.push(canvas.width));
+    seen.observer.observe(canvas);
+});
+
+// Whether the buffer first had one width as the box changed, and has
+// another now.
+EM_JS(bool, BufferWaited, (int before, int now), {
+    const seen = Module.testBuffer;
+    seen.observer.disconnect();
+    console.log('buffer ' + seen.widths.join(' ') + ', now ' + seen.canvas.width);
+    return seen.widths.length > 0 && seen.widths.every(width => width === before) &&
+           seen.canvas.width === now;
+});
+
 EM_JS(bool, LanguagesAre, (const char* text, size_t length), {
     return navigator.languages.join(',') === UTF8ToString(text, length);
 });
@@ -254,6 +278,9 @@ static void CheckCreated(Program* program, mwinContext* context)
     memcpy(program->madeSelector, handles.handles.web.selector, handles.handles.web.selectorLength);
     program->madeSelector[handles.handles.web.selectorLength] = '\0';
     CHECK(Finds(program->madeSelector), "the selector finds the canvas");
+    CHECK(BackgroundIs(program->madeSelector, "rgb(169, 162, 163)") &&
+              BackgroundIs("#page-canvas", ""),
+          "the def's background, and none where it gives none");
     CHECK(mwinWindow_GetNativeHandles(context, program->page, &handles) == mwin_success &&
               handles.handles.web.accessibilityLength == 26 &&
               memcmp(handles.handles.web.accessibility, "#page-canvas-accessibility", 26) == 0 &&
@@ -412,17 +439,23 @@ static void Advance(Program* program, mwinContext* context)
                   Find(program, mwin_eventResized, program->made, 0) == nullptr,
               "a new ratio: a new scale and pixels, the same size");
         // A new width alone: the device pixels change across only.
+        WatchBuffer(program->madeSelector);
         CHECK(mwinWindow_RequestSize(context, program->made, (mwinSize){400.0f, 200.0f}, nullptr) ==
                   mwin_success,
               "a size");
         break;
     case phaseResize:
+        CHECK(BufferWaited(960, 1200),
+              "the canvas keeps its picture until the frame that hears of the size");
+        CHECK(mwinWindow_RequestBackground(context, program->made, 0, nullptr) == mwin_success,
+              "no background");
         CHECK(mwinWindow_RequestTitle(context, program->made, "Retitled", 8, nullptr) ==
                   mwin_success,
               "a title");
         break;
     case phaseTitle:
         CHECK(TitleIs("Retitled"), "the page's title");
+        CHECK(BackgroundIs(program->madeSelector, ""), "the canvas's own background");
         CHECK(HostOver(program->madeHost, program->madeSelector),
               "the accessibility host over the resized canvas");
         ShiftAndResize(program->madeSelector, 30);
@@ -455,7 +488,9 @@ static mwinResult Init(mwinContext* context, void* user)
     Program* program = user;
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){320.0f, 200.0f};
+    def.background = 0xA9A2A3FFu;
     CHECK(mwinCreateWindow(context, &def, &program->made, nullptr) == mwin_success, "a canvas");
+    def.background = 0;
     def.canvas = "#page-canvas";
     def.canvasLength = 12;
     program->startMs = mwinWebNow();

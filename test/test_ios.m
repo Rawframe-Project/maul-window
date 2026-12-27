@@ -194,6 +194,8 @@ static void CheckWindow(Program* program, mwinContext* context)
     mwinWindowState state = {0};
     CHECK(mwinWindow_GetState(context, program->window, &state) == mwin_success, "the state");
     CHECK([view.layer isKindOfClass:[CAMetalLayer class]], "the view's layer a CAMetalLayer");
+    UIColor* wanted = [UIColor colorWithRed:1.0 green:0.0 blue:51.0 / 255.0 alpha:1.0];
+    CHECK([view.window.backgroundColor isEqual:wanted], "the def's background behind it");
     UIScreen* screen = view.window.windowScene.screen;
     CHECK(state.scale == (float)screen.scale && view.contentScaleFactor == screen.scale,
           "the screen's scale, the view's too");
@@ -295,14 +297,20 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(mwinWindow_RequestTitle(context, window, "Renamed", 7, nullptr) == mwin_success &&
                   mwinWindow_RequestSize(context, window, (mwinSize){100.0f, 100.0f}, nullptr) ==
                       mwin_success &&
-                  mwinWindow_RequestVisible(context, window, false, nullptr) == mwin_success,
-              "a title, a size, hidden");
+                  mwinWindow_RequestVisible(context, window, false, nullptr) == mwin_success &&
+                  mwinWindow_RequestBackground(context, window, 0x0033FFFFu, nullptr) ==
+                      mwin_success,
+              "a title, a size, hidden, another background");
         break;
     case 1:
         CHECK(program->outcomes[0] == mwin_outcomeDone &&
                   program->outcomes[1] == mwin_outcomeUnsupported &&
-                  program->outcomes[2] == mwin_outcomeDone,
-              "the title done, the size unsupported, hidden done");
+                  program->outcomes[2] == mwin_outcomeDone &&
+                  program->outcomes[3] == mwin_outcomeDone,
+              "the title done, the size unsupported, hidden and the background done");
+        CHECK([ViewOf(context, window).window.backgroundColor
+                  isEqual:[UIColor colorWithRed:0.0 green:51.0 / 255.0 blue:1.0 alpha:1.0]],
+              "the other background");
         CHECK([program->scene.title isEqual:@"Renamed"], "the scene's title");
         CHECK(ViewOf(context, window).window.hidden, "the window hidden");
         program->shown = false;
@@ -344,6 +352,7 @@ static mwinResult Init(mwinContext* context, void* user)
     mwinWindowDef def = mwinDefaultWindowDef();
     def.title = "Maul iOS";
     def.titleLength = 8;
+    def.background = 0xFF0033FFu;
     program->startNs = NowNs();
     return mwinCreateWindow(context, &def, &program->window, nullptr);
 }

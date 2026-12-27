@@ -2,15 +2,16 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // Window chrome on macOS, read back from AppKit (a CI runner's
-// session): a new window black before the program's first picture, as the
-// window server shows it, under the system's title bar; custom chrome,
-// its content the whole frame, the title bar clear and its buttons
-// hidden; opacity; an aspect ratio set and lifted; size limits, the
-// window brought into them; the hit regions: a press on the client and
-// on a close button the program's, a press on an edge resizing the
-// window and not reported, a double click on a caption zooming it; then
-// undecorated and always on top. A single press on a caption moves the
-// window through the window server, which the test leaves alone.
+// session): a new window in the def's color before the program's first
+// picture, as the window server shows it, under the system's title bar;
+// custom chrome, its content the whole frame, the title bar clear and
+// its buttons hidden; opacity; another background; an aspect ratio set and lifted; size
+// limits, the window brought into them; the hit regions: a press on the
+// client and on a close button the program's, a press on an edge
+// resizing the window and not reported, a double click on a caption
+// zooming it; then undecorated and always on top. A single press on a
+// caption moves the window through the window server, which the test
+// leaves alone.
 
 #include "test_harness.h"
 
@@ -95,7 +96,7 @@ static void CheckCustom(const Program* program)
 {
     NSWindow* window = program->host;
     NSSize frame = window.frame.size;
-    CHECK(Done(program, 3), "custom chrome, opacity and a ratio done");
+    CHECK(Done(program, 4), "custom chrome, opacity, a background and a ratio done");
     CHECK((window.styleMask & NSWindowStyleMaskFullSizeContentView) != 0 &&
               window.titlebarAppearsTransparent &&
               [window standardWindowButton:NSWindowCloseButton].hidden,
@@ -103,6 +104,8 @@ static void CheckCustom(const Program* program)
     CHECK(program->size.width == (float)frame.width && program->size.height == (float)frame.height,
           "the content reported as the whole frame");
     CHECK(window.alphaValue == 0.5, "half opaque");
+    NSColor* black = [NSColor colorWithSRGBRed:0.0 green:0.0 blue:0.0 alpha:1.0];
+    CHECK([window.backgroundColor isEqual:black], "black again, as with no background");
     CHECK(NSEqualSizes(window.contentAspectRatio, NSMakeSize(16.0, 9.0)), "a ratio of 16 to 9");
 }
 
@@ -134,7 +137,7 @@ static void Press(NSWindow* window)
 
 static bool Ready(const Program* program)
 {
-    static const int answers[] = {0, 3, 2, 2, 0, 0, 1};
+    static const int answers[] = {0, 4, 2, 2, 0, 0, 1};
     if (program->phase == 5)
     {
         return program->mode == mwin_modeMaximized;
@@ -154,8 +157,9 @@ static void Advance(Program* program, mwinContext* context)
                                           mwin_styleCustomChrome,
                                       nullptr) == mwin_success &&
                   mwinWindow_RequestOpacity(context, window, 0.5f, nullptr) == mwin_success &&
+                  mwinWindow_RequestBackground(context, window, 0, nullptr) == mwin_success &&
                   mwinWindow_RequestAspectRatio(context, window, 16, 9, nullptr) == mwin_success,
-              "custom chrome, half opaque, 16 to 9");
+              "custom chrome, half opaque, no background, 16 to 9");
         break;
     case 1:
         CheckCustom(program);
@@ -212,7 +216,7 @@ static CGFloat Brightness(NSBitmapImageRep* pixels, NSInteger x, NSInteger y)
 }
 
 // The window server's picture of the window, before the program's first:
-// black, under a title bar of the system's color. The SDK no longer
+// the def's color, under a title bar of the system's. The SDK no longer
 // declares the function, which macOS still has.
 static void CheckEmpty(NSWindow* window)
 {
@@ -233,9 +237,15 @@ static void CheckEmpty(NSWindow* window)
     NSInteger middle = pixels.pixelsWide / 2;
     NSInteger points = pixels.pixelsWide / (NSInteger)window.frame.size.width;
     CGFloat bar = Brightness(pixels, middle, 4 * points);
-    CGFloat inside = Brightness(pixels, middle, pixels.pixelsHigh / 2);
-    printf("title bar %.2f, inside %.2f\n", bar, inside);
-    CHECK(inside == 0.0, "a window black before its first picture");
+    NSColor* inside = [[pixels colorAtX:middle y:pixels.pixelsHigh / 2]
+        colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    printf("title bar %.2f, inside %.2f %.2f %.2f\n", bar, inside.redComponent,
+           inside.greenComponent, inside.blueComponent);
+    // The picture is in the screen's colors, which need not be sRGB's.
+    CHECK(inside.redComponent < 0.3 && inside.greenComponent < 0.4 && inside.blueComponent > 0.9,
+          "a window in its background before its first picture");
+    NSColor* wanted = [NSColor colorWithSRGBRed:0.0 green:51.0 / 255.0 blue:1.0 alpha:1.0];
+    CHECK([window.backgroundColor isEqual:wanted], "the def's color to the bit");
     CHECK(bar > 0.5, "its title bar the system's light one");
     [pixels release];
     CGImageRelease(image);
@@ -248,6 +258,7 @@ static mwinResult Init(mwinContext* context, void* user)
     def.title = "Maul macOS chrome";
     def.titleLength = 17;
     def.size = (mwinSize){320.0f, 240.0f};
+    def.background = 0x0033FFFFu;
     program->startNs = NowNs();
     return mwinCreateWindow(context, &def, &program->window, nullptr);
 }

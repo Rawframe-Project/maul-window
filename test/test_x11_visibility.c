@@ -7,9 +7,11 @@
 // again (occluded); the program's window is hidden, still occluded, the
 // cover goes while it is hidden, and shown again it is revealed, as the
 // X server tells a window anew when it is mapped; the window's state
-// says the same each time. The fixture's Xvfb runs no compositing manager,
-// under which the X server would report no window covered. Skipped
-// (exit status 77) without an X server.
+// says the same each time. Before all that the window shows the def's
+// background; after it a larger size keeps what was drawn and adds the
+// background asked for since. The fixture's Xvfb runs no compositing
+// manager, under which the X server would report no window covered.
+// Skipped (exit status 77) without an X server.
 
 #include "test_harness.h"
 #include "x11_display.h"
@@ -19,6 +21,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <xcb/xcb.h>
 
@@ -34,6 +37,7 @@ typedef enum Phase
     phaseCoveredAgain,
     phaseHidden,
     phaseUncovered,
+    phaseLarger,
     phaseDone,
 } Phase;
 
@@ -41,6 +45,8 @@ typedef struct Program
 {
     xcb_connection_t* connection;
     xcb_window_t cover;
+    // The program's window.
+    xcb_window_t shows;
     // The window's place on the root window and its size, in pixels.
     int32_t x;
     int32_t y;
@@ -52,6 +58,7 @@ typedef struct Program
     bool created;
     bool shown;
     bool hidden;
+    bool larger;
     // The occlusion notification the phase saw last, or 0.
     mwinEventKind occlusion;
     uint64_t startNs;
@@ -78,6 +85,8 @@ static void Collect(Program* program, mwinContext* context)
                                  completion->outcome == mwin_outcomeDone);
         program->shown = program->shown || event.kind == mwin_eventShown;
         program->hidden = program->hidden || event.kind == mwin_eventHidden;
+        program->larger = program->larger || (event.kind == mwin_eventPixelSizeChanged &&
+                                              event.data.pixelSize.width > program->width);
         if (event.kind == mwin_eventOccluded || event.kind == mwin_eventRevealed)
         {
             program->occlusion = event.kind;
@@ -107,9 +116,43 @@ static bool Ready(const Program* program)
         return program->occlusion == mwin_eventRevealed;
     case phaseUncovered:
         return program->occlusion == mwin_eventRevealed && program->shown;
+    case phaseLarger:
+        return program->larger;
     default:
         return false;
     }
+}
+
+// Whether a pixel of the window has a color. Xvfb's screen has eight
+// bits a color.
+static bool Shows(const Program* program, int16_t x, int16_t y, uint32_t color)
+{
+    xcb_get_image_reply_t* image =
+        xcb_get_image_reply(program->connection,
+                            xcb_get_image(program->connection, XCB_IMAGE_FORMAT_Z_PIXMAP,
+                                          program->shows, x, y, 1, 1, ~0u),
+                            nullptr);
+    uint32_t pixel = 0;
+    if (image != nullptr && xcb_get_image_data_length(image) >= 4)
+    {
+        memcpy(&pixel, xcb_get_image_data(image), sizeof(pixel));
+    }
+    free(image);
+    (void)printf("  (%d, %d): %06x\n", x, y, pixel & 0xFFFFFFu);
+    return (pixel & 0xFFFFFFu) == color;
+}
+
+// Fills the window with a color, as the program's picture.
+static void Draw(const Program* program, uint32_t color)
+{
+    xcb_gcontext_t context = xcb_generate_id(program->connection);
+    xcb_create_gc(program->connection, context, program->shows, XCB_GC_FOREGROUND, &color);
+    xcb_rectangle_t all = {0, 0, (uint16_t)program->width, (uint16_t)program->height};
+    xcb_poly_fill_rectangle(program->connection, program->shows, context, 1, &all);
+    xcb_free_gc(program->connection, context);
+    // Drawn once the X server answers.
+    free(xcb_get_input_focus_reply(program->connection, xcb_get_input_focus(program->connection),
+                                   nullptr));
 }
 
 // Reads where the X server put the window and how large it made it.
@@ -119,6 +162,7 @@ static void Measure(Program* program, mwinContext* context)
     CHECK(mwinWindow_GetNativeHandles(context, program->window, &handles) == mwin_success,
           "the window's handle");
     xcb_window_t window = (xcb_window_t)handles.handles.x11.window;
+    program->shows = window;
     xcb_screen_t* screen = xcb_setup_roots_iterator(xcb_get_setup(program->connection)).data;
     xcb_translate_coordinates_reply_t* place = xcb_translate_coordinates_reply(
         program->connection,
@@ -135,6 +179,7 @@ static void Measure(Program* program, mwinContext* context)
     }
     free(place);
     free(size);
+    CHECK(Shows(program, 100, 50, 0xA9A2A3u), "the def's background before the first picture");
 }
 
 // Places the cover over all of the window, or over its left half only.
@@ -203,6 +248,21 @@ static void Advance(Program* program, mwinContext* context)
         break;
     case phaseUncovered:
         CHECK(!Occluded(program, context), "a window shown again with nothing over it is revealed");
+        Draw(program, 0x20C040u);
+        program->larger = false;
+        CHECK(mwinWindow_RequestBackground(context, program->window, 0x336699FFu, nullptr) ==
+                      mwin_success &&
+                  mwinWindow_RequestSize(context, program->window, (mwinSize){400.0f, 200.0f},
+                                         nullptr) == mwin_success,
+              "another background and a larger size");
+        break;
+    case phaseLarger:
+        CHECK(Shows(program, 0, 0, 0x20C040u) && Shows(program, (int16_t)(program->width - 1),
+                                                       (int16_t)(program->height - 1), 0x20C040u),
+              "the picture stays at a larger size");
+        CHECK(Shows(program, (int16_t)program->width, 0, 0x336699u) &&
+                  Shows(program, 0, (int16_t)program->height, 0x336699u),
+              "what the size adds shows the background asked for since");
         break;
     default:
         break;
@@ -217,6 +277,7 @@ static mwinResult Init(mwinContext* context, void* user)
     Program* program = user;
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){200.0f, 100.0f};
+    def.background = 0xA9A2A3FFu;
     program->startNs = NowNs();
     return mwinCreateWindow(context, &def, &program->window, &program->request);
 }

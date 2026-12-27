@@ -3,7 +3,7 @@
 //
 // Window properties and native handles against the test backend: the
 // style and opacity a creation leaves, requests for size limits, aspect
-// ratio, style and opacity with their refusals, and the handle bundle of
+// ratio, style, opacity and background with their refusals, and the handle bundle of
 // each surface generation.
 
 #include "test_program.h"
@@ -39,7 +39,9 @@ static void PropertyStep(Program* program, mwinContext* context, int step)
                                            (mwinSize){320.0f, 200.0f}, nullptr) == mwin_success &&
                   mwinWindow_RequestAspectRatio(context, window, 16, 9, nullptr) == mwin_success &&
                   mwinWindow_RequestStyle(context, window, AllStyles, nullptr) == mwin_success &&
-                  mwinWindow_RequestOpacity(context, window, 0.5f, nullptr) == mwin_success,
+                  mwinWindow_RequestOpacity(context, window, 0.5f, nullptr) == mwin_success &&
+                  mwinWindow_RequestBackground(context, window, 0x336699FFu, nullptr) ==
+                      mwin_success,
               "property requests");
         CHECK(mwinWindow_RequestSizeLimits(context, window, (mwinSize){320.0f, 200.0f},
                                            (mwinSize){100.0f, 0.0f},
@@ -54,13 +56,16 @@ static void PropertyStep(Program* program, mwinContext* context, int step)
                       mwin_errorInvalid &&
                   mwinWindow_RequestStyle(context, window, 16, nullptr) == mwin_errorInvalid &&
                   mwinWindow_RequestOpacity(context, window, 1.5f, nullptr) == mwin_errorInvalid &&
-                  mwinWindow_RequestOpacity(context, window, NAN, nullptr) == mwin_errorInvalid,
-              "crossed limits, a half ratio, unknown flags, an opacity out of range");
+                  mwinWindow_RequestOpacity(context, window, NAN, nullptr) == mwin_errorInvalid &&
+                  mwinWindow_RequestBackground(context, window, 0x33669900u, nullptr) ==
+                      mwin_errorInvalid,
+              "crossed limits, a half ratio, unknown flags, an opacity out of range, a clear "
+              "background");
         return;
     }
     if (step == 2)
     {
-        CHECK(program->eventCount == 4 &&
+        CHECK(program->eventCount == 5 &&
                   mwinWindow_GetState(context, window, &state) == mwin_success &&
                   state.style == AllStyles && state.opacity == 0.5f,
               "carried out, the state follows");

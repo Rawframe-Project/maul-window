@@ -4,7 +4,7 @@
 
 `mwinCreateWindow` returns the window's id at once, with the id of its creation request. The platform makes the window later: `mwin_eventWindowCreated` arrives, then the notifications of its first size, scale and mode, then the request's completion. A window whose creation fails stays an id until the program destroys it.
 
-The def (`mwinDefaultWindowDef`) gives the title, the logical size, the mode (windowed, borderless full screen, minimized, maximized), visibility and the style bits: resizable, decorated, always on top and custom chrome. On the web it may also name an existing canvas by a CSS selector (`canvas`, `canvasLength`); otherwise the library makes one. The page's styles size its own canvas; one they leave unsized keeps the size it has.
+The def (`mwinDefaultWindowDef`) gives the title, the logical size, the mode (windowed, borderless full screen, minimized, maximized), visibility and the style bits: resizable, decorated, always on top and custom chrome. On the web it may also name an existing canvas by a CSS selector (`canvas`, `canvasLength`); otherwise the library makes one. The page's styles size its own canvas, also when they change later; one they leave unsized keeps the size it has.
 
 A window shown before the program presents its first picture is black on Windows, X11, macOS and iOS, or the def's `background` (`0xRRGGBBAA` in sRGB, with `AA` `0xFF`): the color of the first picture, so that one goes over into the other. On the web the canvas has that color behind it, and without one the page shows through. On Wayland the window does not appear until the first picture, and on Android the activity's theme decides what shows.
 

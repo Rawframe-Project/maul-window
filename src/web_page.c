@@ -93,20 +93,37 @@ EM_JS(void, mwinWebAttach, (mwinContext* context, mwinWebLifecycle lifecycle), {
     // canvas's new pixels, whichever the browser reports first, and at
     // each pump for a browser that reports none.
     state.ratio = devicePixelRatio;
-    // Sizes a canvas's drawing buffer, which empties it. A box that no
-    // style sizes follows the buffer, and the buffer the box, without end:
-    // such a box is held where it was.
-    state.size = (canvas, width, height) => {
-        if (canvas.width === width && canvas.height === height) {
+    // A box that no style sizes follows the drawing buffer, and the buffer
+    // the box, without end. Once the canvas has a box, the buffer the page
+    // gave it is doubled to see whether the box follows; such a box is held
+    // by a rule that any of the page's beats: of no specificity, in a layer
+    // before all others. The buffer is left for the caller to size.
+    state.hold = entry => {
+        const canvas = entry.canvas;
+        if (entry.probed || canvas.clientWidth === 0 || canvas.clientHeight === 0) {
             return;
         }
-        const style = getComputedStyle(canvas);
-        const before = {width: style.width, height: style.height};
+        entry.probed = true;
+        const [width, height] = entry.given;
         canvas.width = width;
         canvas.height = height;
-        const moved = side => Math.abs(parseFloat(style[side]) - parseFloat(before[side])) >= 1;
-        if (moved('width') || moved('height')) {
-            Object.assign(canvas.style, before);
+        const style = getComputedStyle(canvas);
+        const box = {width: style.width, height: style.height};
+        canvas.width = 2 * width;
+        canvas.height = 2 * height;
+        const follows = side => Math.abs(parseFloat(style[side]) - parseFloat(box[side])) >= 1;
+        if (!follows('width') && !follows('height')) {
+            return;
+        }
+        entry.rule = document.createElement('style');
+        document.head.prepend(entry.rule);
+        try {
+            entry.rule.sheet.insertRule('@layer maul-window { :where(' + entry.name + ') { width: ' +
+                                        box.width + '; height: ' + box.height + '; } }');
+        } catch (error) {
+            // A page whose policy allows no style element, or a browser
+            // without layers: the canvas's own style.
+            Object.assign(canvas.style, box);
         }
     };
     // A canvas's drawing buffer in the pixels of its CSS box; the
@@ -166,6 +183,10 @@ EM_JS(void, mwinWebAttach, (mwinContext* context, mwinWebLifecycle lifecycle), {
         } else {
             entry.canvas.style.cssText = entry.style;
         }
+        if (entry.rule) {
+            entry.rule.remove();
+            [entry.canvas.width, entry.canvas.height] = entry.given;
+        }
         state.canvases[slot] = null;
     };
 });
@@ -213,7 +234,7 @@ EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const 
     }
     const entry = {canvas, made, style: canvas.style.cssText,
                    background: canvas.style.backgroundColor, fullscreen: false, lost: false,
-                   listeners: []};
+                   given: [canvas.width, canvas.height], probed: made, rule: null, listeners: []};
     if (!canvas.id) {
         canvas.id = 'mwin-' + context + '-' + slot;
     }
@@ -223,6 +244,7 @@ EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const 
         return -1;
     }
     const name = '#' + CSS.escape(canvas.id);
+    entry.name = name;
     const suffix = '-accessibility';
     if (lengthBytesUTF8(name + suffix) + 1 > capacity) {
         return -1;
@@ -238,6 +260,10 @@ EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const 
         canvas.tabIndex = 0;
     }
     canvas.style.touchAction = 'none';
+    // Before it is hidden, which leaves it no box.
+    state.hold(entry);
+    entry.width = canvas.clientWidth || width;
+    entry.height = canvas.clientHeight || height;
     if (!visible) {
         canvas.style.display = 'none';
     }
@@ -277,10 +303,8 @@ EM_JS(int, mwinWebOpenCanvas, (const mwinContext* context, uint32_t slot, const 
             target.removeEventListener('focusout', entry.focusOut);
         }
     });
-    entry.width = canvas.clientWidth || width;
-    entry.height = canvas.clientHeight || height;
-    state.size(canvas, Math.max(1, Math.round(entry.width * devicePixelRatio)),
-               Math.max(1, Math.round(entry.height * devicePixelRatio)));
+    canvas.width = Math.max(1, Math.round(entry.width * devicePixelRatio));
+    canvas.height = Math.max(1, Math.round(entry.height * devicePixelRatio));
     HEAPF32.set([entry.width, entry.height, canvas.width, canvas.height], box >> 2);
     // The drawing buffer follows the box.
     entry.observer = new ResizeObserver(entries => {
@@ -327,9 +351,14 @@ EM_JS(void, mwinWebFitCanvas, (const mwinContext* context, uint32_t slot), {
     if (!entry || !entry.pixels) {
         return;
     }
+    // One the page itself hid at the opening has its first box now.
+    state.hold(entry);
     const [width, height] = entry.pixels;
     entry.pixels = null;
-    state.size(entry.canvas, width, height);
+    if (entry.canvas.width !== width || entry.canvas.height !== height) {
+        entry.canvas.width = width;
+        entry.canvas.height = height;
+    }
 });
 
 EM_JS(void, mwinWebSetVisible, (const mwinContext* context, uint32_t slot, bool visible), {

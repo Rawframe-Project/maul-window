@@ -5,8 +5,10 @@
 // the library makes and one of the page's, and one of the page's whose
 // id has a lone surrogate, which no selector can name, refused; their
 // CSS sizes and device
-// pixels at the page's ratio and after it changes, one of the page's that
-// no style sizes keeping its box through both, a size, a title, a
+// pixels at the page's ratio and after it changes, two of the page's that
+// no style sizes keeping their box through both, one opened hidden and
+// shown later, one until the page sizes it, and at a ratio of 1 through
+// fullscreen and back, their buffers given back, a size, a title, a
 // canvas the page collapses to no width not resized, focus, fullscreen
 // refused without a user's gesture and granted after a click, then
 // left, a window made fullscreen after another click, hiding, the facts
@@ -46,6 +48,7 @@ typedef enum Phase
     phaseWindowed,
     phaseClickAgain,
     phaseMadeFullscreen,
+    phaseLeft,
     phaseHide,
     phaseDestroy,
     phaseDone,
@@ -58,6 +61,7 @@ typedef struct Program
     mwinWindowId made;
     mwinWindowId page;
     mwinWindowId plain;
+    mwinWindowId hidden;
     mwinWindowId full;
     mwinRequestId odd;
     char madeSelector[128];
@@ -192,19 +196,31 @@ EM_JS(void, AddOddCanvas, (void), {
 });
 
 // A canvas of the page's that no style sizes: 300 by 150, as its buffer.
-EM_JS(void, AddPlainCanvas, (void), {
+EM_JS(void, AddPlainCanvas, (const char* id), {
     const canvas = document.createElement('canvas');
-    canvas.id = 'plain-canvas';
+    canvas.id = UTF8ToString(id);
     document.body.appendChild(canvas);
 });
 
-// Whether its box is still that, and its buffer of a width.
-EM_JS(bool, PlainIs, (int width), {
-    const canvas = document.getElementById('plain-canvas');
-    console.log('plain canvas ' + canvas.clientWidth + ' by ' + canvas.clientHeight + ', buffer ' +
+// Whether its box is of a width, and its buffer of another, each half as
+// high.
+EM_JS(bool, PlainIs, (const char* id, int box, int buffer), {
+    const canvas = document.getElementById(UTF8ToString(id));
+    console.log(canvas.id + ' ' + canvas.clientWidth + ' by ' + canvas.clientHeight + ', buffer ' +
                 canvas.width + ' by ' + canvas.height);
-    return canvas.clientWidth === 300 && canvas.clientHeight === 150 && canvas.width === width &&
-           canvas.height === width / 2;
+    return canvas.clientWidth === box && canvas.clientHeight === box / 2 &&
+           canvas.width === buffer && canvas.height === buffer / 2;
+});
+
+// The page sizes the plain canvas by a class, in a layer of its own, or
+// no longer.
+EM_JS(void, SizePlain, (bool sized), {
+    if (sized) {
+        const style = document.createElement('style');
+        style.textContent = '@layer page { .sized { width: 120px; height: 60px; } }';
+        document.head.append(style);
+    }
+    document.getElementById('plain-canvas').classList.toggle('sized', sized);
 });
 
 EM_JS(bool, TitleIs, (const char* title), {
@@ -217,7 +233,7 @@ static bool Ready(Program* program)
     switch (program->phase)
     {
     case phaseCreate:
-        return Find(program, mwin_eventRequestCompleted, s_any, 3) != nullptr;
+        return Find(program, mwin_eventRequestCompleted, s_any, 4) != nullptr;
     case phaseScale:
     {
         const mwinEvent* pixels = Last(program, mwin_eventPixelSizeChanged, program->made);
@@ -231,7 +247,8 @@ static bool Ready(Program* program)
         // Nothing comes: a few frames show it.
         return ++program->frames > 10;
     case phaseFocus:
-        return Find(program, mwin_eventFocusGained, program->made, 0) != nullptr;
+        return Find(program, mwin_eventFocusGained, program->made, 0) != nullptr &&
+               SizeIs(program, program->plain, 120.0f, 60.0f, 360, 180);
     case phaseScheme:
         return Find(program, mwin_eventThemeChanged, s_any, 0) != nullptr;
     case phaseHdr:
@@ -243,6 +260,12 @@ static bool Ready(Program* program)
     {
         const mwinEvent* mode = Last(program, mwin_eventModeChanged, program->full);
         return mode != nullptr && mode->data.mode == mwin_modeBorderlessFullscreen;
+    }
+    case phaseLeft:
+    {
+        // A few frames for a box that would grow.
+        const mwinEvent* mode = Last(program, mwin_eventModeChanged, program->full);
+        return mode != nullptr && mode->data.mode == mwin_modeWindowed && ++program->frames > 10;
     }
     case phaseHide:
         return Find(program, mwin_eventHidden, program->made, 0) != nullptr;
@@ -276,8 +299,12 @@ static void CheckCreated(Program* program, mwinContext* context)
     CHECK(SizeIs(program, program->made, 320.0f, 200.0f, 640, 400) &&
               SizeIs(program, program->page, 200.0f, 100.0f, 400, 200),
           "CSS sizes, and device pixels at a ratio of 2");
-    CHECK(SizeIs(program, program->plain, 300.0f, 150.0f, 600, 300) && PlainIs(600),
-          "a canvas no style sizes keeps its box");
+    CHECK(SizeIs(program, program->plain, 300.0f, 150.0f, 600, 300) &&
+              PlainIs("plain-canvas", 300, 600) &&
+              SizeIs(program, program->hidden, 300.0f, 150.0f, 600, 300),
+          "a canvas no style sizes keeps its box, and one opened hidden");
+    CHECK(mwinWindow_RequestVisible(context, program->hidden, true, nullptr) == mwin_success,
+          "the hidden one shown");
     CHECK(Find(program, mwin_eventScaleChanged, program->made, 0)->data.scale.scale == 2.0f,
           "the scale");
     const mwinEvent* display = Find(program, mwin_eventDisplayChanged, program->made, 0);
@@ -413,19 +440,29 @@ static void AdvanceLate(Program* program, mwinContext* context)
                   mwinWindow_GetState(context, program->made, &state) == mwin_success &&
                   state.mode == mwin_modeWindowed,
               "left: windowed, told as a change");
+        (void)printf("mwin-test: scale 1\n");
         (void)printf("mwin-test: click %s 10 10\n", program->madeSelector);
         break;
     }
     case phaseClickAgain:
     {
         mwinWindowDef def = mwinDefaultWindowDef();
-        def.size = (mwinSize){100.0f, 100.0f};
+        def.canvas = "#plain-canvas";
+        def.canvasLength = 13;
         def.mode = mwin_modeBorderlessFullscreen;
         CHECK(mwinCreateWindow(context, &def, &program->full, nullptr) == mwin_success,
               "a window made fullscreen after a click");
         break;
     }
     case phaseMadeFullscreen:
+        program->frames = 0;
+        CHECK(mwinWindow_RequestMode(context, program->full, mwin_modeWindowed, nullptr) ==
+                  mwin_success,
+              "windowed again");
+        break;
+    case phaseLeft:
+        CHECK(PlainIs("plain-canvas", 300, 300),
+              "the canvas no style sizes has its box again after fullscreen");
         CHECK(mwinDestroyWindow(context, program->full) == mwin_success &&
                   mwinWindow_RequestVisible(context, program->made, false, nullptr) == mwin_success,
               "destroyed, and the first hidden");
@@ -488,13 +525,21 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(Find(program, mwin_eventResized, program->page, 0) == nullptr &&
                   Find(program, mwin_eventPixelSizeChanged, program->page, 0) == nullptr,
               "a canvas collapsed to no width keeps its size");
-        CHECK(PlainIs(900) && Find(program, mwin_eventResized, program->plain, 0) == nullptr,
-              "a canvas no style sizes keeps its box at a new ratio and frames later");
-        CHECK(mwinDestroyWindow(context, program->plain) == mwin_success, "its window closed");
+        CHECK(PlainIs("plain-canvas", 300, 900) && PlainIs("hidden-canvas", 300, 900) &&
+                  Find(program, mwin_eventResized, program->plain, 0) == nullptr &&
+                  Find(program, mwin_eventResized, program->hidden, 0) == nullptr,
+              "canvases no style sizes keep their box at a new ratio and frames later");
+        SizePlain(true);
         SetWidth("#page-canvas", "200px");
         CHECK(mwinWindow_RequestFocus(context, program->made, nullptr) == mwin_success, "focus");
         break;
     case phaseFocus:
+        CHECK(PlainIs("plain-canvas", 120, 360), "a size the page gives later is the canvas's");
+        SizePlain(false);
+        CHECK(mwinDestroyWindow(context, program->plain) == mwin_success &&
+                  mwinDestroyWindow(context, program->hidden) == mwin_success &&
+                  PlainIs("plain-canvas", 300, 300) && PlainIs("hidden-canvas", 300, 300),
+              "closed, the canvases as the page gave them");
         (void)printf("mwin-test: scheme dark\n");
         break;
     default:
@@ -519,11 +564,18 @@ static mwinResult Init(mwinContext* context, void* user)
     program->startMs = mwinWebNow();
     mwinResult page = mwinCreateWindow(context, &def, &program->page, nullptr);
     AddOddCanvas();
-    AddPlainCanvas();
+    AddPlainCanvas("plain-canvas");
     def.canvas = "#plain-canvas";
     def.canvasLength = 13;
     CHECK(mwinCreateWindow(context, &def, &program->plain, nullptr) == mwin_success,
           "a canvas no style sizes");
+    AddPlainCanvas("hidden-canvas");
+    def.canvas = "#hidden-canvas";
+    def.canvasLength = 14;
+    def.visible = false;
+    CHECK(mwinCreateWindow(context, &def, &program->hidden, nullptr) == mwin_success,
+          "another, opened hidden");
+    def.visible = true;
     mwinWindowId odd = {0};
     def.canvas = ".mwin-odd";
     def.canvasLength = 9;

@@ -115,8 +115,9 @@ EM_JS(void, mwinWebAttach, (mwinContext* context, mwinWebLifecycle lifecycle), {
         try {
             style.sheet.insertRule(text);
         } catch (error) {
-            // The page's policy allows no style element. A browser with no
-            // sheets of a script's own knows no layers either.
+            // The page's policy allows no style element, or the browser knows
+            // no layers. One with no sheets of a script's own is left without
+            // the rule.
             style.remove();
             if (!document.adoptedStyleSheets) {
                 return;

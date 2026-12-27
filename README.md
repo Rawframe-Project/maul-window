@@ -74,6 +74,18 @@ while (mwinContext_NextEvent(context, &event) == mwin_success)
 
 The library starts no threads and calls no function of yours to deliver an event. Its memory is fixed when the context is made, and what other programs hand over is checked first.
 
+## How fast is it?
+
+<img src="docs/media/benchmark.svg" width="100%" alt="Maul Window against SDL 3.4.20, linux: look up a gamepad&#x27;s buttons 0.013 to 3.67 µs, open a window, X11 332 to 3,995 µs, open a window, Wayland 70.6 to 566 µs, a mouse move 0.86 to 2.59 µs, a key press 1.19 to 2.43 µs, a quiet frame, X11 0.44 to 0.79 µs, a quiet frame, Wayland 0.41 to 0.41 µs. Maul Window against GLFW 3.5.1, linux: open a window, X11 332 to 1,159 µs, open a window, Wayland 70.6 to 87.4 µs, a quiet frame, X11 0.44 to 0.53 µs, a quiet frame, Wayland 0.41 to 0.43 µs, a key press 1.19 to 1.18 µs, a mouse move 0.86 to 0.75 µs.">
+
+Each heading is one match. The bar runs to the side of the winner, orange for Maul Window and grey for the rival, and the two times stand on the right. The bars are on a logarithmic scale and stop at 100 times: read the factors, not the lengths. Each library ran its own loop on Linux under WSL 2, on a private display, with the same input.
+
+- **Ahead:** opening a window, and looking up in the database which button of a gamepad is which.
+- **Behind:** a mouse move beside GLFW, since Maul Window also reads the events for smooth scrolling, pens and touch.
+- **Even:** a key press beside GLFW, and a quiet frame on Wayland beside SDL.
+
+The times are the first of two runs, taken while other jobs ran. They moved by up to 50% between runs, but the order of the libraries did not. The [performance page](docs/operations/performance.md) has the method, both runs of every case and the open targets.
+
 ## Quick start
 
 Maul Window is below 1.0: a release may still change the API, and the [changelog](CHANGELOG.md) says what changed.

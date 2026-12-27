@@ -1,7 +1,12 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND Zlib
 // Copyright (c) 2026 Sirac Ozmen
+// Copyright (c) 1997-2026 Sam Lantinga <slouken@libsdl.org> (SDL)
 //
 // A Linux gamepad's motion device read from plain values.
+//
+// Theirs: the order and signs of Nintendo's axes, from SDL's
+// src/joystick/linux/SDL_sysjoystick.c. Ours: all the rest.
+// Their license is in LICENSES/Zlib-SDL.txt.
 
 #include "linux_motion_events.h"
 
@@ -64,8 +69,7 @@ static void Stamp(mwinLinuxMotionEvents* events, uint64_t eventNs)
 }
 
 // The axes as one sample, in the contract's frame. The order and signs
-// of Nintendo's axes follow SDL's src/joystick/linux/SDL_sysjoystick.c
-// (zlib license, LICENSES/Zlib-SDL.txt).
+// of Nintendo's axes are SDL's.
 static void Sample(const mwinLinuxMotionEvents* events, uint64_t timeNs,
                    mwinLinuxMotionSample* sample)
 {

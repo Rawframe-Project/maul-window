@@ -5,6 +5,23 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.18.0](https://github.com/Rawframe-Project/maul-window/compare/v0.17.4...v0.18.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **window:** `mwinWindowDef` has a new last field, `background`. Rebuild with the new header; a def from `mwinDefaultWindowDef` needs no other change, and a program built with the older one is refused by the version check.
+
+### Added
+
+* **window:** give a window a background color until its first picture ([#650](https://github.com/Rawframe-Project/maul-window/issues/650)) ([101c62f](https://github.com/Rawframe-Project/maul-window/commit/101c62ff00084a6cf08498d6a4d7f314208e3788)), refs [#649](https://github.com/Rawframe-Project/maul-window/issues/649)
+
+
+### Fixed
+
+* **build:** install the license texts and name what follows SDL ([#658](https://github.com/Rawframe-Project/maul-window/issues/658)) ([f716cf9](https://github.com/Rawframe-Project/maul-window/commit/f716cf9532716f482d6f6dd5134fad86d2bef65d)), refs [#657](https://github.com/Rawframe-Project/maul-window/issues/657) [#656](https://github.com/Rawframe-Project/maul-window/issues/656)
+* **web:** hold the box of a page's canvas that no style sizes ([#653](https://github.com/Rawframe-Project/maul-window/issues/653)) ([721701c](https://github.com/Rawframe-Project/maul-window/commit/721701c508e8f655aea21c31625b5fa35818f047)), refs [#651](https://github.com/Rawframe-Project/maul-window/issues/651)
+
 ## [0.17.4](https://github.com/Rawframe-Project/maul-window/compare/v0.17.3...v0.17.4) (2026-12-26)
 
 ### Fixed

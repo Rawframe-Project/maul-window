@@ -3,14 +3,15 @@
 //
 // Window chrome on macOS, read back from AppKit (a CI runner's
 // session): a new window in the def's color before the program's first
-// picture, as the window server shows it, under the system's title bar; custom chrome,
-// its content the whole frame, the title bar clear and its buttons
-// hidden; opacity; an aspect ratio set and lifted; size limits, the
-// window brought into them; the hit regions: a press on the client and
-// on a close button the program's, a press on an edge resizing the
-// window and not reported, a double click on a caption zooming it; then
-// undecorated and always on top. A single press on a caption moves the
-// window through the window server, which the test leaves alone.
+// picture, as the window server shows it, under the system's title bar;
+// custom chrome, its content the whole frame, the title bar clear and
+// its buttons hidden; opacity; an aspect ratio set and lifted; size
+// limits, the window brought into them; the hit regions: a press on the
+// client and on a close button the program's, a press on an edge
+// resizing the window and not reported, a double click on a caption
+// zooming it; then undecorated and always on top. A single press on a
+// caption moves the window through the window server, which the test
+// leaves alone.
 
 #include "test_harness.h"
 
@@ -237,8 +238,11 @@ static void CheckEmpty(NSWindow* window)
         colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
     printf("title bar %.2f, inside %.2f %.2f %.2f\n", bar, inside.redComponent,
            inside.greenComponent, inside.blueComponent);
-    CHECK(inside.redComponent < 0.3 && inside.greenComponent < 0.3 && inside.blueComponent > 0.9,
+    // The picture is in the screen's colors, which need not be sRGB's.
+    CHECK(inside.redComponent < 0.3 && inside.greenComponent < 0.4 && inside.blueComponent > 0.9,
           "a window in its background before its first picture");
+    NSColor* wanted = [NSColor colorWithSRGBRed:0.0 green:51.0 / 255.0 blue:1.0 alpha:1.0];
+    CHECK([window.backgroundColor isEqual:wanted], "the def's color to the bit");
     CHECK(bar > 0.5, "its title bar the system's light one");
     [pixels release];
     CGImageRelease(image);
@@ -251,8 +255,7 @@ static mwinResult Init(mwinContext* context, void* user)
     def.title = "Maul macOS chrome";
     def.titleLength = 17;
     def.size = (mwinSize){320.0f, 240.0f};
-    // Blue: the picture is in the screen's colors, which need not be sRGB's.
-    def.background = 0x0000FFFFu;
+    def.background = 0x0033FFFFu;
     program->startNs = NowNs();
     return mwinCreateWindow(context, &def, &program->window, nullptr);
 }

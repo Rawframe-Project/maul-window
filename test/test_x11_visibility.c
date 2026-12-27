@@ -8,9 +8,9 @@
 // cover goes while it is hidden, and shown again it is revealed, as the
 // X server tells a window anew when it is mapped; the window's state
 // says the same each time. Before all that the window shows the def's
-// background. The fixture's Xvfb runs no compositing manager,
-// under which the X server would report no window covered. Skipped
-// (exit status 77) without an X server.
+// background. The fixture's Xvfb runs no compositing manager, under
+// which the X server would report no window covered. Skipped (exit status
+// 77) without an X server.
 
 #include "test_harness.h"
 #include "x11_display.h"

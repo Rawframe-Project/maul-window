@@ -358,10 +358,11 @@ static LRESULT HitTest(const mwinWin32Window* window, LPARAM place)
     return codes[kind];
 }
 
-// The def's color, or black, before the program's first picture, as on the
-// other platforms. Nothing painted, a new window is white, and what a larger size adds is
-// whatever Windows left there. Only that is painted: over what the program
-// has drawn it would flicker. A minimized window has no client area.
+// The def's color, or black, before the program's first picture, as on
+// the other platforms. Nothing painted, a new window is white, and what a
+// larger size adds is whatever Windows left there. Only that is painted:
+// over what the program has drawn it would flicker. A minimized window
+// has no client area.
 static void PaintBackground(mwinWin32Window* window, HDC device)
 {
     RECT client;
@@ -370,9 +371,11 @@ static void PaintBackground(mwinWin32Window* window, HDC device)
         return;
     }
     const uint32_t color = window->platform->context->windows[window->slot].def.background;
-    // The stock brush takes the color of the device it paints on.
+    // The stock brush takes its color from the device, which is the
+    // program's too (CS_OWNDC), so the device gets its own back.
     HBRUSH brush = GetStockObject(DC_BRUSH);
-    SetDCBrushColor(device, RGB(color >> 24, (color >> 16) & 0xFFu, (color >> 8) & 0xFFu));
+    const COLORREF before =
+        SetDCBrushColor(device, RGB(color >> 24, (color >> 16) & 0xFFu, (color >> 8) & 0xFFu));
     RECT right = {window->painted.cx, 0, client.right, client.bottom};
     RECT below = {0, window->painted.cy, client.right, client.bottom};
     if (!IsRectEmpty(&right))
@@ -383,6 +386,7 @@ static void PaintBackground(mwinWin32Window* window, HDC device)
     {
         FillRect(device, &below, brush);
     }
+    SetDCBrushColor(device, before);
     window->painted = (SIZE){client.right, client.bottom};
 }
 

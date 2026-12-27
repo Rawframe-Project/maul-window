@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // What a window shows on Windows before the program draws, read from the
-// screen (a CI runner's desktop), once black and once in the def's color: a
-// window made hidden and shown later shows it, and does again once hidden and
-// shown; a picture the program drew
-// stays when Windows asks for the background again and when the window is
-// minimized and restored; and a larger size adds the color beside it.
+// screen (a CI runner's desktop), once black and once in the def's color:
+// a window made hidden and shown later shows it, and does again once
+// hidden and shown; a picture the program drew stays when Windows asks
+// for the background again and when the window is minimized and restored;
+// and a larger size adds the color beside it.
 
 #include "test_harness.h"
 

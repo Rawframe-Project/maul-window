@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 502" role="img" aria-label="One ordered stream of records after a monitor is unplugged">
+<style>text{font-family:ui-monospace,SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;font-size:17px;fill:#eceef0;letter-spacing:.06em}.s{fill:#8d949c;font-size:15px}.b{font-weight:700}.a{fill:#ff7a1a}.l{stroke:#3a3f45;stroke-width:1.5;fill:none}.o{stroke:#ff7a1a;stroke-width:1.5;fill:none}</style>
+<rect width="1200" height="502" fill="#0b0c0e"/>
+<path class="l" d="M40 60H1160"/><text class="s" x="40" y="42">FIG. 1</text><text class="b" x="116" y="42">A MONITOR IS UNPLUGGED</text><text class="s" x="1160" y="42" text-anchor="end">ONE STREAM, IN ORDER</text>
+<text class="s" x="40" y="98">FRAME</text><text class="s" x="150" y="98">RECORD</text><text class="s" x="640" y="98">WHAT IT SAYS</text>
+<text class="s" x="40" y="138">091</text><text class="b a" x="150" y="138">MONITOR REMOVED</text><text class="b a" x="640" y="138">ID 1</text>
+<text class="s" x="40" y="176">092</text><text class="" x="150" y="176">DISPLAY CHANGED</text><text class="" x="640" y="176">RIGHT</text>
+<text class="s" x="40" y="214">092</text><text class="" x="150" y="214">SCALE CHANGED</text><text class="" x="640" y="214">1.00</text>
+<text class="s" x="40" y="252">092</text><text class="" x="150" y="252">MOVED</text><text class="" x="640" y="252">4830, 670</text>
+<text class="s" x="40" y="290">092</text><text class="b a" x="150" y="290">REQUEST COMPLETED</text><text class="b a" x="640" y="290">POSITION, DONE</text>
+<text class="s" x="40" y="328">092</text><text class="" x="150" y="328">RESIZED</text><text class="" x="640" y="328">1500 x 940</text>
+<text class="s" x="40" y="366">092</text><text class="" x="150" y="366">PIXEL SIZE CHANGED</text><text class="" x="640" y="366">1500 x 940</text>
+<text class="s" x="40" y="404">092</text><text class="b a" x="150" y="404">REQUEST COMPLETED</text><text class="b a" x="640" y="404">SIZE, DONE</text>
+<path class="o" d="M980 246H1010V284H980M986 279L979 284L986 289"/>
+<path class="o" d="M1030 360H1060V398H1030M1036 393L1029 398L1036 403"/>
+<path class="l" d="M40 442H1160"/><text class="s" x="40" y="474">WHAT CHANGED COMES FIRST, THEN THE ANSWER</text><text class="s" x="1160" y="474" text-anchor="end">RECORDED FROM THE RUN ABOVE</text></svg>

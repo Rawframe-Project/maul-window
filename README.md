@@ -1,26 +1,84 @@
-# Maul Window
+<h1 align="center">Maul Window</h1>
 
-Windows, input, gamepads and platform services in C, for games, engines and editors.
+<p align="center"><b>Windows, input and gamepads in C, with one answer for every request.</b><br>
+Windows, macOS, Linux, iOS, Android and the web, under one contract.<br>
+For games, engines and editors. MIT.</p>
 
-[![CI](https://github.com/Rawframe-Project/maul-window/actions/workflows/ci.yml/badge.svg)](https://github.com/Rawframe-Project/maul-window/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/github/license/Rawframe-Project/maul-window)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Rawframe-Project/maul-window)](https://github.com/Rawframe-Project/maul-window/releases)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Rawframe-Project/maul-window/badge)](https://scorecard.dev/viewer/?uri=github.com/Rawframe-Project/maul-window)
+<p align="center">
+<a href="https://github.com/Rawframe-Project/maul-window/actions/workflows/ci.yml"><img src="https://github.com/Rawframe-Project/maul-window/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://github.com/Rawframe-Project/maul-window/releases"><img src="https://img.shields.io/github/v/release/Rawframe-Project/maul-window?color=ff7a1a" alt="Release"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/Rawframe-Project/maul-window?color=565d65" alt="License: MIT"></a>
+<a href="https://scorecard.dev/viewer/?uri=github.com/Rawframe-Project/maul-window"><img src="https://api.scorecard.dev/projects/github.com/Rawframe-Project/maul-window/badge" alt="OpenSSF Scorecard"></a>
+</p>
 
-A game or an editor needs the same things from every platform: a window that tells the truth about its size and scale, input that never leaves a key stuck, text from the user's input method, gamepads by where their buttons are, a clipboard, files dropped on it, a file dialog, and the handles to put a GPU surface on. Each platform answers differently, some at once and some much later, some on the program's thread and some only from inside a loop of their own.
+<p align="center"><img src="docs/media/desk.webp" width="100%" alt="Three monitors on a steel desk in a dark room. The middle one goes black, and the window it showed moves to the right one. The left one lists what the library reported. When the middle monitor comes back, the window fills it."></p>
 
-Maul Window gives one contract over all of them:
+<p align="center"><a href="docs/user/getting-started.md">Get started</a> · <a href="docs/README.md">Documentation</a> · <a href="https://rawframe-project.github.io/maul-window/api.html">API reference</a></p>
 
-- **Windows** with their modes, styles, owned windows and popups, custom chrome with the platform's own moving, resizing and snap layouts, monitors with their scale, refresh rate and HDR facts, and native handles for a GPU layer.
-- **Input:** keys by physical position and by meaning, text and input method compositions, the on-screen keyboard, mouse, touch and pens, system and custom cursors, pointer capture, and which shortcuts the platform keeps.
-- **Gamepads** mapped by place through the platform or SDL_GameControllerDB, or raw, with rumble, trigger rumble and motion sensors.
-- **Services:** the clipboard (text, data by MIME type, the primary selection), drag and drop, file dialogs, message boxes, opening addresses, revealing files, keeping the display awake, the user's theme, accent, motion, text scale, power and languages, and hooks for accessibility adapters.
+The middle monitor is unplugged. The library reports it, the program asks for its window on the monitor on the right, and every request gets its answer. The left screen lists the records in the order they came. This is a real run on the library's headless test backend; the desk is rendered in Blender, and the window shows a clip of [Maul3D](https://github.com/Rawframe-Project/maul3d).
 
-Every change to a window is a request answered by exactly one completion, everything arrives in one ordered stream the program drains each frame, no library thread runs and no callback delivers an event. Memory is fixed when the context is created, and everything other programs hand over is validated. A headless test backend lets a program test its window logic on any machine.
+## No key gets stuck
+
+<img src="docs/media/keys.webp" width="100%" alt="A keyboard in front of a screen. Four keys go down and the screen counts 04 keys held. Then another program's window takes the focus. The four keys are still pressed and lit, but the count drops to 00.">
+
+Four keys are down when another program takes the focus, and it will be the one that hears them go up. Many games keep running into the wall from here on. Maul Window puts one record into the stream, `mwin_eventInputStateReset`, and from then on no key counts as held. The records and the count come from a run on the test backend, and Blender drew the keyboard and the screen.
+
+## See it move
+
+<table>
+<tr>
+<td width="50%"><img src="docs/media/gamepad.webp" width="100%" alt="A gamepad seen from above. Its sticks circle, its triggers fill, and each button lights up orange with its place named below: south, east, north, west. Then it rumbles."><br><b>Gamepads.</b> Buttons by where they are, not by the letter printed on them. Sticks, triggers, rumble and motion.</td>
+<td width="50%"><img src="docs/media/text.webp" width="100%" alt="A text field in which Hello is typed, then a Japanese word is composed: the letters turn to kana and then to kanji, underlined in orange until the word is chosen. The records are listed below."><br><b>Text and input methods.</b> What is being composed comes apart from what is typed, so a field can show both.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/media/pen.webp" width="100%" alt="A pen writes the word MAUL. The strokes are thick where it presses hard and thin where it is light, and a bar shows the pressure."><br><b>Pens and touch.</b> Pressure, tilt, eraser and side button, and every finger with its own id.</td>
+<td width="50%"><img src="docs/media/drop.webp" width="100%" alt="Three files are dragged into a level editor. The window lights up while they are over it, and lists them by name and path when they are dropped."><br><b>Drag and drop.</b> Files and text, reported while they are over the window and when they fall.</td>
+</tr>
+</table>
+
+These four show what a program received on the test backend, drawn by a small script.
+
+## Every request gets one answer
+
+<img src="docs/media/answers.svg" width="100%" alt="The records after a monitor is unplugged, in order: monitor removed, display changed, scale changed, moved, position request completed, resized, pixel size changed, size request completed. What changed comes first, then the answer.">
+
+Ask a platform to resize a window and it may do so now, later, differently or not at all. Maul Window makes that one rule: a call returns at once, what changed is reported in order, and then exactly one record says how the request ended: done, denied, unsupported, or one of four other reasons. A program never waits for something that is not coming.
+
+```c
+// Ask now. The answer comes later, in the stream.
+bool ok = mwinWindow_RequestSize(context, window, (mwinSize){1280, 720}, &resize) == mwin_success;
+
+// Each frame, read what happened, in order.
+mwinEvent event;
+while (mwinContext_NextEvent(context, &event) == mwin_success)
+{
+    if (event.kind == mwin_eventRequestCompleted &&
+        event.data.completion.request.index1 == resize.index1 &&
+        event.data.completion.request.generation == resize.generation)
+    {
+        bool done = event.data.completion.outcome == mwin_outcomeDone; // or denied, unsupported, ...
+    }
+}
+```
+
+[Windows and monitors](docs/user/windows.md) has the rest. On the test backend a program's window logic runs on any machine, with no screen at all; [Testing a program](docs/user/testing.md) shows how.
+
+## What is inside
+
+- **Windows** with modes, styles, owned windows and popups. A program can draw its own title bar and keep the platform's moving, resizing and snap layouts.
+- **Monitors** with their scale, refresh rate and HDR facts, as they come and go.
+- **Input**: keys by place and by meaning, text and input methods, mouse, touch and pens.
+- **Gamepads** by where their buttons are, through the platform or SDL_GameControllerDB, with rumble and motion.
+- **Services**: clipboard, drag and drop, file dialogs, message boxes, keeping the display awake, and the user's theme, power and languages.
+- **Handles** for a GPU surface, and hooks for accessibility adapters.
+
+The library starts no threads and calls no function of yours to deliver an event. Its memory is fixed when the context is made, and what other programs hand over is checked first.
 
 ## Quick start
 
-It builds with CMake 3.25 or newer and GCC 14 or newer, Clang 19 or newer, or Apple Clang. Ubuntu 24.04's default compiler is GCC 13, which the build refuses, so there install GCC 14, with Git and CMake, and tell CMake to use it:
+Maul Window is below 1.0: a release may still change the API, and the [changelog](CHANGELOG.md) says what changed.
+
+You need CMake 3.25 and GCC 14, Clang 19, Apple Clang, or `clang-cl` on Windows. On Ubuntu 24.04:
 
 ```sh
 sudo apt install git cmake gcc-14 pkg-config libwayland-dev wayland-protocols libxkbcommon-dev \
@@ -29,7 +87,7 @@ sudo apt install git cmake gcc-14 pkg-config libwayland-dev wayland-protocols li
 export CC=gcc-14
 ```
 
-Then, on Linux and macOS:
+Then, everywhere:
 
 ```sh
 git clone https://github.com/Rawframe-Project/maul-window.git
@@ -38,51 +96,41 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build
 ./build/sample_window
+cmake --install build --prefix /path/to/prefix
 ```
 
-A `build/` that GCC 13 already configured keeps that compiler and fails again ("GCC 14 or newer is required"). Remove it and configure again, with `CC` exported as above, then carry on with the rest of the block from `cmake --build build`:
+On Windows, add `-T ClangCL` to the first `cmake` line, `--config Release` to the build and the install, and `-C Release` to `ctest`. Visual Studio needs its component "C++ Clang tools for Windows" for that.
 
-```sh
-rm -rf build && cmake -B build -DCMAKE_BUILD_TYPE=Release
-```
-
-On Windows the library builds with `clang-cl`, and on the web with Emscripten or Clang's wasm32-wasi; [Getting started](docs/user/getting-started.md#requirements) lists what each needs.
-
-Install it with `cmake --install build --prefix <prefix>` and use it from CMake:
+If a `build/` folder was already configured with GCC 13, Ubuntu's own compiler, delete it first; it keeps the old compiler.
 
 ```cmake
 find_package(maul-window REQUIRED CONFIG)
 target_link_libraries(app PRIVATE maul-window::maul-window)
 ```
 
-or through pkg-config as `maul-window`. On Linux the build needs the Wayland and XCB development files, or `-DMAUL_WINDOW_WAYLAND=OFF` and `-DMAUL_WINDOW_X11=OFF`; [Getting started](docs/user/getting-started.md) lists them, with the build options and the model the API follows.
+pkg-config knows it as `maul-window`. Your own code can be C17 or C++17. The build fetches [Maul Unicode](https://github.com/Rawframe-Project/maul-unicode), its one dependency, unless it is installed.
 
-## Platforms
+| Platform | Oldest supported |
+|---|---|
+| Windows | Windows 10 1703 |
+| macOS | macOS 11 |
+| Linux | Wayland or X11, chosen when the program starts |
+| iOS | iOS 15 |
+| Android | Android 11 |
+| The web | current browsers, with Emscripten or Clang's `wasm32-wasi` |
 
-| Platform | Oldest supported | Built with |
-|---|---|---|
-| Windows | Windows 10 1703 | `clang-cl` |
-| macOS | macOS 11 | Xcode 16 |
-| iOS | iOS 15 | Xcode 16 |
-| Android | Android 11 (API 30) | NDK r28 |
-| Linux | Wayland and X11, chosen at run time | GCC 14 or Clang 19 |
-| The web | current browsers | Emscripten, or Clang's wasm32-wasi |
+CI builds and tests every one of them: iOS in the simulator, Android in the emulator, the web in headless Chrome.
 
-CI builds and tests every platform: the desktops on their runners, iOS in the simulator, Android in the emulator, the web in headless Chrome. The public headers are C17 and C++17, so any C or C++ program can include them; the library itself is C23.
+## Learn more
 
-## Documentation
+[Getting started](docs/user/getting-started.md) · [Windows and monitors](docs/user/windows.md) · [Input](docs/user/input.md) · [Gamepads](docs/user/gamepads.md) · [Clipboard and drops](docs/user/clipboard-and-drops.md) · [Services](docs/user/services.md) · [Platforms](docs/user/platforms.md) · [How it works](docs/internals/overview.md) · [Developing it](docs/operations/development.md)
 
-- [The documentation site](https://rawframe-project.github.io/maul-window/), with the API reference generated from the headers.
-- [User documentation](docs/README.md): one page per part of the library, and [what each platform asks of a program](docs/user/platforms.md).
-- [How it works](docs/internals/overview.md) and [how to develop it](docs/operations/development.md).
-- [Changelog](CHANGELOG.md).
-
-Maul Window belongs to the Maul family of standalone C libraries, which share one set of conventions; it depends on [Maul Unicode](https://github.com/Rawframe-Project/maul-unicode).
+Maul Window belongs to the Maul family of standalone C libraries. [Maul RHI](https://github.com/Rawframe-Project/maul-rhi) draws in the windows it makes, though any graphics API works.
 
 ## Contributing
 
-Issues are welcome. Pull requests are accepted for issues a maintainer has approved; see [CONTRIBUTING.md](https://github.com/Rawframe-Project/.github/blob/main/CONTRIBUTING.md). The project is developed with AI coding agents, directed and reviewed by its maintainers; outside contributions follow the [AI policy](https://github.com/Rawframe-Project/.github/blob/main/AI_POLICY.md).
+Issues are welcome. Pull requests are accepted for issues a maintainer has approved; see [CONTRIBUTING.md](https://github.com/Rawframe-Project/.github/blob/main/CONTRIBUTING.md). Maul Window is developed with AI coding agents, directed and reviewed by its maintainers; outside contributions follow the [AI policy](https://github.com/Rawframe-Project/.github/blob/main/AI_POLICY.md).
 
 ## License
 
-MIT; see [LICENSE](LICENSE). The gamepad mappings in `tools/gamepaddb/` are under the zlib license, Android's key layout in `tools/androidkeys/` under the Apache License 2.0, and the Wayland protocols in `protocols/` under their own MIT license.
+[MIT](LICENSE). The gamepad mappings in `tools/gamepaddb/` are under the zlib license, Android's key layout in `tools/androidkeys/` under the Apache License 2.0, and the Wayland protocols in `protocols/` under their own MIT license.

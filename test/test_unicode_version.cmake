@@ -7,7 +7,8 @@
 # builds Maul Window from source with add_subdirectory
 # (MAUL_WINDOW_UNICODE_VERSION); each fails unless it reads EXPECTED.
 # Both find Maul Unicode in the prefix, where the install put it when the
-# build fetched it, so neither fetches anything.
+# build fetched it, so neither fetches anything. The prefix also has every
+# license text of the source, word for word.
 #
 # cmake -DSOURCE=<source> -DBINARY=<build> -DEXPECTED=<version>
 #       -DGENERATOR=<generator> -DTOOLSET=<toolset> -DPLATFORM=<platform>
@@ -36,6 +37,20 @@ execute_process(COMMAND ${install} OUTPUT_QUIET RESULT_VARIABLE status)
 if(NOT status EQUAL 0)
     message(FATAL_ERROR "installing the build failed: ${status}")
 endif()
+
+file(GLOB texts ${SOURCE}/LICENSE ${SOURCE}/LICENSES/*)
+foreach(text IN LISTS texts)
+    get_filename_component(name ${text} NAME)
+    set(installed ${work}/prefix/share/licenses/maul-window/${name})
+    if(NOT EXISTS ${installed})
+        message(FATAL_ERROR "the install has no ${name}")
+    endif()
+    file(SHA256 ${text} expected)
+    file(SHA256 ${installed} found)
+    if(NOT found STREQUAL expected)
+        message(FATAL_ERROR "the installed ${name} differs from the source's")
+    endif()
+endforeach()
 
 # Configures a program whose CMakeLists.txt is body; fails the test when
 # its configuration fails.

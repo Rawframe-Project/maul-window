@@ -145,4 +145,10 @@ Issues are welcome. Pull requests are accepted for issues a maintainer has appro
 
 ## License
 
-[MIT](LICENSE). The gamepad mappings in `tools/gamepaddb/` are under the zlib license, Android's key layout in `tools/androidkeys/` under the Apache License 2.0, and the Wayland protocols in `protocols/` under their own MIT license.
+[MIT](LICENSE), with parts of others in it, whose texts are in [LICENSES/](LICENSES):
+
+- **Linux and Windows:** the mappings of [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB), zlib license. A few small parts of the gamepad code on Linux, Windows, Apple's systems and Android follow [SDL](https://github.com/libsdl-org/SDL), same license; `LICENSES/Zlib-SDL.txt` names them.
+- **Android:** a table made from Android's key layout and key codes, Apache License 2.0. The steps that turn a pen's tilt are [Chromium](https://chromium.googlesource.com/chromium/src)'s, BSD 3-Clause.
+- **Linux with Wayland:** code made from fifteen Wayland protocols, under MIT and similar licenses.
+
+If you pass the library on, as source or inside a program, pass on `LICENSE` and the texts for its platform. An installed copy has them all in `share/licenses/maul-window/`.

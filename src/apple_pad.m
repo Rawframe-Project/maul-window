@@ -15,7 +15,9 @@
 // macOS 11.3 or iOS 14.5; before it, no pad is found. The motors are
 // CoreHaptics' (apple_rumble.m). Motion is GCMotion's: its handler,
 // called on the main queue, posts each sample, acceleration from g to
-// m/s^2 and both turned into the contract's frame as SDL turns them.
+// m/s^2 and both turned into the contract's frame, which follows SDL's
+// src/joystick/apple/SDL_mfijoystick.m (zlib license,
+// LICENSES/Zlib-SDL.txt).
 
 #include "apple_pad.h"
 

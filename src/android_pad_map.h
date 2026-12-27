@@ -5,7 +5,7 @@
 // type, so that it builds and is tested on any platform. Android's key
 // layouts name a known gamepad's controls (the south face button is
 // BUTTON_A, the left stick X and Y); one with a south face button comes
-// mapped, as SDL maps it, and any other raw.
+// mapped, as SDL maps it (LICENSES/Zlib-SDL.txt), and any other raw.
 //
 // - Buttons: A south, B east, X west, Y north (the Xbox layout's names,
 //   as Android's layouts give them), L1 and R1 the shoulders, THUMBL

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // A HID gamepad's controls from the capabilities of its input report,
-// numbered as DirectInput numbers them so that SDL's Windows mappings
-// apply, and its reports read into them. Everything here takes plain
+// numbered as SDL numbers DirectInput's, so that its Windows mappings
+// apply (LICENSES/Zlib-SDL.txt), and its reports read into them. Everything here takes plain
 // values, which a device hands over and which the reading must hold up
 // against, so it is tested on Linux as well as Windows and fuzzed; win32_hid.c
 // reads the device through Windows' HID parser and hands them on.

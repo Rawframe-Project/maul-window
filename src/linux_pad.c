@@ -75,9 +75,10 @@ MWIN_NODISCARD static bool IsGamepad(const Bits* bits)
     return controls && !other;
 }
 
-// Numbers the buttons, axes and hats as SDL does: buttons from
-// BTN_JOYSTICK up, then those below it; axes in code order, those past
-// the hats' codes too, hats apart, into the pad's rooms.
+// Numbers the buttons, axes and hats by SDL's rule, which the mappings
+// count on (LICENSES/Zlib-SDL.txt): buttons from BTN_JOYSTICK up, then
+// those below it; axes in code order, those past the hats' codes too,
+// hats apart, into the pad's rooms.
 static void Number(mwinLinuxPad* pad, int fd, const Bits* bits)
 {
     pad->controls.buttons = pad->buttons;

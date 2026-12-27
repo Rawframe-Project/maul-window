@@ -990,4 +990,8 @@ endif()
 
 if(MAUL_WINDOW_INSTALL)
     include(cmake/Install.cmake)
+    # What whoever ships the library, or a program with it, passes on.
+    install(FILES LICENSE LICENSES/Apache-2.0-android.txt LICENSES/Wayland-protocols.txt
+                  LICENSES/Zlib-SDL.txt
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/maul-window)
 endif()

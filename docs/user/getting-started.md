@@ -33,6 +33,8 @@ cmake --install build --prefix <prefix>
 
 A program then finds it with `find_package(maul-window REQUIRED CONFIG)` and links `maul-window::maul-window`, or uses the `maul-window` pkg-config module.
 
+A program that ships with Maul Window inside ships license texts too: `LICENSE`, and from `LICENSES/` SDL's (`Zlib-SDL.txt`) on every platform but the web, Android's (`Apache-2.0-android.txt`) on Android, and the Wayland protocols' (`Wayland-protocols.txt`) on Linux. The install puts them all in `share/licenses/maul-window/`. Maul Unicode has its own.
+
 A program that builds Maul Unicode itself can check that its version is the one Maul Window is built and tested with, before anything else, since Maul Unicode's package takes only its exact version: an installed Maul Window names it in `maul-window_UNICODE_VERSION`, set by `find_package(maul-window)` even when the Maul Unicode it then looks for is another version, and a Maul Window built from source with `add_subdirectory` or FetchContent names it in the cache variable `MAUL_WINDOW_UNICODE_VERSION`.
 
 | Option | Default | What it does |

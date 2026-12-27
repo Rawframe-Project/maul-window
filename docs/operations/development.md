@@ -49,7 +49,7 @@ The build generates the rest and never commits it: the Wayland protocol code (`w
 
 ## Vendored data
 
-`tools/gamepaddb/`, `tools/androidkeys/` and `protocols/` hold third-party files exactly as published, each folder's `README.md` naming the source, the commit and each file's SHA-256. To take a newer SDL_GameControllerDB, replace `gamecontrollerdb.txt` from upstream, update its commit and hash in the README, regenerate both pad tables, and run the gamepad suites; a mapping change is a user-visible change for the pads it touches. The protocols are replaced the same way when a newer `wayland-protocols` release changes them.
+`tools/gamepaddb/`, `tools/androidkeys/` and `protocols/` hold third-party files exactly as published, each folder's `README.md` naming the source, the commit and each file's SHA-256. To take a newer SDL_GameControllerDB, replace `gamecontrollerdb.txt` from upstream, update its commit and hash in the README, regenerate both pad tables, and run the gamepad suites; a mapping change is a user-visible change for the pads it touches. The protocols are replaced the same way when a newer `wayland-protocols` release changes them. What a program must pass on of these files is in `LICENSES/`. After a protocol joins or leaves `cmake/Wayland.cmake`, `tools/gen_wayland_notices.py` writes their notices again on Linux; the checks name one that is missing.
 
 ## Platform code on Linux
 

@@ -17,7 +17,8 @@
 # errors, and where it is stuck or why it ended. A launch simctl refuses,
 # or answers without a process, fails the run at once with simctl's
 # words, after one more install and launch when FrontBoard did not know
-# the application.
+# the application. While the simulator says it is still installing the
+# application, the runner waits, a minute at most, and launches then.
 #
 # Bringing the application back is the simulator's to do, and on a cold
 # runner it sometimes leaves the application in the background although
@@ -44,14 +45,16 @@ err=$(mktemp "${TMPDIR:-/tmp}/mwin-ios-err.XXXXXX")
 said=$(mktemp "${TMPDIR:-/tmp}/mwin-ios-launch.XXXXXX")
 ranfile=$(mktemp "${TMPDIR:-/tmp}/mwin-ios-ran.XXXXXX")
 start=$(date +%s)
-# Installs the bundle and launches it: pid is the application's, empty
-# when simctl failed or named none, and said holds what simctl wrote.
+install_app() {
+    xcrun simctl install "$device" "$app"
+    echo "installed $id in $(($(date +%s) - start)) s"
+}
+# Launches the application: pid is its process, empty when simctl
+# failed or named none, and said holds what simctl wrote.
 # simctl says "<id>: <pid>"; the simulator's processes are the host's.
 # The application writes its output where MWIN_TEST_OUT names, simctl's
 # own redirection giving nothing on a CI runner.
 launch() {
-    xcrun simctl install "$device" "$app"
-    echo "installed $id in $(($(date +%s) - start)) s"
     pid=
     if SIMCTL_CHILD_MWIN_TEST_OUT="$out" SIMCTL_CHILD_MWIN_TEST_RAN="$ranfile" \
         xcrun simctl launch --terminate-running-process --stderr="$err" "$device" "$id" \
@@ -59,7 +62,20 @@ launch() {
         pid=$(sed -n 's/^.*: \([0-9][0-9]*\)$/\1/p' "$said" | tail -1)
     fi
 }
-launch
+# An install that returned may still be going on in the simulator, which
+# refuses the launch until it is done.
+launch_installed() {
+    installed=$(date +%s)
+    launch
+    while [ -z "$pid" ] && grep -q 'is installing or uninstalling' "$said" &&
+        [ $(($(date +%s) - installed)) -lt 60 ]; do
+        echo "still installing at $(($(date +%s) - start)) s"
+        sleep 2
+        launch
+    done
+}
+install_app
+launch_installed
 # On a cold runner the simulator sometimes installs the application
 # without FrontBoard knowing it, and refuses its launch before any of
 # the test runs: installing it again and launching once more is a retry
@@ -67,7 +83,8 @@ launch
 if [ -z "$pid" ] && grep -q 'is unknown to FrontBoard' "$said"; then
     cat "$said"
     echo "the launch was refused, the application unknown to FrontBoard: installing it again"
-    launch
+    install_app
+    launch_installed
 fi
 if [ -z "$pid" ]; then
     cat "$said"

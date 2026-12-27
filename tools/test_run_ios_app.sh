@@ -9,7 +9,9 @@
 # booted device's UDID, and reads that the runner has done it in the file
 # MWIN_TEST_RAN names; the runner tells how long it took. A launch FrontBoard refuses once is installed and
 # launched again; refused twice, or refused for another reason, or
-# answered without a pid, the run fails at once.
+# answered without a pid, the run fails at once. A launch refused while
+# the simulator is installing is made again until it is done, and fails
+# after a minute.
 # Run by tools/check.sh and CI's checks job, in seconds, so that a slip
 # in the runner fails here rather than after a simulator's boot.
 #
@@ -39,7 +41,8 @@ EOF
 
 # simctl: the first launch of the application starts it, unless
 # FAKE_REFUSE says to refuse it (a count of FrontBoard refusals, "other"
-# for another error, "nopid" for a launch that names no process); a
+# for another error, "nopid" for a launch that names no process, "busy"
+# for two refusals while it installs, "stuck" for no end of them); a
 # later one is a launch back, which the application counts; terminate
 # ends it. Each install is counted.
 cat >"$work/bin/xcrun" <<'EOF'
@@ -61,7 +64,13 @@ case "$verb $last" in
         exit 3
     elif [ "$FAKE_REFUSE" = nopid ]; then
         exit 0
-    elif [ "$(wc -l <"$state/refused")" -lt "$FAKE_REFUSE" ]; then
+    elif [ "$FAKE_REFUSE" = stuck ] ||
+        { [ "$FAKE_REFUSE" = busy ] && [ "$(wc -l <"$state/refused")" -lt 2 ]; }; then
+        echo refused >>"$state/refused"
+        echo "The request was denied by service delegate (SBMainWorkspace) for reason: Busy" \
+            "(\"Application \"org.test.app\" is installing or uninstalling, and cannot be launched\")." >&2
+        exit 1
+    elif [ "$FAKE_REFUSE" != busy ] && [ "$(wc -l <"$state/refused")" -lt "$FAKE_REFUSE" ]; then
         echo refused >>"$state/refused"
         echo "The request was denied by service delegate (SBMainWorkspace) for reason: NotFound" \
             "(\"Application \"org.test.app\" is unknown to FrontBoard\")." >&2
@@ -179,4 +188,10 @@ check 0 1 "An error was encountered .*code=3\):" \
     "the launch failed after [0-9]+ s, before the test ran" "installs: 1"
 refuse=nopid
 check 0 1 "the launch failed after [0-9]+ s, before the test ran" "installs: 1"
+refuse=busy
+check 0 0 "still installing at [0-9]+ s" "launched as [0-9]+ in [0-9]+ s" "result: 0 failures" \
+    "installs: 1"
+refuse=stuck
+check 0 1 "still installing at [0-9]+ s" ".*is installing or uninstalling.*" \
+    "the launch failed after [0-9]+ s, before the test ran" "installs: 1"
 [ "$failures" -eq 0 ]

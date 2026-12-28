@@ -5,6 +5,20 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.18.3](https://github.com/Rawframe-Project/maul-window/compare/v0.18.2...v0.18.3) (2026-12-28)
+
+### Fixed
+
+- Windows: a program that stops while the user drags or sizes its file
+  dialog ends at once. Before, it waited until the user let go
+  ([#671](https://github.com/Rawframe-Project/maul-window/pull/671)).
+- Windows: a file dialog closes while Windows asks something over it,
+  such as whether to replace a file, when the program stops or asks for
+  another dialog. Before, it stayed open until the user answered, and a
+  program that had stopped did not end. The question is cancelled or
+  answered No, never Yes
+  ([#674](https://github.com/Rawframe-Project/maul-window/pull/674)).
+
 ## [0.18.2](https://github.com/Rawframe-Project/maul-window/compare/v0.18.1...v0.18.2) (2026-12-28)
 
 ### Fixed

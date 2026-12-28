@@ -12,7 +12,7 @@ A context makes the process per-monitor DPI aware (version 2) when it starts, un
 
 ## The loops Windows runs
 
-While the user moves or sizes a window, and while a common item dialog shows, Windows runs a modal loop inside the dispatch. A timer on the window runs the program's frames from inside it, so rendering goes on and the program never knows. The family allows a thread only where the platform leaves no other way; here the timer is that way. A dialog is never shown from inside a frame: its request waits for the next pump.
+While the user moves or sizes a window, and while a common item dialog shows, Windows runs a modal loop inside the dispatch. A timer on the window runs the program's frames from inside it, so rendering goes on and the program never knows. When such a frame stops the program, or destroys the window being moved or sized, the backend sends the window `WM_CANCELMODE`: `DefWindowProc` lets go of the mouse, and Windows' loop ends instead of waiting for the user to let go. The family allows a thread only where the platform leaves no other way; here the timer is that way. A dialog is never shown from inside a frame: its request waits for the next pump.
 
 ## Windows and modes
 

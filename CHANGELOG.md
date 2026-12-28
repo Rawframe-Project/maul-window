@@ -5,6 +5,59 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.18.0](https://github.com/Rawframe-Project/maul-window/compare/v0.17.4...v0.18.0) (2026-12-27)
+
+A window can have the color of a game's loading picture from the moment
+it opens, before the game has a device to draw with.
+
+This release is the first to install the license texts that go with the
+library: its own, and those of SDL, Android, Chromium and the Wayland
+protocols, parts of which it holds. Earlier releases lack them, though
+they hold the same parts. A program that ships with this release or an
+earlier one passes on, from `LICENSES/` here:
+
+- `Zlib-SDL.txt` on every platform but the web;
+- `Apache-2.0-android.txt` and `BSD-3-Clause-chromium.txt` on Android;
+- `Wayland-protocols.txt` on Linux with the Wayland backend.
+
+Not checked on a real iPhone or iPad: that a window with a `background`
+shows no flash against the launch screen. It was read on the simulator
+only; a window without one is black there as before.
+
+### Added
+
+- **Breaking:** `mwinWindowDef` has a new last field, `background`: the
+  color a window shows until the program's first picture, as
+  `0xRRGGBBAA` in sRGB with `AA` `0xFF`, or 0 for black as before. A
+  game gives the color of its loading picture, which then comes without
+  a jump. Windows, macOS, iOS and X11 show it, and the web behind the
+  canvas; Wayland shows no window before the first picture, and on
+  Android the activity's theme decides. Rebuild with the new header; a
+  def from `mwinDefaultWindowDef` needs no other change
+  ([#650](https://github.com/Rawframe-Project/maul-window/pull/650)).
+- `mwinWindow_RequestBackground` changes that color later, for example
+  to the game's own once the loading picture is gone. Wayland and
+  Android answer unsupported
+  ([#650](https://github.com/Rawframe-Project/maul-window/pull/650)).
+
+### Fixed
+
+- The install has `LICENSE` and the texts in `LICENSES/`, in
+  `share/licenses/maul-window/`. Before, it had none. The files
+  that hold steps of SDL's or Chromium's name them
+  ([#658](https://github.com/Rawframe-Project/maul-window/pull/658)).
+- X11 and the web: a new size no longer empties the window until the
+  next picture. The X server keeps the picture and fills only what the
+  size adds, and a canvas takes its new size in the frame that hears of
+  it
+  ([#650](https://github.com/Rawframe-Project/maul-window/pull/650)).
+- The web: a page's own canvas that no style sizes keeps its size.
+  Before, it grew at every frame where the pixel ratio was not 1, and
+  stayed as large as the screen after fullscreen where it was. A window
+  opened hidden on such a canvas has the canvas's size, no longer the
+  def's
+  ([#653](https://github.com/Rawframe-Project/maul-window/pull/653)).
+
 ## [0.17.4](https://github.com/Rawframe-Project/maul-window/compare/v0.17.3...v0.17.4) (2026-12-26)
 
 ### Fixed

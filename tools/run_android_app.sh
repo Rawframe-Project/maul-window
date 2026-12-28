@@ -8,9 +8,12 @@
 # "adb emu <command>" (the emulator's console, whose touches go through
 # the system's input filters as a finger's do), so that the test drives
 # what only the system can do (the home key, a rotation, touch
-# exploration); the rotation settings
-# are put back at the end, whatever the test did. The system's
-# animations are off while it runs, as for any UI test, so that an
+# exploration). Before an input command that puts a pointer down the
+# runner waits, ten seconds at most, until Android's own list of windows
+# gives the application's a region that takes touches: a window made anew
+# has the focus before it has one, and Android drops a tap that comes
+# between. The rotation settings are put back at the end, whatever the
+# test did. The system's animations are off while it runs, as for any UI test, so that an
 # opening transition does not move the window under the test's input.
 # The night mode, the font scale, battery saver, the battery's state and
 # the enabled accessibility services, which a test may change, are put
@@ -39,6 +42,15 @@ adb=${ADB:-adb}
 apk=$1
 package=$2
 log=${3:-}
+
+# Whether the input dispatcher's window list has the application's window,
+# seen and with a touchable region. The splash screen's and the input
+# sink's lines name the activity too, so the window's own name is matched.
+takes_touches() {
+    "$adb" shell dumpsys input | sed '/at time of last ANR/,$d' |
+        grep -E "name='?(Window\{)?[0-9a-f]+ (u0 )?$package/maul\.window\.Activity" |
+        grep 'touchableRegion=\[' | grep -q -v -E 'NOT_VISIBLE|visible=false'
+}
 
 # An idempotent adb step, tried up to three times while adb fails.
 again() {
@@ -215,6 +227,22 @@ while [ $(($(date +%s) - launched)) -lt 60 ]; do
         done=$((done + 1))
         line=$(printf '%s\n' "$commands" | sed -n "${done}p")
         command=${line#*: }
+        case $command in
+            'input tap '* | 'input swipe '* | 'input mouse '* | 'input stylus '* | \
+                'input motionevent DOWN '*)
+                asked=$(date +%s)
+                looks=1
+                until takes_touches; do
+                    if [ $(($(date +%s) - asked)) -ge 10 ]; then
+                        echo "the window took no touches in 10 s"
+                        break
+                    fi
+                    looks=$((looks + 1))
+                    sleep 0.1
+                done
+                [ "$looks" = 1 ] || echo "looked $looks times whether the window takes touches"
+                ;;
+        esac
         echo "running: $line"
         case $line in
             emu:*) set -- emu $command ;;

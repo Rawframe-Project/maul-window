@@ -234,6 +234,9 @@ void mwinWin32DialogTick(mwinWin32Platform* platform)
     {
         if (SUCCEEDED(IOleWindow_GetWindow(window, &hwnd)) && hwnd != nullptr)
         {
+            // A dialog the user drags or sizes would close only once they let
+            // go: letting go of the mouse for them ends Windows' loop.
+            SendMessageW(hwnd, WM_CANCELMODE, 0, 0);
             PostMessageW(hwnd, WM_CLOSE, 0, 0);
         }
         IOleWindow_Release(window);

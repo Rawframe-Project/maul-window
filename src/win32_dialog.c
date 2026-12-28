@@ -223,24 +223,44 @@ static const mwinRequest* Waiting(const mwinWin32Platform* platform)
     return waiting ? request : nullptr;
 }
 
-// The question Windows asks over a dialog, which waits for its answer:
-// whether to replace a file, or that one is not there. Known as a task
-// dialog by its classes, whatever its language; null for any other window
-// over the dialog, which is left alone.
+typedef struct Question
+{
+    HWND dialog;
+    HWND hwnd;
+} Question;
+
+// Whether a window is a question over the dialog: a task dialog it owns,
+// known by its classes, whatever its language.
+static BOOL CALLBACK FindQuestion(HWND hwnd, LPARAM data)
+{
+    Question* question = (Question*)data;
+    WCHAR name[8];
+    bool found = GetWindow(hwnd, GW_OWNER) == question->dialog && IsWindowVisible(hwnd) &&
+                 IsWindowEnabled(hwnd) && GetClassNameW(hwnd, name, 8) > 0 &&
+                 wcscmp(name, L"#32770") == 0 &&
+                 FindWindowExW(hwnd, nullptr, L"DirectUIHWND", nullptr) != nullptr;
+    question->hwnd = found ? hwnd : nullptr;
+    return !found;
+}
+
+// The question a dialog waits for, as whether to replace a file, or that
+// one is not there. Null for any other window over the dialog, which is
+// left alone, as is one of another thread, which could hold this one.
 static HWND QuestionOver(HWND dialog)
 {
-    WCHAR name[8];
-    HWND over = IsWindowEnabled(dialog) ? nullptr : GetWindow(dialog, GW_ENABLEDPOPUP);
-    bool question = over != nullptr && GetWindow(over, GW_OWNER) == dialog &&
-                    GetClassNameW(over, name, 8) > 0 && wcscmp(name, L"#32770") == 0 &&
-                    FindWindowExW(over, nullptr, L"DirectUIHWND", nullptr) != nullptr;
-    return question ? over : nullptr;
+    Question question = {dialog, nullptr};
+    if (!IsWindowEnabled(dialog))
+    {
+        EnumThreadWindows(GetCurrentThreadId(), FindQuestion, (LPARAM)&question);
+    }
+    return question.hwnd;
 }
 
 // Closes a dialog as the user would cancel it. A question over it holds it
 // open, whatever the dialog is sent, IFileDialog::Close too: that one is
-// told No or Cancel, never Yes, and the dialog's turn comes with a later
-// tick.
+// told Cancel, or No where it has no Cancel, never Yes, and the dialog's
+// turn comes with a later tick. Cancel is first: beside it, No may mean to
+// go on without something.
 static void CloseDialog(HWND dialog)
 {
     HWND question = QuestionOver(dialog);
@@ -249,8 +269,8 @@ static void CloseDialog(HWND dialog)
     SendMessageW(question != nullptr ? question : dialog, WM_CANCELMODE, 0, 0);
     if (question != nullptr)
     {
-        PostMessageW(question, TDM_CLICK_BUTTON, IDNO, 0);
         PostMessageW(question, TDM_CLICK_BUTTON, IDCANCEL, 0);
+        PostMessageW(question, TDM_CLICK_BUTTON, IDNO, 0);
     }
     else
     {

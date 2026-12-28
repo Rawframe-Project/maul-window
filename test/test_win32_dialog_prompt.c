@@ -6,7 +6,8 @@
 // is not there. A later dialog, the window's end and the program's stop
 // each close the question and the dialog at once, the request never
 // answered as done, the file as it was and the window enabled again. A
-// window of another's over the dialog is told nothing.
+// question of another's with a Cancel is cancelled, never answered No, and
+// any other window over the dialog is told nothing.
 
 #include "test_harness.h"
 
@@ -27,6 +28,15 @@
 // What the end of a dialog and its question may take.
 #define AT_ONCE_MS 5000u
 
+// What is over the dialog: Windows' own question, another's with Yes, No
+// and Cancel, or another's window that is no question.
+typedef enum Over
+{
+    overWindows,
+    overOther,
+    overForeign,
+} Over;
+
 typedef enum End
 {
     endReplace,
@@ -38,21 +48,23 @@ typedef enum End
 typedef struct Step
 {
     mwinDialogKind kind;
-    // Whether another's window is put over the dialog, not Windows' question.
-    bool foreign;
+    Over over;
     End end;
     const char* what;
 } Step;
 
 static const Step s_steps[] = {
-    {mwin_dialogSave, false, endReplace,
+    {mwin_dialogSave, overWindows, endReplace,
      "a save asking to replace a file, replaced by another dialog"},
-    {mwin_dialogOpen, true, endReplace,
+    {mwin_dialogOpen, overOther, endReplace,
+     "an open under another's question, replaced by another dialog"},
+    {mwin_dialogOpen, overForeign, endReplace,
      "an open under another's window, replaced by another dialog"},
-    {mwin_dialogOpen, false, endReplace,
+    {mwin_dialogOpen, overWindows, endReplace,
      "an open telling of an absent file, replaced by another dialog"},
-    {mwin_dialogSave, false, endDestroy, "a save asking to replace a file as its window goes"},
-    {mwin_dialogSave, false, endStop, "a save asking to replace a file as the program stops"},
+    {mwin_dialogSave, overWindows, endDestroy,
+     "a save asking to replace a file as its window goes"},
+    {mwin_dialogSave, overWindows, endStop, "a save asking to replace a file as the program stops"},
 };
 #define STEP_COUNT (sizeof(s_steps) / sizeof(s_steps[0]))
 
@@ -133,6 +145,55 @@ static HWND PutForeign(HWND dialog)
     ShowWindow(hwnd, SW_SHOWNA);
     EnableWindow(dialog, FALSE);
     return hwnd;
+}
+
+typedef HRESULT(WINAPI* TaskDialogFunction)(const TASKDIALOGCONFIG*, int*, int*, BOOL*);
+
+// The dialog another's question goes over, and the button that ended it.
+static HWND s_under;
+static int s_pressed;
+
+// Asks another's question, from the dialog's own loop as a shell
+// extension would, until it is answered.
+static void CALLBACK AskOther(HWND hwnd, UINT message, UINT_PTR timer, DWORD time)
+{
+    (void)hwnd;
+    (void)message;
+    (void)time;
+    KillTimer(nullptr, timer);
+    // Task dialogs are in the common controls' version 6 only, which the
+    // shell's own manifest names.
+    WCHAR shell[MAX_PATH];
+    UINT length = GetSystemDirectoryW(shell, MAX_PATH);
+    (void)swprintf(shell + length, MAX_PATH - length, L"\\shell32.dll");
+    ACTCTXW def = {.cbSize = sizeof(def),
+                   .dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID,
+                   .lpSource = shell,
+                   .lpResourceName = MAKEINTRESOURCEW(124)};
+    HANDLE context = CreateActCtxW(&def);
+    ULONG_PTR cookie = 0;
+    CHECK(context != INVALID_HANDLE_VALUE && ActivateActCtx(context, &cookie), "version 6");
+    HMODULE controls = LoadLibraryW(L"comctl32.dll");
+    TaskDialogFunction ask =
+        (TaskDialogFunction)(void*)GetProcAddress(controls, "TaskDialogIndirect");
+    TASKDIALOGCONFIG config = {.cbSize = sizeof(config),
+                               .hwndParent = s_under,
+                               .dwCommonButtons =
+                                   TDCBF_YES_BUTTON | TDCBF_NO_BUTTON | TDCBF_CANCEL_BUTTON,
+                               .pszMainInstruction = L"Keep the changes?"};
+    CHECK(ask != nullptr && ask(&config, &s_pressed, nullptr, nullptr) == S_OK,
+          "another's question");
+    (void)DeactivateActCtx(0, cookie);
+    ReleaseActCtx(context);
+}
+
+// A window above the question that the dialog owns too, as a tooltip is.
+static void PutTip(HWND dialog)
+{
+    CHECK(CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"Static", L"Tip",
+                          WS_POPUP | WS_VISIBLE, 10, 10, 60, 20, dialog, nullptr, nullptr,
+                          nullptr) != nullptr,
+          "a tip");
 }
 
 static BOOL CALLBACK TypeAbsent(HWND hwnd, LPARAM data)
@@ -238,6 +299,7 @@ static void CheckEnded(const Program* program)
           step->what);
     CHECK(GetTickCount64() - program->endMs < AT_ONCE_MS, "ended at once");
     CHECK(s_told == 0, "another's window told nothing");
+    CHECK(step->over != overOther || s_pressed == IDCANCEL, "another's question cancelled");
 }
 
 static mwinFrameResult Frame(mwinContext* context, void* user)
@@ -256,7 +318,13 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     {
     case phaseDialog:
         program->dialog = ModalOver(program->owner);
-        if (program->dialog != nullptr && s_steps[program->step].foreign)
+        if (program->dialog != nullptr && s_steps[program->step].over == overOther)
+        {
+            s_under = program->dialog;
+            CHECK(SetTimer(nullptr, 0, USER_TIMER_MINIMUM, AskOther) != 0, "a timer");
+            program->phase = phaseQuestion;
+        }
+        else if (program->dialog != nullptr && s_steps[program->step].over == overForeign)
         {
             (void)PutForeign(program->dialog);
             program->phase = phaseQuestion;
@@ -277,7 +345,12 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         break;
     case phaseQuestion:
         program->question = ModalOver(program->dialog);
-        return program->question != nullptr ? EndDialogs(context, program) : mwin_frameContinue;
+        if (program->question == nullptr)
+        {
+            break;
+        }
+        PutTip(program->dialog);
+        return EndDialogs(context, program);
     case phaseEnding:
         if (program->outcome < 0 || IsWindow(program->dialog) || IsWindow(program->question))
         {

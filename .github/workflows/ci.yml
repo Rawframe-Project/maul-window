@@ -107,6 +107,8 @@ jobs:
           done
       - name: The iOS runner against a stand-in simulator
         run: tools/test_run_ios_app.sh
+      - name: The Android runner against a stand-in device
+        run: tools/test_run_android_app.sh
       - name: The documentation site builds
         run: python3 tools/build_docs.py
       - name: Generated tables match their generators

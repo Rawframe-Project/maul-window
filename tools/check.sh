@@ -128,6 +128,12 @@ ios_runner_checks() {
     tools/test_run_ios_app.sh
 }
 
+# The Android runner against a stand-in for adb, in seconds.
+android_runner_checks() {
+    step "the Android runner against a stand-in device"
+    tools/test_run_android_app.sh
+}
+
 # clang-tidy as CI's checks job runs it: on a Release build, where the
 # assertions compile out, and on a Debug build, where they trap. Each
 # hides findings the other shows. Given files, only those of them that
@@ -172,6 +178,9 @@ if [ "$tier" = quick ] || [ "$tier" = changed ]; then
     ios_scripts='^tools/(run_ios_app|warm_ios_simulator|test_run_ios_app)\.sh$'
     if printf '%s\n' "${changed[@]}" | grep -q -E "$ios_scripts"; then
         ios_runner_checks
+    fi
+    if printf '%s\n' "${changed[@]}" | grep -q -E '^tools/(test_)?run_android_app\.sh$'; then
+        android_runner_checks
     fi
     # A changed header of the library's reaches sources that did not
     # change, so it checks them all.
@@ -230,6 +239,7 @@ for f in pad_linux.c pad_windows.c android_keys.c; do
 done
 
 ios_runner_checks
+android_runner_checks
 
 step "the documentation site builds"
 python3 tools/build_docs.py >"$out/site.log"

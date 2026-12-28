@@ -24,7 +24,7 @@ The services (opening addresses, revealing files, keeping awake, file dialogs, t
 
 ## macOS
 
-`mwinRun` runs AppKit's loop: frames come from the screen's display link on macOS 14 and later and from a 60 Hz timer before it, and keep coming during a live resize and while a menu is open. A frame that takes long also holds up AppKit's events, which run on the same thread.
+`mwinRun` runs AppKit's loop: frames come from the screen's display link on macOS 14 and later and from a 60 Hz timer before it, and keep coming during a live resize and while a menu is open. While the display sleeps the link is silent, and the timer gives the frames. A frame that takes long also holds up AppKit's events, which run on the same thread.
 
 ## iOS
 

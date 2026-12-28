@@ -787,6 +787,10 @@ jobs:
           if grep -E '\*\*\*(Skipped|Not Run)' "$RUNNER_TEMP/ctest.log"; then
             echo "::error::a test did not run"; exit 1
           fi
+          # Whether the runner had to wait for a window, which ctest shows
+          # of a failed test only.
+          grep -E 'looked [0-9]+ times|took no touches' \
+            out/android-emulator/Testing/Temporary/LastTest.log || true
       - name: Quarantined tests
         id: quarantine
         # Tests that failed intermittently run here every night, outside the

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Drives tools/run_android_app.sh on any host with a POSIX shell, against a
 # stand-in for adb with a device and a test application that asks for a
-# tap. The stand-in lists the application's window as Android 15 and 11
+# tap, or for the console's finger, put down and moved. The stand-in lists the application's window as Android 15 and 11
 # did on CI's emulators: with the focus and no touchable region, then not
 # visible, then ready, always with the splash screen's and the input
 # sink's lines, which name the activity too. A tap that comes before the
@@ -18,7 +18,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/mwin-android-runner.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 # adb: FAKE_READY says at which look at the windows the application's
-# takes touches (never, for 0), FAKE_API whose lines they are.
+# takes touches (never, for 0), FAKE_API whose lines they are, FAKE_ASK
+# what the application asks for.
 cat >"$work/adb" <<'EOF'
 #!/bin/sh
 state=$FAKE_STATE
@@ -52,7 +53,7 @@ case "$*" in
     echo "Input Dispatcher State at time of last ANR:"
     window "6b5d834 $user$app" yes '[0,0][1080,2340]'
     ;;
-"shell input tap 5 6")
+"shell input tap 5 6" | "emu event mouse 5 6 0 1")
     if [ -f "$state/ready" ]; then
         echo 0 >"$state/failures"
     else
@@ -61,7 +62,13 @@ case "$*" in
     fi
     ;;
 "shell run-as org.test.app cat files/out")
-    echo "adb: input tap 5 6"
+    if [ "$FAKE_ASK" = tap ]; then
+        echo "adb: input tap 5 6"
+    else
+        echo "emu: event mouse 5 6 0 1"
+        echo "emu: event mouse 7 6 0 1"
+        echo "emu: event mouse 7 6 0 0"
+    fi
     [ ! -f "$state/failures" ] || echo "result: $(cat "$state/failures") failures"
     ;;
 "shell run-as org.test.app sh -c"*) echo absent ;;
@@ -77,12 +84,13 @@ printf '#!/bin/sh\nshift\nexec "$@"\n' >"$work/timeout"
 chmod +x "$work/adb" "$work/timeout"
 
 failures=0
-# run <name> <api> <ready look> <status> <a line of the output>
+# run <name> <api> <ready look> <status> <a line of the output> [<what is
+# asked for>]
 run() {
     state=$work/$1
     mkdir "$state"
     status=0
-    FAKE_STATE=$state FAKE_API=$2 FAKE_READY=$3 ADB=$work/adb PATH=$work:$PATH \
+    FAKE_STATE=$state FAKE_API=$2 FAKE_READY=$3 FAKE_ASK=${6:-tap} ADB=$work/adb PATH=$work:$PATH \
         sh "$root/tools/run_android_app.sh" test.apk org.test.app >"$state/said" 2>&1 || status=$?
     if [ "$status" = "$4" ] && grep -q "$5" "$state/said"; then
         echo "ok: $1"
@@ -97,4 +105,9 @@ run ready_at_once 35 1 0 '^running: adb: input tap 5 6'
 run ready_later 35 5 0 '^looked 5 times whether the window takes touches'
 run ready_later_android_11 30 4 0 '^looked 4 times whether the window takes touches'
 run never_ready 35 0 1 '^the window took no touches in 10 s'
+run finger_ready_later 35 5 0 '^looked 5 times whether the window takes touches' finger
+if [ "$(grep -c '' "$work/finger_ready_later/looks")" != 5 ]; then
+    echo "FAIL: the finger's moves looked at the windows again"
+    failures=$((failures + 1))
+fi
 exit "$((failures > 0))"

@@ -7,10 +7,13 @@ may change the API, the ABI and the behavior.
 
 ## [0.18.2](https://github.com/Rawframe-Project/maul-window/compare/v0.18.1...v0.18.2) (2026-12-28)
 
-
 ### Fixed
 
-* **win32:** end a drag when the program stops or closes the window ([#666](https://github.com/Rawframe-Project/maul-window/issues/666)) ([f244588](https://github.com/Rawframe-Project/maul-window/commit/f244588ded74230e17ceaea700322502963c2099)), refs [#642](https://github.com/Rawframe-Project/maul-window/issues/642)
+- Windows: a program that stops, or closes the window, while the user
+  drags or sizes that window does so at once. Before, it waited until
+  the user let go, and a program that had closed the window got no frame
+  until then
+  ([#666](https://github.com/Rawframe-Project/maul-window/pull/666)).
 
 ## [0.18.1](https://github.com/Rawframe-Project/maul-window/compare/v0.18.0...v0.18.1) (2026-12-28)
 

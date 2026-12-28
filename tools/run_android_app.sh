@@ -8,7 +8,7 @@
 # "adb emu <command>" (the emulator's console, whose touches go through
 # the system's input filters as a finger's do), so that the test drives
 # what only the system can do (the home key, a rotation, touch
-# exploration). Before an input command that puts a pointer down the
+# exploration). Before a command that puts a pointer down the
 # runner waits, ten seconds at most, until Android's own list of windows
 # gives the application's a region that takes touches: a window made anew
 # has the focus before it has one, and Android drops a tap that comes
@@ -50,6 +50,20 @@ takes_touches() {
     "$adb" shell dumpsys input | sed '/at time of last ANR/,$d' |
         grep -E "name='?(Window\{)?[0-9a-f]+ (u0 )?$package/maul\.window\.Activity" |
         grep 'touchableRegion=\[' | grep -q -v -E 'NOT_VISIBLE|visible=false'
+}
+
+wait_for_touches() {
+    asked=$(date +%s)
+    looks=1
+    until takes_touches; do
+        if [ $(($(date +%s) - asked)) -ge 10 ]; then
+            echo "the window took no touches in 10 s"
+            break
+        fi
+        looks=$((looks + 1))
+        sleep 0.1
+    done
+    [ "$looks" = 1 ] || echo "looked $looks times whether the window takes touches"
 }
 
 # An idempotent adb step, tried up to three times while adb fails.
@@ -219,6 +233,7 @@ echo "started $package in $(($(date +%s) - start)) s"
 out=$(mktemp)
 done=0
 lost=
+finger=
 while [ $(($(date +%s) - launched)) -lt 60 ]; do
     "$adb" shell run-as "$package" cat files/out > "$out" 2> /dev/null || true
     commands=$(grep -E '^(adb|emu): ' "$out" || true)
@@ -230,18 +245,15 @@ while [ $(($(date +%s) - launched)) -lt 60 ]; do
         case $command in
             'input tap '* | 'input swipe '* | 'input mouse '* | 'input stylus '* | \
                 'input motionevent DOWN '*)
-                asked=$(date +%s)
-                looks=1
-                until takes_touches; do
-                    if [ $(($(date +%s) - asked)) -ge 10 ]; then
-                        echo "the window took no touches in 10 s"
-                        break
-                    fi
-                    looks=$((looks + 1))
-                    sleep 0.1
-                done
-                [ "$looks" = 1 ] || echo "looked $looks times whether the window takes touches"
+                wait_for_touches
                 ;;
+            # The console's finger: down as its last number is 1, and only
+            # moved by a further one.
+            'event mouse '*' 1')
+                [ -n "$finger" ] || wait_for_touches
+                finger=down
+                ;;
+            'event mouse '*) finger= ;;
         esac
         echo "running: $line"
         case $line in

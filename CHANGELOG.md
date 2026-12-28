@@ -5,6 +5,14 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.18.3](https://github.com/Rawframe-Project/maul-window/compare/v0.18.2...v0.18.3) (2026-12-28)
+
+
+### Fixed
+
+* **win32:** close a file dialog that asks something as its program stops ([#674](https://github.com/Rawframe-Project/maul-window/issues/674)) ([dc478f4](https://github.com/Rawframe-Project/maul-window/commit/dc478f4cede2104baa68e5d3faf38c224ac8abf6)), refs [#672](https://github.com/Rawframe-Project/maul-window/issues/672)
+* **win32:** close a file dialog the user drags when its program stops ([#671](https://github.com/Rawframe-Project/maul-window/issues/671)) ([d3b44c6](https://github.com/Rawframe-Project/maul-window/commit/d3b44c655112b7cbcfb1a1adf20bb553b5fcc8a1)), refs [#667](https://github.com/Rawframe-Project/maul-window/issues/667)
+
 ## [0.18.2](https://github.com/Rawframe-Project/maul-window/compare/v0.18.1...v0.18.2) (2026-12-28)
 
 ### Fixed

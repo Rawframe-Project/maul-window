@@ -795,7 +795,10 @@ if(MAUL_WINDOW_BUILD_TESTS)
             target_compile_options(test_${name} PRIVATE -fno-objc-arc)
             add_test(NAME ${name} COMMAND ${PROJECT_SOURCE_DIR}/tools/run_ios_app.sh
                      $<TARGET_BUNDLE_DIR:test_${name}>)
-            set_tests_properties(${name} PROPERTIES TIMEOUT 240 RESOURCE_LOCK simulator
+            # The runner waits a minute at most for an install still going on
+            # and three for the test, and says which of them ran out; the
+            # rest is for its installs and launches.
+            set_tests_properties(${name} PROPERTIES TIMEOUT 320 RESOURCE_LOCK simulator
                                  FIXTURES_REQUIRED ios_simulator LABELS "${name};integration")
         endforeach()
         # A device's first install and launch of a test application, paid

@@ -6,7 +6,8 @@
 // shows: a save with the name offered and the first filter's extension,
 // in the folder given; an open of files, two typed in; a dialog
 // cancelled; a folder chosen; a dialog closed when a later one replaces
-// it, and when its window goes; and one closed when the program stops.
+// it, and when its window goes; and one closed when the program stops
+// while it is sized, with nobody to let go.
 
 #include "test_harness.h"
 
@@ -22,6 +23,10 @@
 #include <windows.h>
 
 #define DEADLINE_MS 30000u
+// What a dialog's end may take once the program stops.
+#define AT_ONCE_MS 5000u
+// The bottom right corner, as the frame's hit test names it to SC_SIZE.
+#define BOTTOM_RIGHT 8
 
 typedef enum Phase
 {
@@ -58,6 +63,10 @@ typedef struct Program
     mwinRequestId request;
     int outcome;
     bool acted;
+    // Whether the last dialog was asked to be sized, and when the program
+    // stopped as it was.
+    bool sizing;
+    ULONGLONG stoppedMs;
     bool stopped;
     // The dialog a later one replaced, which must close.
     HWND replaced;
@@ -178,8 +187,21 @@ static bool Act(mwinContext* context, Program* program)
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "destroy");
         break;
     case actionStop:
+    {
+        // Sized as its system menu does it, which Windows then tells.
+        if (!program->sizing)
+        {
+            program->sizing = PostMessageW(found.dialog, WM_SYSCOMMAND, SC_SIZE | BOTTOM_RIGHT, 0);
+        }
+        GUITHREADINFO info = {.cbSize = sizeof(info)};
+        if (!GetGUIThreadInfo(GetCurrentThreadId(), &info) || (info.flags & GUI_INMOVESIZE) == 0)
+        {
+            return false;
+        }
         program->stopped = true;
+        program->stoppedMs = GetTickCount64();
         break;
+    }
     default:
         PostMessageW(found.dialog, WM_COMMAND, IDOK, 0);
         break;
@@ -400,6 +422,7 @@ int main(void)
     (void)printf("ended in phase %d\n", (int)program.phase);
     CHECK(program.phase == phaseStop && program.stopped,
           "every phase ran, and a dialog closed when the program stops");
+    CHECK(GetTickCount64() - program.stoppedMs < AT_ONCE_MS, "a dialog being sized closed at once");
     Touch(program.wideFolder, L"mwin-open.txt", false);
     Touch(program.wideFolder, L"mwin-two.txt", false);
     return s_failures == 0 ? 0 : 1;

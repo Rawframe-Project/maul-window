@@ -1,0 +1,509 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sirac Ozmen
+//
+// A window manager for the tests of X11 windows, small, on an Xvfb of the
+// test's own, where no other test's windows are: it takes a window and maps
+// it a step later, and hears nothing about it meanwhile, as metacity; lets
+// go of a hidden window's state as EWMH asks; and sizes a fullscreen one.
+// With the argument "running" a test takes the window manager that runs on
+// DISPLAY for it (tools/run_x11_managers.sh). And what a window manager made
+// of a window, read back by another client.
+
+#ifndef MAUL_WINDOW_TEST_X11_MANAGER_H
+#define MAUL_WINDOW_TEST_X11_MANAGER_H
+
+#include "maul-window/native.h"
+#include "maul-window/window.h"
+
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include <xcb/xcb.h>
+
+#define STEP_NS       3000000000ull
+#define SCREEN_WIDTH  1280
+#define SCREEN_HEIGHT 800
+
+enum
+{
+    stateWithdrawn = 0,
+    stateNormal = 1,
+    stateIconic = 3,
+};
+
+enum
+{
+    atomState,
+    atomNetState,
+    atomHidden,
+    atomFullscreen,
+    atomVertical,
+    atomHorizontal,
+    atomAbove,
+    atomChange,
+    atomCheck,
+    atomCount,
+};
+
+typedef struct Manager
+{
+    xcb_connection_t* connection;
+    xcb_window_t root;
+    xcb_atom_t atoms[atomCount];
+    // Whether the window manager is one that runs, not the test, and the
+    // test's X server when it is.
+    bool runs;
+    pid_t server;
+    // Its check window.
+    xcb_window_t check;
+    // The window taken and not mapped yet, and the states it asked for.
+    xcb_window_t taken;
+    uint32_t asked[16];
+    int askedCount;
+    // A fullscreen window's place and size before.
+    uint32_t before[4];
+} Manager;
+
+static inline uint64_t NowNs(void)
+{
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec;
+}
+
+static inline xcb_atom_t Intern(xcb_connection_t* connection, const char* name)
+{
+    xcb_intern_atom_reply_t* reply = xcb_intern_atom_reply(
+        connection, xcb_intern_atom(connection, 0, (uint16_t)strlen(name), name), nullptr);
+    xcb_atom_t atom = reply != nullptr ? reply->atom : XCB_ATOM_NONE;
+    free(reply);
+    return atom;
+}
+
+// A window's 32-bit property values: how many, up to count.
+static inline int Values(const Manager* manager, xcb_window_t window, xcb_atom_t property,
+                         uint32_t* values, int count)
+{
+    xcb_get_property_reply_t* reply =
+        xcb_get_property_reply(manager->connection,
+                               xcb_get_property(manager->connection, 0, window, property,
+                                                XCB_GET_PROPERTY_TYPE_ANY, 0, (uint32_t)count),
+                               nullptr);
+    int found =
+        reply != nullptr && reply->format == 32 ? xcb_get_property_value_length(reply) / 4 : 0;
+    if (found > 0)
+    {
+        memcpy(values, xcb_get_property_value(reply), (size_t)found * 4);
+    }
+    free(reply);
+    return found;
+}
+
+// ICCCM's state of a window; one never mapped has none, as a withdrawn one.
+static inline uint32_t StateOf(const Manager* manager, xcb_window_t window)
+{
+    uint32_t state[2] = {stateWithdrawn, 0};
+    (void)Values(manager, window, manager->atoms[atomState], state, 2);
+    return state[0];
+}
+
+static inline bool Has(const Manager* manager, xcb_window_t window, int atom)
+{
+    uint32_t states[16];
+    int count = Values(manager, window, manager->atoms[atomNetState], states, 16);
+    for (int i = 0; i < count; i++)
+    {
+        if (states[i] == manager->atoms[atom])
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The stand-in window manager.
+
+static inline void Put(const Manager* manager, xcb_window_t window, uint32_t state)
+{
+    const uint32_t values[2] = {state, XCB_WINDOW_NONE};
+    xcb_change_property(manager->connection, XCB_PROP_MODE_REPLACE, window,
+                        manager->atoms[atomState], manager->atoms[atomState], 32, 2, values);
+}
+
+// Adds a state to _NET_WM_STATE, or takes it away.
+static inline void Change(const Manager* manager, xcb_window_t window, xcb_atom_t atom, bool add)
+{
+    uint32_t states[17];
+    int count = Values(manager, window, manager->atoms[atomNetState], states, 16);
+    int kept = 0;
+    for (int i = 0; i < count; i++)
+    {
+        if (states[i] != atom)
+        {
+            states[kept++] = states[i];
+        }
+    }
+    if (add)
+    {
+        states[kept++] = atom;
+    }
+    xcb_change_property(manager->connection, XCB_PROP_MODE_REPLACE, window,
+                        manager->atoms[atomNetState], XCB_ATOM_ATOM, 32, (uint32_t)kept, states);
+}
+
+// Gives a window the whole screen, or its own place and size back.
+static inline void Fill(Manager* manager, xcb_window_t window, bool full)
+{
+    static const uint32_t whole[4] = {0, 0, SCREEN_WIDTH, SCREEN_HEIGHT};
+    xcb_get_geometry_reply_t* now = xcb_get_geometry_reply(
+        manager->connection, xcb_get_geometry(manager->connection, window), nullptr);
+    if (full && now != nullptr)
+    {
+        const uint32_t own[4] = {(uint32_t)now->x, (uint32_t)now->y, now->width, now->height};
+        memcpy(manager->before, own, sizeof(own));
+    }
+    free(now);
+    xcb_configure_window(manager->connection, window,
+                         XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH |
+                             XCB_CONFIG_WINDOW_HEIGHT,
+                         full ? whole : manager->before);
+}
+
+static inline void Iconify(const Manager* manager, xcb_window_t window)
+{
+    xcb_unmap_window(manager->connection, window);
+    Put(manager, window, stateIconic);
+    Change(manager, window, manager->atoms[atomHidden], true);
+}
+
+// Maps the window taken last, in the states it asked for.
+static inline void MapTaken(Manager* manager)
+{
+    xcb_window_t window = manager->taken;
+    if (window == 0)
+    {
+        return;
+    }
+    manager->taken = 0;
+    xcb_change_property(manager->connection, XCB_PROP_MODE_REPLACE, window,
+                        manager->atoms[atomNetState], XCB_ATOM_ATOM, 32,
+                        (uint32_t)manager->askedCount, manager->asked);
+    if (Has(manager, window, atomFullscreen))
+    {
+        Fill(manager, window, true);
+    }
+    xcb_map_window(manager->connection, window);
+}
+
+static inline void OnMapRequest(Manager* manager, xcb_window_t window)
+{
+    if (StateOf(manager, window) != stateWithdrawn)
+    {
+        Change(manager, window, manager->atoms[atomHidden], false);
+        Put(manager, window, stateNormal);
+        xcb_map_window(manager->connection, window);
+        return;
+    }
+    uint32_t hints[9] = {0};
+    (void)Values(manager, window, XCB_ATOM_WM_HINTS, hints, 9);
+    if ((hints[0] & 2u) != 0 && hints[2] == stateIconic)
+    {
+        Iconify(manager, window);
+        return;
+    }
+    uint32_t normal[1] = {0};
+    (void)Values(manager, window, XCB_ATOM_WM_NORMAL_HINTS, normal, 1);
+    if ((normal[0] & 1u) == 0)
+    {
+        // No place of the program's: one of the window manager's.
+        const uint32_t place[2] = {20, 20};
+        xcb_configure_window(manager->connection, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y,
+                             place);
+    }
+    // Taken now and mapped later, as metacity does: meanwhile its states are
+    // not those it asked for, and it is not heard.
+    MapTaken(manager);
+    manager->askedCount = Values(manager, window, manager->atoms[atomNetState], manager->asked, 16);
+    xcb_delete_property(manager->connection, window, manager->atoms[atomNetState]);
+    Put(manager, window, stateNormal);
+    manager->taken = window;
+}
+
+// A place or size as asked.
+static inline void OnConfigureRequest(const Manager* manager,
+                                      const xcb_configure_request_event_t* asked)
+{
+    if (asked->window == manager->taken)
+    {
+        return;
+    }
+    const uint32_t all[4] = {(uint32_t)(int32_t)asked->x, (uint32_t)(int32_t)asked->y, asked->width,
+                             asked->height};
+    static const uint16_t fields[4] = {XCB_CONFIG_WINDOW_X, XCB_CONFIG_WINDOW_Y,
+                                       XCB_CONFIG_WINDOW_WIDTH, XCB_CONFIG_WINDOW_HEIGHT};
+    uint32_t values[4];
+    int count = 0;
+    uint16_t mask = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        if ((asked->value_mask & fields[i]) != 0)
+        {
+            mask |= fields[i];
+            values[count++] = all[i];
+        }
+    }
+    xcb_configure_window(manager->connection, asked->window, mask, values);
+}
+
+static inline void OnMessage(Manager* manager, const xcb_client_message_event_t* message)
+{
+    if (message->window == manager->taken || StateOf(manager, message->window) == stateWithdrawn)
+    {
+        // No window of the window manager's, or not yet.
+        return;
+    }
+    if (message->type == manager->atoms[atomChange] && message->data.data32[0] == stateIconic)
+    {
+        Iconify(manager, message->window);
+    }
+    if (message->type == manager->atoms[atomNetState])
+    {
+        bool full = Has(manager, message->window, atomFullscreen);
+        for (int i = 1; i <= 2; i++)
+        {
+            if (message->data.data32[i] != 0)
+            {
+                Change(manager, message->window, message->data.data32[i],
+                       message->data.data32[0] == 1);
+            }
+        }
+        if (full != Has(manager, message->window, atomFullscreen))
+        {
+            Fill(manager, message->window, !full);
+        }
+    }
+}
+
+// Does what a window manager does with what has arrived: how many events.
+static inline int Manage(Manager* manager)
+{
+    int count = manager->taken != 0;
+    MapTaken(manager);
+    xcb_generic_event_t* got = nullptr;
+    while ((got = xcb_poll_for_event(manager->connection)) != nullptr)
+    {
+        const xcb_unmap_notify_event_t* unmap = (const xcb_unmap_notify_event_t*)got;
+        bool sent = (got->response_type & 0x80) != 0;
+        switch (got->response_type & 0x7F)
+        {
+        case XCB_MAP_REQUEST:
+            OnMapRequest(manager, ((const xcb_map_request_event_t*)got)->window);
+            break;
+        case XCB_CONFIGURE_REQUEST:
+            OnConfigureRequest(manager, (const xcb_configure_request_event_t*)got);
+            break;
+        case XCB_CLIENT_MESSAGE:
+            OnMessage(manager, (const xcb_client_message_event_t*)got);
+            break;
+        case XCB_UNMAP_NOTIFY:
+            // The program's, by itself or told: the window is withdrawn.
+            if (sent || StateOf(manager, unmap->window) == stateNormal)
+            {
+                manager->taken = manager->taken == unmap->window ? 0 : manager->taken;
+                xcb_delete_property(manager->connection, unmap->window,
+                                    manager->atoms[atomNetState]);
+                xcb_delete_property(manager->connection, unmap->window, manager->atoms[atomState]);
+            }
+            break;
+        default:
+            break;
+        }
+        free(got);
+        count += 1;
+    }
+    xcb_flush(manager->connection);
+    return count;
+}
+
+static inline void BecomeManager(Manager* manager, const xcb_screen_t* screen)
+{
+    xcb_window_t check = xcb_generate_id(manager->connection);
+    xcb_create_window(manager->connection, XCB_COPY_FROM_PARENT, check, manager->root, -1, -1, 1, 1,
+                      0, XCB_WINDOW_CLASS_INPUT_ONLY, screen->root_visual, 0, nullptr);
+    manager->check = check;
+    const xcb_window_t named[2] = {manager->root, check};
+    for (int i = 0; i < 2; i++)
+    {
+        xcb_change_property(manager->connection, XCB_PROP_MODE_REPLACE, named[i],
+                            manager->atoms[atomCheck], XCB_ATOM_WINDOW, 32, 1, &check);
+    }
+    const uint32_t mask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
+    xcb_change_window_attributes(manager->connection, manager->root, XCB_CW_EVENT_MASK, &mask);
+    xcb_flush(manager->connection);
+}
+
+// Waits for the window manager that runs: until it has taken a window of the
+// test's, since one that is starting names itself before it hears of
+// windows. False when none does, as one that did not start.
+static inline bool ManagerRuns(const Manager* manager, const xcb_screen_t* screen)
+{
+    uint64_t startNs = NowNs();
+    bool taken = false;
+    while (!taken && NowNs() - startNs < 5 * STEP_NS)
+    {
+        xcb_window_t window = xcb_generate_id(manager->connection);
+        xcb_create_window(manager->connection, XCB_COPY_FROM_PARENT, window, manager->root, 0, 0,
+                          50, 50, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual, 0,
+                          nullptr);
+        xcb_map_window(manager->connection, window);
+        uint64_t mappedNs = NowNs();
+        while (!taken && NowNs() - mappedNs < STEP_NS / 10)
+        {
+            struct timespec pause = {0, 10000000};
+            // hygiene: yields while the window manager starts, within the deadline
+            (void)nanosleep(&pause, nullptr);
+            taken = StateOf(manager, window) == stateNormal;
+        }
+        xcb_destroy_window(manager->connection, window);
+        xcb_flush(manager->connection);
+    }
+    return taken;
+}
+
+// Starts an X server on a display of its own choice and names it in
+// DISPLAY: its process, or 0 where there is none.
+static inline pid_t StartServer(void)
+{
+    int ends[2];
+    if (pipe(ends) != 0)
+    {
+        return 0;
+    }
+    pid_t server = fork();
+    if (server == 0)
+    {
+        char number[16];
+        (void)snprintf(number, sizeof(number), "%d", ends[1]);
+        (void)close(ends[0]);
+        // Its keymap compiler's warnings are nobody's here.
+        (void)freopen("/dev/null", "w", stderr);
+        execlp("Xvfb", "Xvfb", "-displayfd", number, "-screen", "0", "1280x800x24", "-nolisten",
+               "tcp", (char*)nullptr);
+        _exit(127);
+    }
+    (void)close(ends[1]);
+    char display[16] = ":";
+    // It writes its number and a newline once it takes connections.
+    size_t length = 1;
+    ssize_t got = 0;
+    while (length < sizeof(display) - 1 &&
+           (got = read(ends[0], display + length, sizeof(display) - 1 - length)) > 0 &&
+           memchr(display, '\n', length + (size_t)got) == nullptr)
+    {
+        length += (size_t)got;
+    }
+    (void)close(ends[0]);
+    display[strcspn(display, "\n")] = '\0';
+    if (got <= 0)
+    {
+        (void)waitpid(server, nullptr, 0);
+        return 0;
+    }
+    (void)setenv("DISPLAY", display, 1);
+    return server;
+}
+
+static inline xcb_window_t Handle(mwinContext* context, mwinWindowId window)
+{
+    mwinNativeHandles handles;
+    return mwinWindow_GetNativeHandles(context, window, &handles) == mwin_success
+               ? (xcb_window_t)handles.handles.x11.window
+               : 0;
+}
+
+// Whether the window manager gave a window a mode.
+static inline bool Given(const Manager* manager, xcb_window_t window, mwinWindowMode mode)
+{
+    if (mode == mwin_modeMinimized)
+    {
+        return StateOf(manager, window) == stateIconic && Has(manager, window, atomHidden);
+    }
+    bool maximized = Has(manager, window, atomVertical) && Has(manager, window, atomHorizontal);
+    return StateOf(manager, window) == stateNormal && !Has(manager, window, atomHidden) &&
+           Has(manager, window, atomFullscreen) == (mode == mwin_modeBorderlessFullscreen) &&
+           // Some keep a fullscreen window maximized below it.
+           (maximized == (mode == mwin_modeMaximized) || mode == mwin_modeBorderlessFullscreen);
+}
+
+static inline bool Mapped(const Manager* manager, xcb_window_t window)
+{
+    xcb_get_window_attributes_reply_t* reply = xcb_get_window_attributes_reply(
+        manager->connection, xcb_get_window_attributes(manager->connection, window), nullptr);
+    bool mapped = reply != nullptr && reply->map_state != XCB_MAP_STATE_UNMAPPED;
+    free(reply);
+    return mapped;
+}
+
+// Starts a window manager of the test's own on an X server of its own, or
+// with the argument "running" waits for the one that runs on DISPLAY. Exits
+// skipped (77) without Xvfb, and failing without a window manager.
+static inline void ManagerStart(Manager* manager, int argc, char** argv)
+{
+    for (int i = 1; i < argc; i++)
+    {
+        manager->runs = manager->runs || strcmp(argv[i], "running") == 0;
+    }
+    manager->server = manager->runs ? 0 : StartServer();
+    if (!manager->runs && manager->server == 0)
+    {
+        // hygiene: no Xvfb here is a skip, and CI requires one
+        exit(77);
+    }
+    manager->connection = xcb_connect(nullptr, nullptr);
+    if (xcb_connection_has_error(manager->connection) != 0)
+    {
+        (void)printf("FAIL: no connection to the X server on %s\n", getenv("DISPLAY"));
+        exit(1);
+    }
+    static const char* const names[atomCount] = {"WM_STATE",
+                                                 "_NET_WM_STATE",
+                                                 "_NET_WM_STATE_HIDDEN",
+                                                 "_NET_WM_STATE_FULLSCREEN",
+                                                 "_NET_WM_STATE_MAXIMIZED_VERT",
+                                                 "_NET_WM_STATE_MAXIMIZED_HORZ",
+                                                 "_NET_WM_STATE_ABOVE",
+                                                 "WM_CHANGE_STATE",
+                                                 "_NET_SUPPORTING_WM_CHECK"};
+    for (int i = 0; i < atomCount; i++)
+    {
+        manager->atoms[i] = Intern(manager->connection, names[i]);
+    }
+    const xcb_screen_t* screen = xcb_setup_roots_iterator(xcb_get_setup(manager->connection)).data;
+    manager->root = screen->root;
+    if (!manager->runs)
+    {
+        BecomeManager(manager, screen);
+    }
+    else if (!ManagerRuns(manager, screen))
+    {
+        (void)printf("FAIL: no window manager runs\n");
+        exit(1);
+    }
+    (void)unsetenv("WAYLAND_DISPLAY");
+}
+
+static inline void ManagerStop(Manager* manager)
+{
+    xcb_disconnect(manager->connection);
+    if (manager->server != 0)
+    {
+        (void)kill(manager->server, SIGTERM);
+        (void)waitpid(manager->server, nullptr, 0);
+    }
+}
+
+#endif // MAUL_WINDOW_TEST_X11_MANAGER_H

@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# Runs an X11 test under each window manager, on an Xvfb of its own: the
-# test's argument "running" has it take the window manager that runs on
-# DISPLAY for its own.
+# Runs X11 tests under each window manager, all at once, each on an Xvfb of
+# its own: the arguments "running all" have a test take the window manager
+# that runs on DISPLAY for its own, and check everything it can.
 #
-#   tools/run_x11_managers.sh <test program>
+#   tools/run_x11_managers.sh <test program>...
 #
-# A window manager that does not start fails the run: the test would
-# otherwise wait for one in vain, or pass against none.
+# A window manager that does not start fails the run: the tests wait for it
+# to take a window first.
 set -euo pipefail
 
-test=$1
 managers=(openbox xfwm4 metacity icewm)
 work=$(mktemp -d)
-pids=()
-trap 'kill "${pids[@]}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 # The display number an Xvfb chose, once it takes connections.
 display() {
@@ -28,8 +25,13 @@ display() {
     return 1
 }
 
-failed=0
-for manager in "${managers[@]}"; do
+# Every test under one window manager, in a subshell that ends what it
+# started.
+under() {
+    local manager=$1
+    shift
+    local pids=() failed=0
+    trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
     export HOME="$work/$manager" XDG_RUNTIME_DIR="$work/$manager/run"
     mkdir -p "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
@@ -40,11 +42,27 @@ for manager in "${managers[@]}"; do
     export DISPLAY
     dbus-run-session -- "$manager" >"$HOME/log" 2>&1 &
     pids+=($!)
-    echo "== $manager"
-    if ! timeout 300 "$test" running; then
-        echo "::error::x11_hidden_mode failed under $manager"
-        tail -20 "$HOME/log"
-        failed=1
-    fi
+    for test in "$@"; do
+        echo "== $(basename "$test") under $manager"
+        if ! timeout 900 "$test" running all; then
+            echo "::error::$(basename "$test") failed under $manager"
+            failed=1
+        fi
+    done
+    [ "$failed" = 0 ] || tail -20 "$HOME/log"
+    exit "$failed"
+}
+
+jobs=()
+for manager in "${managers[@]}"; do
+    mkdir -p "$work/$manager"
+    (under "$manager" "$@") >"$work/$manager.txt" 2>&1 &
+    jobs+=($!)
 done
+failed=0
+for i in "${!managers[@]}"; do
+    wait "${jobs[$i]}" || failed=1
+    cat "$work/${managers[$i]}.txt"
+done
+rm -rf "$work"
 exit "$failed"

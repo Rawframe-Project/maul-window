@@ -269,11 +269,14 @@ void mwinX11CreateWindow(mwinContext* context, uint32_t slot)
     const mwinX11Api* api = &platform->api;
     const mwinWindow* core = &context->windows[slot];
     mwinX11Window* window = &platform->windows[slot];
-    *window = (mwinX11Window){.platform = platform, .slot = slot, .monitor = -1, .modeRequest = -1};
+    *window = (mwinX11Window){
+        .platform = platform, .slot = slot, .monitor = -1, .modeRequest = -1, .askedMode = -1};
     window->width = ToPixels(platform, core->def.size.width);
     window->height = ToPixels(platform, core->def.size.height);
     window->fixedWidth = window->width;
     window->fixedHeight = window->height;
+    window->ownWidth = window->width;
+    window->ownHeight = window->height;
     window->withdrawn = true;
     window->hiddenMode = core->def.mode;
     window->unbounded = core->def.mode == mwin_modeBorderlessFullscreen;
@@ -332,19 +335,13 @@ void mwinX11DestroyWindow(mwinContext* context, uint32_t slot)
     {
         platform->api.destroyWindow(platform->connection, window->window);
     }
-    *window = (mwinX11Window){.monitor = -1, .modeRequest = -1};
+    *window = (mwinX11Window){.monitor = -1, .modeRequest = -1, .askedMode = -1};
     mwinX11FollowRawMotion(platform);
     if (platform->keyboard.focus == (int32_t)slot)
     {
         platform->keyboard.focus = -1;
         mwinX11FollowIme(platform);
     }
-}
-
-static void Configure(const mwinX11Platform* platform, const mwinX11Window* window, uint16_t mask,
-                      const uint32_t* values)
-{
-    platform->api.configureWindow(platform->connection, window->window, mask, values);
 }
 
 // Focus through the window manager, or directly without one or for a
@@ -407,16 +404,17 @@ static int CarryOutGeometry(mwinX11Platform* platform, mwinX11Window* window,
     {
         const uint32_t size[2] = {ToPixels(platform, request->value.size.width),
                                   ToPixels(platform, request->value.size.height)};
-        window->fixedWidth = size[0];
-        window->fixedHeight = size[1];
-        Configure(platform, window, XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, size);
+        window->fixedWidth = window->ownWidth = size[0];
+        window->fixedHeight = window->ownHeight = size[1];
+        mwinX11Configure(platform, window, XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
+                         size);
         return mwin_outcomeDone;
     }
     if (request->kind == mwin_requestPosition && IsPopup(platform, window->slot))
     {
         PlacePopup(platform, window, request->value.position);
         const uint32_t place[2] = {(uint32_t)window->x, (uint32_t)window->y};
-        Configure(platform, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
+        mwinX11Configure(platform, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
         // Its own configure event then finds it where it was put.
         mwinEvent moved = {.kind = mwin_eventMoved};
         moved.data.position = request->value.position;
@@ -428,7 +426,7 @@ static int CarryOutGeometry(mwinX11Platform* platform, mwinX11Window* window,
         const uint32_t place[2] = {
             (uint32_t)(int32_t)lroundf(request->value.position.x * platform->scale),
             (uint32_t)(int32_t)lroundf(request->value.position.y * platform->scale)};
-        Configure(platform, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
+        mwinX11Configure(platform, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
         SetPlaced(platform, window, true);
         return mwin_outcomeDone;
     }
@@ -484,6 +482,21 @@ static void LiftBounds(const mwinX11Platform* platform, mwinX11Window* window, b
     }
 }
 
+// Keeps the size of a window that is windowed: a window manager may size one
+// before it says that it is not any more, so a size counts that stays.
+static void KeepOwnSize(mwinX11Window* window, mwinWindowMode mode)
+{
+    bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0;
+    if (settled && mode == mwin_modeWindowed && window->width == window->seenWidth &&
+        window->height == window->seenHeight)
+    {
+        window->ownWidth = window->width;
+        window->ownHeight = window->height;
+    }
+    window->seenWidth = window->width;
+    window->seenHeight = window->height;
+}
+
 void mwinX11KeepBounds(mwinX11Platform* platform)
 {
     for (uint32_t i = 0; i < platform->context->limits.windows; i++)
@@ -495,12 +508,14 @@ void mwinX11KeepBounds(mwinX11Platform* platform)
             continue;
         }
         bool asked =
-            window->modeRequest >= 0 &&
-            core->requests[window->modeRequest].value.mode.kind == mwin_modeBorderlessFullscreen;
+            window->askedMode == (int32_t)mwin_modeBorderlessFullscreen ||
+            (window->modeRequest >= 0 &&
+             core->requests[window->modeRequest].value.mode.kind == mwin_modeBorderlessFullscreen);
         bool waits = (window->withdrawn || window->unsettled) &&
                      window->hiddenMode == mwin_modeBorderlessFullscreen;
         LiftBounds(platform, window,
                    asked || waits || core->state.mode == mwin_modeBorderlessFullscreen);
+        KeepOwnSize(window, core->state.mode);
     }
 }
 
@@ -527,6 +542,13 @@ static void SetVisible(mwinX11Platform* platform, mwinX11Window* window, bool vi
         return;
     }
     const mwinWindowState* state = &platform->context->windows[window->slot].state;
+    bool full = state->mode == mwin_modeMaximized || state->mode == mwin_modeBorderlessFullscreen;
+    if (state->visible && full && window->placed)
+    {
+        // The screen's corner is no place of its own.
+        window->placed = false;
+        SetNormalHints(platform, window, state->style);
+    }
     SetPlaced(platform, window, state->visible && state->mode == mwin_modeWindowed);
     mwinX11Hide(platform, window);
 }
@@ -654,14 +676,14 @@ static void MovePopups(const mwinX11Platform* platform, const mwinX11Window* win
     mwinWindowId id = mwinWindowIdOf(context, window->slot);
     for (uint32_t slot = 0; slot < context->limits.windows; slot++)
     {
-        const mwinX11Window* popup = &platform->windows[slot];
+        mwinX11Window* popup = &platform->windows[slot];
         mwinWindowId owner = context->windows[slot].def.owner;
         if (popup->window != 0 && IsPopup(platform, slot) && owner.index1 == id.index1 &&
             owner.generation == id.generation)
         {
             const uint32_t place[2] = {(uint32_t)(window->x + popup->offsetX),
                                        (uint32_t)(window->y + popup->offsetY)};
-            Configure(platform, popup, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
+            mwinX11Configure(platform, popup, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
         }
     }
 }

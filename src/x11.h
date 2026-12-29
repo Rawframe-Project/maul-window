@@ -108,9 +108,13 @@ typedef struct mwinX11Window
     uint32_t aspectHeight;
     // The monitor slot it is on, or -1.
     int32_t monitor;
-    // A mode request waits for the window manager's _NET_WM_STATE, or
-    // -1, until its deadline.
+    // The mode request waiting for its answer, or -1, and its monitor's
+    // slot, or -1. The window manager is asked for one mode at a time, the
+    // last asked for next, and has until the deadline to show it in
+    // _NET_WM_STATE; 0 before the request to it was sent.
     int32_t modeRequest;
+    int32_t modeMonitor;
+    int32_t askedMode;
     uint64_t modeDeadlineNs;
     // Whether the program keeps it hidden, ICCCM's withdrawn, and the mode
     // it then shows in, which it keeps until the window manager took the
@@ -119,20 +123,29 @@ typedef struct mwinX11Window
     bool unsettled;
     mwinWindowMode hiddenMode;
     // Whether a window manager has been given the window and not let go of
-    // it yet. Hidden before the window manager took it, or shown before it
-    // let go, the window waits for that, until the deadline.
+    // it yet; and what WM_STATE said since the window was last mapped: that
+    // it is held, and minimized.
     bool managed;
-    // Whether WM_STATE said so since the window was last mapped.
     bool held;
+    bool iconic;
+    // What waits for the window manager to take the window or to let go of
+    // it, until the deadline; 0 before what it waits for was sent.
     bool hideWaits;
     bool showWaits;
-    uint64_t waitDeadlineNs;
-    // Whether always on top was asked for, or no longer, before the window
-    // manager took the window.
     bool aboveWaits;
+    uint16_t configureWaits;
+    uint32_t configure[4];
+    uint64_t waitDeadlineNs;
     // The size of a window that does not resize, windowed.
     uint32_t fixedWidth;
     uint32_t fixedHeight;
+    // The window's size while it is windowed, once a pump found it the same
+    // twice, and whether a hidden one is to have it again as it shows.
+    uint32_t seenWidth;
+    uint32_t seenHeight;
+    uint32_t ownWidth;
+    uint32_t ownHeight;
+    bool restoresSize;
     // Whether the size bounds are lifted, as fullscreen needs.
     bool unbounded;
     // Whether the program chose its place, or it was hidden at one, so that

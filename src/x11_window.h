@@ -21,7 +21,8 @@ MWIN_NODISCARD bool mwinX11HandleWindowEvent(mwinX11Platform* platform,
                                              const xcb_generic_event_t* event);
 
 // Keeps the size bounds a window manager reads to windows that are not
-// fullscreen, and are not to be: called at each pump.
+// fullscreen, and are not to be, and the size of windowed ones: called at
+// each pump.
 void mwinX11KeepBounds(mwinX11Platform* platform);
 
 #endif // MAUL_WINDOW_SRC_X11_WINDOW_H

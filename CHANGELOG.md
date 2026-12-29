@@ -7,11 +7,16 @@ may change the API, the ABI and the behavior.
 
 ## [0.18.4](https://github.com/Rawframe-Project/maul-window/compare/v0.18.3...v0.18.4) (2026-12-29)
 
-
 ### Fixed
 
-* **win32:** show a window made hidden in the mode its def asked for ([#683](https://github.com/Rawframe-Project/maul-window/issues/683)) ([f259553](https://github.com/Rawframe-Project/maul-window/commit/f259553dd7b784f1060c1f15935bcbd0662ef455)), refs [#682](https://github.com/Rawframe-Project/maul-window/issues/682)
-* **win32:** tell a screen reader of a root that comes late ([#676](https://github.com/Rawframe-Project/maul-window/issues/676)) ([047061f](https://github.com/Rawframe-Project/maul-window/commit/047061f4c0f7cc2185af2269542957073d76a5b3)), refs [#663](https://github.com/Rawframe-Project/maul-window/issues/663)
+- Windows: a screen reader is told when the window's accessibility root is
+  set, changed or taken away while the window has the focus. Before, a
+  reader that had asked earlier stayed with the bare window until the user
+  left it and came back
+  ([#676](https://github.com/Rawframe-Project/maul-window/pull/676)).
+- Windows: a window made hidden with the mode maximized or minimized shows
+  in that mode. Before, it showed at its normal size
+  ([#683](https://github.com/Rawframe-Project/maul-window/pull/683)).
 
 ## [0.18.3](https://github.com/Rawframe-Project/maul-window/compare/v0.18.2...v0.18.3) (2026-12-28)
 

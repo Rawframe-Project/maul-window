@@ -7,6 +7,8 @@
 //   tells nothing;
 // - a UI Automation client asking tells the program once, and before a
 //   root gets Windows' own answer;
+// - a root set, changed or taken away is told as the focus on the window,
+//   while it has the focus, and the same root again is not;
 // - with a root, a UI Automation client on another thread reads the
 //   window's name from the provider;
 // - once the window is gone, UI Automation holds the provider no more.
@@ -17,6 +19,7 @@
 #include "maul-window/event.h"
 #include "maul-window/native.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -135,6 +138,31 @@ typedef struct Program
     bool done;
 } Program;
 
+// The focus events of the window's, and whether the test's own event came,
+// which follows all raised before it.
+static HWND s_told;
+static int s_focused;
+static bool s_marked;
+#define MARK 77
+
+static void CALLBACK OnEvent(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG object, LONG child,
+                             DWORD thread, DWORD time)
+{
+    (void)hook;
+    (void)thread;
+    (void)time;
+    bool ours = hwnd == s_told && object == OBJID_CLIENT;
+    s_focused += ours && event == EVENT_OBJECT_FOCUS;
+    s_marked |= ours && event == EVENT_OBJECT_NAMECHANGE && child == MARK;
+}
+
+static void Give(mwinContext* context, const Program* program, void* root)
+{
+    CHECK(mwinWindow_RequestAccessibilityRoot(context, program->window, root, nullptr) ==
+              mwin_success,
+          "a root again");
+}
+
 static int Outcome(mwinContext* context, Program* program)
 {
     mwinEvent event;
@@ -211,6 +239,13 @@ static void Next(mwinContext* context, Program* program, int outcome)
         CHECK(program->asked == 1 && none == 0,
               "a UI Automation client asking tells once, and gets no root before one");
         program->provider.hwnd = hwnd;
+        s_told = hwnd;
+        (void)SetFocus(hwnd);
+        CHECK(GetFocus() == hwnd, "the focus on the window");
+        CHECK(SetWinEventHook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_NAMECHANGE, nullptr, OnEvent,
+                              GetCurrentProcessId(), GetCurrentThreadId(),
+                              WINEVENT_OUTOFCONTEXT) != nullptr,
+              "a hook");
         CHECK(mwinWindow_RequestAccessibilityRoot(context, program->window,
                                                   &program->provider.iface,
                                                   &program->request) == mwin_success,
@@ -219,6 +254,20 @@ static void Next(mwinContext* context, Program* program, int outcome)
     else if (program->step == 1)
     {
         CHECK(outcome == mwin_outcomeDone, "the root taken");
+        // Told of the first root, of none and of the root after it, but not
+        // of the same root again, nor without the focus.
+        Give(context, program, &program->provider.iface);
+        Give(context, program, nullptr);
+        Give(context, program, &program->provider.iface);
+        (void)SetFocus(nullptr);
+        Give(context, program, nullptr);
+        Give(context, program, &program->provider.iface);
+        NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, hwnd, OBJID_CLIENT, MARK);
+    }
+    else if (program->step == 2)
+    {
+        (void)printf("%d focus events\n", s_focused);
+        CHECK(s_focused == 3, "each change of the root told while the window has the focus");
         program->client = CreateThread(nullptr, 0, Client, program, 0, nullptr);
         CHECK(program->client != nullptr, "a client");
     }
@@ -248,7 +297,8 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
 {
     Program* program = user;
     int outcome = program->done ? -1 : Outcome(context, program);
-    if (outcome >= 0 || (program->step == 2 && program->named != 0))
+    if (outcome >= 0 || (program->step == 2 && s_marked) ||
+        (program->step == 3 && program->named != 0))
     {
         Next(context, program, outcome);
     }

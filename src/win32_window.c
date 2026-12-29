@@ -966,9 +966,14 @@ static int CarryOut(mwinWin32Window* window, mwinWindow* core, uint32_t index)
 void mwinWin32Submit(mwinContext* context, uint32_t slot, uint32_t request)
 {
     mwinWin32Platform* platform = PlatformOf(context);
+    const void* root = context->windows[slot].accessibilityRoot;
     int outcome = CarryOut(&platform->windows[slot], &context->windows[slot], request);
     if (outcome >= 0)
     {
         mwinComplete(context, slot, request, (mwinOutcome)outcome);
+    }
+    if (context->windows[slot].accessibilityRoot != root)
+    {
+        mwinWin32TellObject(&platform->windows[slot]);
     }
 }

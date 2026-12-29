@@ -11,7 +11,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "37 1 * * *"
+    - cron: "22 16 * * *"
   workflow_dispatch:
 
 # A new push to a pull request cancels its running CI. Pushes to main share
@@ -36,7 +36,7 @@ env:
 jobs:
   # Whether anything beyond documentation changed; the builds skip when not.
   changes:
-    uses: Rawframe-Project/.github/.github/workflows/changes.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+    uses: Rawframe-Project/.github/.github/workflows/changes.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       pull-requests: read
 
@@ -52,12 +52,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Rawframe-Project/.github/.github/actions/docs-check@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+      - uses: Rawframe-Project/.github/.github/actions/docs-check@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
         with:
           exclude: protocols tools/gamepaddb tools/androidkeys
 
   zizmor:
-    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+    uses: Rawframe-Project/.github/.github/workflows/zizmor.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       contents: read
 
@@ -167,8 +167,8 @@ jobs:
           - { preset: linux-shared }
           - { preset: linux-minimal }
           - { preset: macos-clang, runner: macos-15 }
-          - { preset: windows-clang-cl, runner: windows-2025 }
-    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+          - { preset: windows-ninja, runner: windows-2025 }
+    uses: Rawframe-Project/.github/.github/workflows/cpp.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       contents: read
     with:
@@ -451,6 +451,11 @@ jobs:
           windows-*) args+=(-C Release) ;;
           esac
           tools/run_quarantine.sh "out/$PRESET" "${args[@]}"
+      # The one cell that builds through Visual Studio's generator, as users
+      # do: the build job takes Ninja.
+      - name: The package tests with Visual Studio's generator
+        if: matrix.preset == 'windows-clang-cl'
+        run: ctest --preset "$PRESET" -L '^package$'
       - name: Test logs
         # A failed step's, and a quarantined test's that failed.
         if: failure() || steps.quarantine.outputs.failed == 'true'
@@ -943,7 +948,7 @@ jobs:
   prune-caches:
     needs: [checks, build, fuzz, fuzz-nightly, ios-simulator, android-emulator, web-wasi]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@97b2dd6af3fda3b01c3f151b77f942bcfd5f54da # v0.0.80
+    uses: Rawframe-Project/.github/.github/workflows/cache-prune.yml@00f704173ae565f693f25f7c7fcdf646c75d0cc4 # v0.0.81
     permissions:
       actions: write
 

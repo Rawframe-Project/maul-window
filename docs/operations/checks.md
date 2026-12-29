@@ -29,7 +29,7 @@ A test never sleeps, reads the wall clock, tries again or skips without saying w
 
 ## In CI
 
-`.github/workflows/ci.yml` runs on every pull request, every push to `main` and every night. The Linux jobs run in the organization's CI image, pinned by digest, and install nothing. The ruleset requires only its `required` job, which passes when every other job passed or was skipped, and the title check.
+`.github/workflows/ci.yml` runs on every pull request, every push to `main` and every night. The Linux jobs run in the organization's CI image, pinned by digest, and install nothing but `x11-managers` its window managers. The ruleset requires only its `required` job, which passes when every other job passed or was skipped, and the title check.
 
 | Job | What it guards |
 |---|---|
@@ -47,6 +47,7 @@ A test never sleeps, reads the wall clock, tries again or skips without saying w
 | `web-emscripten` | The web backend built by Emscripten, its tests in headless Chrome through puppeteer, and what the backend adds to a program's size. |
 | `gamepads` | Every night: the virtual gamepad tests, in the CI image run by `docker` with the runner's `/dev/uinput` passed in. A skipped test fails it. |
 | `prune-caches` | On `main` only, after every job that saves a cache: the organization's `cache-prune.yml` deletes the cache entries a newer save of the same key replaced ([caches](#caches)). |
+| `x11-managers` | Every night: `x11_hidden_mode` under openbox, xfwm4, metacity and icewm, each on an Xvfb of its own, through `tools/run_x11_managers.sh`. Not part of the required check. |
 | `quarantine` | Every night: the quarantined tests of `linux-clang-20-asan` (the virtual pads aside), `macos-clang` and `windows-clang-cl` through `tools/run_quarantine.sh`, with the test presets' timeout. Its Windows cell is the one that builds through Visual Studio's generator, as users do, and runs the package tests with it. |
 
 Every job that compiles on a pull request restores a ccache of its own, as `cpp.yml` does for its cells, and only `main` saves one, so a pull request reads the latest `main` cache and never writes. The CI image carries ccache; `android-emulator` and `ios-simulator` take a pinned release binary checked against its hash. `web-emscripten` has none: its build time is linking (`wasm-opt` on each test), which ccache does not cache. Each build prints ccache's hits and misses. `android-emulator` also restores its pinned NDK, which the runner image does not carry, from a cache keyed by the NDK's version: the SDK manager installs it only on a miss, and only `main` saves it.

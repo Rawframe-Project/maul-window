@@ -112,10 +112,29 @@ typedef struct mwinX11Window
     // -1, until its deadline.
     int32_t modeRequest;
     uint64_t modeDeadlineNs;
-    // Whether the program keeps it hidden, ICCCM's withdrawn, and the
-    // mode it then shows in.
+    // Whether the program keeps it hidden, ICCCM's withdrawn, and the mode
+    // it then shows in, which it keeps until the window manager took the
+    // window (unsettled) and says itself.
     bool withdrawn;
+    bool unsettled;
     mwinWindowMode hiddenMode;
+    // Whether a window manager has been given the window and not let go of
+    // it yet. Hidden before the window manager took it, or shown before it
+    // let go, the window waits for that, until the deadline.
+    bool managed;
+    // Whether WM_STATE said so since the window was last mapped.
+    bool held;
+    bool hideWaits;
+    bool showWaits;
+    uint64_t waitDeadlineNs;
+    // Whether always on top was asked for, or no longer, before the window
+    // manager took the window.
+    bool aboveWaits;
+    // The size of a window that does not resize, windowed.
+    uint32_t fixedWidth;
+    uint32_t fixedHeight;
+    // Whether the size bounds are lifted, as fullscreen needs.
+    bool unbounded;
     // Whether the program chose its place, or it was hidden at one, so that
     // the window manager looks for none as it maps the window.
     bool placed;

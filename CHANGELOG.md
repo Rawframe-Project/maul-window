@@ -5,6 +5,19 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.18.4](https://github.com/Rawframe-Project/maul-window/compare/v0.18.3...v0.18.4) (2026-12-29)
+
+### Fixed
+
+- Windows: a screen reader is told when the window's accessibility root is
+  set, changed or taken away while the window has the focus. Before, a
+  reader that had asked earlier stayed with the bare window until the user
+  left it and came back
+  ([#676](https://github.com/Rawframe-Project/maul-window/pull/676)).
+- Windows: a window made hidden with the mode maximized or minimized shows
+  in that mode. Before, it showed at its normal size
+  ([#683](https://github.com/Rawframe-Project/maul-window/pull/683)).
+
 ## [0.18.3](https://github.com/Rawframe-Project/maul-window/compare/v0.18.2...v0.18.3) (2026-12-28)
 
 ### Fixed

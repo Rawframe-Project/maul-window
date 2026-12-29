@@ -168,6 +168,10 @@ typedef struct Server
     int32_t repeatDelay;
     uint32_t serial;
     bool configured;
+    // Holds the first configure back until the client asked to be
+    // maximized, and says so in it, as a compositor does that gathers what a
+    // client asks before it answers.
+    bool gathers;
     // The xdg-shell global, which a test with a shell of its own
     // replaces, and a test's hook on every surface commit, or null.
     struct wl_global* shellGlobal;
@@ -305,6 +309,21 @@ static inline void ServerNoRequest(struct wl_client* client, struct wl_resource*
     (void)resource;
 }
 
+static inline void ServerFirstConfigure(Server* server, bool maximized)
+{
+    server->configured = true;
+    struct wl_array states;
+    wl_array_init(&states);
+    *(uint32_t*)wl_array_add(&states, sizeof(uint32_t)) = XDG_TOPLEVEL_STATE_ACTIVATED;
+    if (maximized)
+    {
+        *(uint32_t*)wl_array_add(&states, sizeof(uint32_t)) = XDG_TOPLEVEL_STATE_MAXIMIZED;
+    }
+    xdg_toplevel_send_configure(server->toplevel, 0, 0, &states);
+    wl_array_release(&states);
+    xdg_surface_send_configure(server->xdgSurface, ++server->serial);
+}
+
 // The first commit of a toplevel is answered with its first configure.
 static inline void ServerCommit(struct wl_client* client, struct wl_resource* resource)
 {
@@ -314,18 +333,12 @@ static inline void ServerCommit(struct wl_client* client, struct wl_resource* re
     {
         server->commit(resource);
     }
-    if (server->toplevel == nullptr || server->configured || resource != server->surface)
+    if (server->toplevel == nullptr || server->configured || resource != server->surface ||
+        server->gathers)
     {
         return;
     }
-    server->configured = true;
-    struct wl_array states;
-    wl_array_init(&states);
-    uint32_t* state = wl_array_add(&states, sizeof(uint32_t));
-    *state = XDG_TOPLEVEL_STATE_ACTIVATED;
-    xdg_toplevel_send_configure(server->toplevel, 0, 0, &states);
-    wl_array_release(&states);
-    xdg_surface_send_configure(server->xdgSurface, ++server->serial);
+    ServerFirstConfigure(server, false);
 }
 
 static const struct wl_surface_interface s_serverSurface = {
@@ -405,6 +418,10 @@ static inline void ServerMaximize(struct wl_client* client, struct wl_resource* 
     (void)client;
     Server* server = wl_resource_get_user_data(resource);
     server->shell.maximizes += 1;
+    if (server->gathers && !server->configured)
+    {
+        ServerFirstConfigure(server, true);
+    }
 }
 
 static inline void ServerMaxSize(struct wl_client* client, struct wl_resource* resource,

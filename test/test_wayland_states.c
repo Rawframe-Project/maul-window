@@ -25,7 +25,10 @@
 //   nothing, and a valid one after them resizes the window;
 // - a preferred buffer scale of the largest a compositor can say is
 //   told as the window's scale, its frame left undrawn rather than
-//   overflowing.
+//   overflowing;
+// - what is asked in the frame that makes the window: a maximized mode the
+//   first configure grants is done by it, minimized is denied, and a size
+//   is the one the window is made with.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
 #include "test_harness.h"
@@ -374,6 +377,101 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     return program->phase == phaseDone ? mwin_frameStop : mwin_frameContinue;
 }
 
+// What a program asks for as it makes its window, before the first
+// configure, and how it ends.
+typedef enum EarlyAsk
+{
+    earlyMaximized,
+    earlyMinimized,
+    earlySize,
+    earlyCount,
+} EarlyAsk;
+
+typedef struct Early
+{
+    uint64_t startNs;
+    EarlyAsk ask;
+    mwinWindowId window;
+    mwinRequestId request;
+    int outcome;
+    mwinWindowState state;
+} Early;
+
+static mwinResult EarlyInit(mwinContext* context, void* user)
+{
+    Early* early = user;
+    early->startNs = NowNs();
+    mwinWindowDef def = mwinDefaultWindowDef();
+    mwinResult made = mwinCreateWindow(context, &def, &early->window, nullptr);
+    if (made != mwin_success)
+    {
+        return made;
+    }
+    return early->ask == earlySize
+               ? mwinWindow_RequestSize(context, early->window, (mwinSize){333.0f, 222.0f},
+                                        &early->request)
+               : mwinWindow_RequestMode(context, early->window,
+                                        early->ask == earlyMaximized ? mwin_modeMaximized
+                                                                     : mwin_modeMinimized,
+                                        &early->request);
+}
+
+static mwinFrameResult EarlyFrame(mwinContext* context, void* user)
+{
+    Early* early = user;
+    mwinEvent event;
+    while (mwinContext_NextEvent(context, &event) == mwin_success)
+    {
+        if (event.kind == mwin_eventRequestCompleted &&
+            event.data.completion.request.index1 == early->request.index1 &&
+            event.data.completion.request.generation == early->request.generation)
+        {
+            early->outcome = (int)event.data.completion.outcome;
+        }
+    }
+    (void)!mwinWindow_GetState(context, early->window, &early->state);
+    struct timespec pause = {0, 500000};
+    // hygiene: yields between frames; the wait ends on a report, within the deadline
+    (void)nanosleep(&pause, nullptr);
+    bool over = early->outcome >= 0 && early->state.created;
+    return over || NowNs() - early->startNs > DEADLINE_NS ? mwin_frameStop : mwin_frameContinue;
+}
+
+static void CheckEarly(Server* server, EarlyAsk ask)
+{
+    pthread_mutex_lock(&server->lock);
+    server->gathers = ask == earlyMaximized;
+    server->configured = false;
+    pthread_mutex_unlock(&server->lock);
+    Early early = {.ask = ask, .outcome = -1};
+    mwinAppDef def = mwinDefaultAppDef();
+    def.init = EarlyInit;
+    def.frame = EarlyFrame;
+    def.user = &early;
+    bool ran = mwinRun(&def) == mwin_success && early.state.created;
+    if (ask == earlyMaximized)
+    {
+        CHECK(ran && early.outcome == mwin_outcomeDone && early.state.mode == mwin_modeMaximized,
+              "a mode asked for as the window is made is done by the first configure");
+    }
+    else if (ask == earlyMinimized)
+    {
+        CHECK(ran && early.outcome == mwin_outcomeDenied && early.state.mode == mwin_modeWindowed,
+              "minimizing a window that does not show yet is denied");
+    }
+    else
+    {
+        CHECK(ran && early.outcome == mwin_outcomeDone && early.state.size.width == 333.0f &&
+                  early.state.size.height == 222.0f,
+              "a window is made with the size asked for as it is made");
+    }
+    pthread_mutex_lock(&server->lock);
+    server->gathers = false;
+    server->configured = false;
+    server->shell.maximizes = 0;
+    pthread_mutex_unlock(&server->lock);
+}
+
 int main(void)
 {
     const char* runtime = getenv("XDG_RUNTIME_DIR");
@@ -395,6 +493,10 @@ int main(void)
     // The data server writes as another client would: a read the program
     // dropped costs that writer EPIPE, and the checks say what went wrong.
     (void)signal(SIGPIPE, SIG_IGN);
+    for (EarlyAsk ask = 0; ask < earlyCount; ask++)
+    {
+        CheckEarly(&server, ask);
+    }
     static Program program;
     program = (Program){.server = &server, .data = &data};
     mwinAppDef def = mwinDefaultAppDef();

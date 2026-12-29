@@ -452,7 +452,9 @@ jobs:
           esac
           tools/run_quarantine.sh "out/$PRESET" "${args[@]}"
       # The one cell that builds through Visual Studio's generator, as users
-      # do: the build job takes Ninja.
+      # do, so the step is for windows-clang-cl alone: the build job takes
+      # Ninja, and the package tests install the library and configure
+      # programs that use it with the generator of their own build.
       - name: The package tests with Visual Studio's generator
         if: matrix.preset == 'windows-clang-cl'
         run: ctest --preset "$PRESET" -L '^package$'

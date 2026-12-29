@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Windows made hidden with a mode, read back from Windows: each stays
-// hidden, shows maximized or minimized as its def asked, and so again once
-// hidden and shown. A mode asked for before the first showing is the one
-// it has from then on.
+// Windows made hidden with a mode, or asked for one while they are hidden,
+// read back from Windows and from the program's own state: each has the
+// mode and stays hidden, is maximized, minimized, windowed or over the
+// whole monitor once it shows, and so again once hidden and shown. Asked
+// for another mode after that, hidden again, it shows in that one, and
+// windowed is where and as large as it was made. The same for windows made
+// visible, which are told to be shown in every mode.
 
 #include "test_harness.h"
 
@@ -19,31 +22,57 @@
 
 #define DEADLINE_MS 20000u
 
-// A window's def mode, whether another mode is asked for while it is
-// hidden, and what it then is.
+// A window's def mode, the mode asked for while it is hidden (-1 for none),
+// and the one it is to show in.
 typedef struct Case
 {
     mwinWindowMode mode;
-    bool restored;
+    int asked;
     mwinWindowMode shown;
     const char* what;
+    // Made visible, and the mode asked for as it is hidden again at last.
+    bool visible;
+    mwinWindowMode last;
 } Case;
 
 static const Case s_cases[] = {
-    {mwin_modeMaximized, false, mwin_modeMaximized, "made maximized"},
-    {mwin_modeMinimized, false, mwin_modeMinimized, "made minimized"},
-    {mwin_modeWindowed, false, mwin_modeWindowed, "made windowed"},
-    {mwin_modeMaximized, true, mwin_modeWindowed, "made maximized, then asked to be windowed"},
+    {mwin_modeMaximized, -1, mwin_modeMaximized, "made maximized", false, mwin_modeWindowed},
+    {mwin_modeMinimized, -1, mwin_modeMinimized, "made minimized", false, mwin_modeWindowed},
+    {mwin_modeWindowed, -1, mwin_modeWindowed, "made windowed", false, mwin_modeWindowed},
+    {mwin_modeBorderlessFullscreen, -1, mwin_modeBorderlessFullscreen, "made fullscreen", false,
+     mwin_modeWindowed},
+    {mwin_modeMaximized, mwin_modeWindowed, mwin_modeWindowed, "maximized, asked windowed", false,
+     mwin_modeWindowed},
+    {mwin_modeWindowed, mwin_modeMaximized, mwin_modeMaximized, "windowed, asked maximized", false,
+     mwin_modeWindowed},
+    {mwin_modeWindowed, mwin_modeMinimized, mwin_modeMinimized, "windowed, asked minimized", false,
+     mwin_modeWindowed},
+    {mwin_modeWindowed, mwin_modeBorderlessFullscreen, mwin_modeBorderlessFullscreen,
+     "windowed, asked fullscreen", false, mwin_modeWindowed},
+    {mwin_modeBorderlessFullscreen, mwin_modeWindowed, mwin_modeWindowed,
+     "fullscreen, asked windowed", false, mwin_modeWindowed},
+    {mwin_modeBorderlessFullscreen, mwin_modeMaximized, mwin_modeMaximized,
+     "fullscreen, asked maximized", false, mwin_modeWindowed},
+    {mwin_modeMinimized, -1, mwin_modeMinimized, "minimized, at last fullscreen", false,
+     mwin_modeBorderlessFullscreen},
+    {mwin_modeWindowed, -1, mwin_modeWindowed, "visible", true, mwin_modeMaximized},
+    {mwin_modeMaximized, -1, mwin_modeMaximized, "visible, maximized", true, mwin_modeMinimized},
+    {mwin_modeMinimized, -1, mwin_modeMinimized, "visible, minimized", true, mwin_modeMaximized},
+    {mwin_modeBorderlessFullscreen, -1, mwin_modeBorderlessFullscreen, "visible, fullscreen", true,
+     mwin_modeMinimized},
 };
 #define CASE_COUNT (sizeof(s_cases) / sizeof(s_cases[0]))
 
 typedef enum Phase
 {
     phaseCreated,
-    phaseRestored,
+    phaseAsked,
     phaseShown,
     phaseHidden,
     phaseShownAgain,
+    phaseHiddenAgain,
+    phaseLast,
+    phaseLastShown,
 } Phase;
 
 typedef struct Program
@@ -53,13 +82,20 @@ typedef struct Program
     Phase phase;
     mwinWindowId window;
     mwinRequestId request;
+    // The window's rectangle as it was made, windowed.
+    RECT made;
 } Program;
 
 static mwinWindowMode ModeOf(HWND hwnd)
 {
-    return IsIconic(hwnd)   ? mwin_modeMinimized
-           : IsZoomed(hwnd) ? mwin_modeMaximized
-                            : mwin_modeWindowed;
+    MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+    RECT rect;
+    GetWindowRect(hwnd, &rect);
+    GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+    return IsIconic(hwnd)                         ? mwin_modeMinimized
+           : IsZoomed(hwnd)                       ? mwin_modeMaximized
+           : EqualRect(&rect, &monitor.rcMonitor) ? mwin_modeBorderlessFullscreen
+                                                  : mwin_modeWindowed;
 }
 
 static mwinResult Create(mwinContext* context, Program* program)
@@ -67,22 +103,33 @@ static mwinResult Create(mwinContext* context, Program* program)
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){320.0f, 200.0f};
     def.mode = s_cases[program->at].mode;
-    def.visible = false;
-    program->phase = phaseCreated;
+    def.visible = s_cases[program->at].visible;
+    program->phase = def.visible ? phaseShown : phaseCreated;
     return mwinCreateWindow(context, &def, &program->window, &program->request);
 }
 
-static void AskVisible(mwinContext* context, Program* program, bool visible)
+static void Ask(mwinResult asked, Program* program, Phase next)
 {
-    CHECK(mwinWindow_RequestVisible(context, program->window, visible, &program->request) ==
-              mwin_success,
-          "the visibility asked for");
+    CHECK(asked == mwin_success, "asked for");
+    program->phase = next;
 }
 
-static void CheckShown(HWND hwnd, const Case* window)
+// The window hidden or shown, in a mode by the program's state, and by
+// Windows once it shows.
+static void Check(mwinContext* context, const Program* program, HWND hwnd, bool shown,
+                  mwinWindowMode mode)
 {
-    (void)printf("%s: shown %d, mode %d\n", window->what, IsWindowVisible(hwnd), (int)ModeOf(hwnd));
-    CHECK(IsWindowVisible(hwnd) && ModeOf(hwnd) == window->shown, window->what);
+    static const char* const phases[] = {"made",  "asked",        "shown", "hidden",
+                                         "again", "hidden again", "last",  "last shown"};
+    mwinWindowState state;
+    CHECK(mwinWindow_GetState(context, program->window, &state) == mwin_success, "its state");
+    bool visible = IsWindowVisible(hwnd) != 0;
+    bool right = visible == shown && state.visible == shown && state.mode == mode &&
+                 (!shown || ModeOf(hwnd) == mode);
+    (void)printf("%s: %s, %s: shown %d, mode %d, by Windows %d\n", right ? "ok" : "WRONG",
+                 s_cases[program->at].what, phases[program->phase], visible, (int)state.mode,
+                 (int)ModeOf(hwnd));
+    CHECK(right, s_cases[program->at].what);
 }
 
 static void Advance(mwinContext* context, Program* program)
@@ -92,37 +139,50 @@ static void Advance(mwinContext* context, Program* program)
           "the window's handle");
     HWND hwnd = (HWND)handles.handles.win32.hwnd;
     const Case* window = &s_cases[program->at];
+    mwinWindowId id = program->window;
+    mwinRequestId* request = &program->request;
     switch (program->phase)
     {
     case phaseCreated:
-        CHECK(!IsWindowVisible(hwnd), "made hidden");
-        if (window->restored)
+        Check(context, program, hwnd, false, window->mode);
+        GetWindowRect(hwnd, &program->made);
+        if (window->asked >= 0)
         {
-            CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeWindowed,
-                                         &program->request) == mwin_success,
-                  "a mode asked for");
-            program->phase = phaseRestored;
-            return;
+            Ask(mwinWindow_RequestMode(context, id, (mwinWindowMode)window->asked, request),
+                program, phaseAsked);
+            break;
         }
-        AskVisible(context, program, true);
-        program->phase = phaseShown;
+        Ask(mwinWindow_RequestVisible(context, id, true, request), program, phaseShown);
         break;
-    case phaseRestored:
-        AskVisible(context, program, true);
-        program->phase = phaseShown;
+    case phaseAsked:
+    case phaseHidden:
+        Check(context, program, hwnd, false, window->shown);
+        Ask(mwinWindow_RequestVisible(context, id, true, request), program,
+            program->phase == phaseAsked ? phaseShown : phaseShownAgain);
         break;
     case phaseShown:
-        CheckShown(hwnd, window);
-        AskVisible(context, program, false);
-        program->phase = phaseHidden;
+    case phaseShownAgain:
+        Check(context, program, hwnd, true, window->shown);
+        Ask(mwinWindow_RequestVisible(context, id, false, request), program,
+            program->phase == phaseShown ? phaseHidden : phaseHiddenAgain);
         break;
-    case phaseHidden:
-        CHECK(!IsWindowVisible(hwnd), "hidden again");
-        AskVisible(context, program, true);
-        program->phase = phaseShownAgain;
+    case phaseHiddenAgain:
+        Check(context, program, hwnd, false, window->shown);
+        Ask(mwinWindow_RequestMode(context, id, window->last, request), program, phaseLast);
+        break;
+    case phaseLast:
+        Check(context, program, hwnd, false, window->last);
+        Ask(mwinWindow_RequestVisible(context, id, true, request), program, phaseLastShown);
         break;
     default:
-        CheckShown(hwnd, window);
+    {
+        Check(context, program, hwnd, true, window->last);
+        RECT rect;
+        GetWindowRect(hwnd, &rect);
+        // One made fullscreen was read as that, one made visible not at all.
+        CHECK(window->mode == mwin_modeBorderlessFullscreen || window->visible ||
+                  window->last != mwin_modeWindowed || EqualRect(&rect, &program->made),
+              "windowed, where and as large as it was made");
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "destroy");
         program->at += 1;
         if (program->at < CASE_COUNT)
@@ -130,6 +190,7 @@ static void Advance(mwinContext* context, Program* program)
             CHECK(Create(context, program) == mwin_success, "the next window");
         }
         break;
+    }
     }
 }
 

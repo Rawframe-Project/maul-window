@@ -112,6 +112,13 @@ typedef struct mwinX11Window
     // -1, until its deadline.
     int32_t modeRequest;
     uint64_t modeDeadlineNs;
+    // Whether the program keeps it hidden, ICCCM's withdrawn, and the
+    // mode it then shows in.
+    bool withdrawn;
+    mwinWindowMode hiddenMode;
+    // Whether the program chose its place, or it was hidden at one, so that
+    // the window manager looks for none as it maps the window.
+    bool placed;
     // The cursor the program asked for over the window: a shape, or a
     // cursor made from images when cursorImage is live; and
     // whether the pointer is grabbed to keep it inside.

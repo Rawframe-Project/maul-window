@@ -18,6 +18,7 @@
 #include "x11_cursor.h"
 #include "x11_drop.h"
 #include "x11_input.h"
+#include "x11_mode.h"
 #include "x11_output.h"
 #include "x11_reply.h"
 #include "x11_resources.h"

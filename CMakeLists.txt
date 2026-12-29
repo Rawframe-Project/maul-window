@@ -469,6 +469,10 @@ if(MAUL_WINDOW_BUILD_TESTS)
         maul_add_test(x11_hints POSIX)
         target_compile_definitions(test_x11_hints PRIVATE _POSIX_C_SOURCE=200809L)
         target_link_libraries(test_x11_hints PRIVATE PkgConfig::MWIN_TEST_XCB)
+        # The mode of a hidden window, given by a window manager.
+        maul_add_test(x11_hidden_mode POSIX)
+        target_compile_definitions(test_x11_hidden_mode PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(test_x11_hidden_mode PRIVATE PkgConfig::MWIN_TEST_XCB)
         # Occlusion by a window of the test's own connection.
         maul_add_test(x11_visibility POSIX)
         target_compile_definitions(test_x11_visibility PRIVATE _POSIX_C_SOURCE=200809L)
@@ -517,14 +521,14 @@ if(MAUL_WINDOW_BUILD_TESTS)
         set_tests_properties(x11 x11_input x11_clipboard x11_clipboard_data
                              x11_clipboard_limits x11_clipboard_readers x11_hints x11_icon
                              x11_drop x11_owned x11_chrome x11_monitor x11_monitor_facts
-                             x11_fullscreen x11_visibility PROPERTIES
+                             x11_fullscreen x11_visibility x11_hidden_mode PROPERTIES
                              # hygiene: exit 77 is a missing platform, and CI fails any skipped test
                              SKIP_RETURN_CODE 77
                              RESOURCE_LOCK x11-focus)
         mwin_display_tests(x11 x11_input x11_message_box x11_clipboard x11_clipboard_data
                            x11_clipboard_limits x11_clipboard_readers x11_hints x11_icon x11_drop
                            x11_owned x11_chrome x11_monitor x11_monitor_facts x11_fullscreen
-                           x11_visibility)
+                           x11_visibility x11_hidden_mode)
     endif()
     if(MAUL_WINDOW_WAYLAND OR MAUL_WINDOW_X11)
         # Stand-ins for zenity and kdialog on PATH.

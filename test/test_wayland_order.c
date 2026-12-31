@@ -5,9 +5,12 @@
 // shell of the test's own on the compositor of wayland_server.h. It reads
 // at once what comes and answers late, in any way, one configure for all
 // that was asked by then, as compositors do; a round's way says whether it
-// answers a mode the window has already, and whether it gives back the size
-// from before a window filled the screen or leaves it to the client. What
-// was asked last is what holds, by the shell and by the windows' state.
+// answers a mode the window has already, whether it gives back the size from
+// before a window filled the screen or leaves it to the client, and whether
+// it says something else once it has read a request for a mode and grants it
+// after. The user has the shell change a window, or minimizes it by the
+// button of its frame. What was asked last is what holds, by the shell and
+// by the windows' state.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
 #include "any_order.h"
@@ -17,6 +20,19 @@
 #define ROLES         16
 #define SCREEN_WIDTH  1280
 #define SCREEN_HEIGHT 800
+// The frame's buttons are the second part a window makes of it, and minimize
+// is the first of them.
+#define BUTTONS_PART 1
+#define MINIMIZE_AT  10.0
+#define LEFT_BUTTON  0x110u
+
+// A round's way.
+enum
+{
+    wayAnswersSame = 1,
+    wayLeavesSize = 2,
+    wayGrantsLater = 4,
+};
 
 // A toplevel: what the client asked of it, and what it is owed.
 typedef struct Role
@@ -32,6 +48,12 @@ typedef struct Role
     bool configured;
     // A configure is due.
     bool due;
+    // What was asked for last, to be granted once that configure was sent,
+    // and whether it brings a minimized window back.
+    bool grants;
+    bool lifts;
+    bool asksMaximized;
+    bool asksFullscreen;
     int32_t geometry[4];
     // The size it had windowed, and whether it filled the screen as it was
     // configured last.
@@ -73,10 +95,16 @@ static Role* Named(char name)
 static void ToplevelGone(struct wl_resource* resource)
 {
     Role* role = RoleOf(resource);
-    if (role != nullptr)
+    if (role == nullptr)
     {
-        *role = (Role){0};
+        return;
     }
+    for (int i = 0; i < SERVER_PARTS; i++)
+    {
+        bool its = s_server.parts[i].parent == role->surface;
+        s_server.parts[i].parent = its ? nullptr : s_server.parts[i].parent;
+    }
+    *role = (Role){0};
 }
 
 static void SetTitle(struct wl_client* client, struct wl_resource* resource, const char* title)
@@ -85,47 +113,71 @@ static void SetTitle(struct wl_client* client, struct wl_resource* resource, con
     RoleOf(resource)->name = title[0];
 }
 
-// Takes a state asked for; one the window has is answered in some rounds
-// only. Any but minimizing brings a minimized window back.
-static void Take(struct wl_resource* resource, bool* state, bool wanted)
+// Gives a window what was asked for last. A state it has is answered in some
+// rounds only.
+static void Grant(Role* role)
+{
+    bool changes = role->maximized != role->asksMaximized ||
+                   role->fullscreen != role->asksFullscreen || (role->lifts && role->minimized);
+    role->maximized = role->asksMaximized;
+    role->fullscreen = role->asksFullscreen;
+    role->minimized = role->minimized && !role->lifts;
+    role->due = role->due || changes || (s_way & wayAnswersSame) != 0;
+    role->grants = false;
+    role->lifts = false;
+}
+
+// Takes a state asked for, which brings a minimized window back: at once, or
+// after a configure that knows nothing of it.
+static void Take(struct wl_resource* resource, bool fullscreen, bool wanted)
 {
     Role* role = RoleOf(resource);
     s_heard += 1;
-    bool changes = *state != wanted || role->minimized;
-    *state = wanted;
-    role->minimized = state == &role->minimized && wanted;
-    role->due = role->due || changes || (s_way & 1) != 0;
+    role->asksFullscreen = fullscreen ? wanted : role->asksFullscreen;
+    role->asksMaximized = fullscreen ? role->asksMaximized : wanted;
+    role->lifts = true;
+    role->grants = role->configured && (s_way & wayGrantsLater) != 0;
+    if (role->grants)
+    {
+        role->due = true;
+        return;
+    }
+    Grant(role);
 }
 
 static void Maximize(struct wl_client* client, struct wl_resource* resource)
 {
     (void)client;
-    Take(resource, &RoleOf(resource)->maximized, true);
+    Take(resource, false, true);
 }
 
 static void Unmaximize(struct wl_client* client, struct wl_resource* resource)
 {
     (void)client;
-    Take(resource, &RoleOf(resource)->maximized, false);
+    Take(resource, false, false);
 }
 
 static void Fill(struct wl_client* client, struct wl_resource* resource, struct wl_resource* output)
 {
     (void)client;
     (void)output;
-    Take(resource, &RoleOf(resource)->fullscreen, true);
+    Take(resource, true, true);
 }
 
 static void Unfill(struct wl_client* client, struct wl_resource* resource)
 {
     (void)client;
-    Take(resource, &RoleOf(resource)->fullscreen, false);
+    Take(resource, true, false);
 }
 
 static void Minimize(struct wl_client* client, struct wl_resource* resource)
 {
     (void)client;
-    Take(resource, &RoleOf(resource)->minimized, true);
+    Role* role = RoleOf(resource);
+    s_heard += 1;
+    role->due = role->due || !role->minimized || (s_way & wayAnswersSame) != 0;
+    role->minimized = true;
+    role->lifts = false;
 }
 
 static void NoSeatRequest(struct wl_client* client, struct wl_resource* resource,
@@ -266,7 +318,7 @@ static void Configure(Role* role)
         }
     }
     bool fills = role->maximized || role->fullscreen;
-    bool back = role->filled && !fills && (s_way & 2) == 0;
+    bool back = role->filled && !fills && (s_way & wayLeavesSize) == 0;
     int32_t width = fills ? SCREEN_WIDTH : (back ? role->own[0] : 0);
     int32_t height = fills ? SCREEN_HEIGHT : (back ? role->own[1] : 0);
     xdg_toplevel_send_configure(role->toplevel, width, height, &states);
@@ -299,10 +351,19 @@ static int Serve(Order* order, int most)
     int did = 0;
     for (int i = 0; i < ROLES && did < most; i++)
     {
-        if (s_roles[i].due && s_roles[i].toplevel != nullptr)
+        Role* role = &s_roles[i];
+        if (role->toplevel == nullptr || !(role->due || role->grants))
         {
-            Configure(&s_roles[i]);
-            did += 1;
+            continue;
+        }
+        did += 1;
+        if (!role->due)
+        {
+            Grant(role);
+        }
+        if (role->due)
+        {
+            Configure(role);
         }
     }
     wl_display_flush_clients(s_server.display);
@@ -346,7 +407,7 @@ static const char* WrongSize(const Wanted* wanted, const Role* role, const mwinW
     mwinSize size = wanted->size >= 0 ? s_sizes[wanted->size] : s_madeSize;
     // A shell may give back another than the last, one that leaves it to the
     // window may not have it.
-    bool own = wanted->plain || (state->mode == mwin_modeWindowed && (s_way & 2) != 0);
+    bool own = wanted->plain || (state->mode == mwin_modeWindowed && (s_way & wayLeavesSize) != 0);
     return !own || (size.width == width && size.height == height)
                ? nullptr
                : "it has not the size asked for last";
@@ -392,31 +453,76 @@ static void Tell(Order* order, mwinContext* context, int index)
 }
 
 // Wayland places no window, gives none the keyboard without xdg-activation
-// and hides none that shows; a window is minimized only once it shows and
-// sized only while it is windowed.
-static bool Allows(Order* order, const Asked* asked, mwinOutcome outcome)
+// and hides none that shows, though one that is not made yet is made hidden;
+// a window is minimized only once it shows and sized only while it is
+// windowed.
+static bool Allows(Order* order, mwinContext* context, const Asked* asked, mwinOutcome outcome)
 {
     Wanted* wanted = &order->wanted[asked->window];
+    mwinWindowState state = {0};
     switch (asked->kind)
     {
+    case stepHide:
+        return outcome == mwin_outcomeUnsupported &&
+               (asked->gone || (mwinWindow_GetState(context, order->windows[asked->window],
+                                                    &state) == mwin_success &&
+                                state.created));
     case stepPlace:
     case stepFocus:
-    case stepHide:
     case stepStyle:
         return outcome == mwin_outcomeUnsupported;
     case stepSize:
-        return outcome == mwin_outcomeDenied;
+        return outcome == mwin_outcomeDenied && (asked->gone || !wanted->plain);
     case stepMode:
+        if (outcome == mwin_outcomeDenied && asked->value % 4 != mwin_modeMinimized)
+        {
+            // It is granted after all, later.
+            return (s_way & wayGrantsLater) != 0;
+        }
         // What was asked before it holds, or was refused as well.
         wanted->anyMode = true;
-        return outcome == mwin_outcomeDenied && asked->value % 4 == mwin_modeMinimized;
+        return outcome == mwin_outcomeDenied;
     default:
         return false;
     }
 }
 
-// The user has the shell give a window a mode, one it has configured. That
-// it minimized one no shell can tell, so the user does not.
+// Clicks the minimize button of the frame of a window: false where it shows
+// none.
+static bool ClickMinimize(const Role* role)
+{
+    struct wl_resource* pointer = s_server.pointer;
+    struct wl_resource* buttons = nullptr;
+    int part = 0;
+    for (int i = 0; i < s_server.shell.parts; i++)
+    {
+        if (s_server.parts[i].parent == role->surface)
+        {
+            buttons = part == BUTTONS_PART ? s_server.parts[i].surface : buttons;
+            part += 1;
+        }
+    }
+    if (pointer == nullptr || buttons == nullptr || role->minimized || role->fullscreen)
+    {
+        return false;
+    }
+    wl_pointer_send_enter(pointer, ++s_server.serial, buttons, wl_fixed_from_double(MINIMIZE_AT),
+                          wl_fixed_from_double(MINIMIZE_AT));
+    wl_pointer_send_frame(pointer);
+    wl_pointer_send_button(pointer, ++s_server.serial, 1000, LEFT_BUTTON,
+                           WL_POINTER_BUTTON_STATE_PRESSED);
+    wl_pointer_send_frame(pointer);
+    wl_pointer_send_button(pointer, ++s_server.serial, 1010, LEFT_BUTTON,
+                           WL_POINTER_BUTTON_STATE_RELEASED);
+    wl_pointer_send_frame(pointer);
+    wl_pointer_send_leave(pointer, ++s_server.serial, buttons);
+    wl_pointer_send_frame(pointer);
+    wl_display_flush_clients(s_server.display);
+    return true;
+}
+
+// The user has the shell give a window a mode, one it has configured, or
+// minimizes it by its frame: that the shell did so it can tell no window.
 static bool GiveMode(Order* order, mwinContext* context, int index, mwinWindowMode mode)
 {
     (void)order;
@@ -424,12 +530,20 @@ static bool GiveMode(Order* order, mwinContext* context, int index, mwinWindowMo
     pthread_mutex_lock(&s_server.lock);
     wl_event_loop_dispatch(s_server.loop, 0);
     Role* role = Named((char)('A' + index));
-    bool gives = role != nullptr && role->configured && mode != mwin_modeMinimized;
-    if (gives)
+    bool gives = role != nullptr && role->configured;
+    if (gives && mode == mwin_modeMinimized)
+    {
+        gives = ClickMinimize(role);
+    }
+    else if (gives)
     {
         role->minimized = false;
         role->fullscreen = mode == mwin_modeBorderlessFullscreen;
         role->maximized = mode == mwin_modeMaximized;
+        role->asksFullscreen = role->fullscreen;
+        role->asksMaximized = role->maximized;
+        role->grants = false;
+        role->lifts = false;
         role->due = true;
     }
     pthread_mutex_unlock(&s_server.lock);

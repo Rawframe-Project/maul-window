@@ -82,7 +82,7 @@ typedef struct Step
 typedef struct Round
 {
     uint64_t seed;
-    // The server's way, from 0 to 3, for its own use.
+    // The server's way, from 0 to 7, for its own use.
     int way;
     int count;
     Step steps[ORDER_STEPS];
@@ -152,7 +152,7 @@ typedef struct OrderServer
     void (*tell)(Order* order, mwinContext* context, int window);
     // Whether a request may be answered with an outcome that says it was not
     // done. One that may changes nothing of what is wanted when it is.
-    bool (*allows)(Order* order, const Asked* asked, mwinOutcome outcome);
+    bool (*allows)(Order* order, mwinContext* context, const Asked* asked, mwinOutcome outcome);
     // Has the user give a window a mode: false when it is not the user's to
     // change, as one that does not show.
     bool (*use)(Order* order, mwinContext* context, int window, mwinWindowMode mode);
@@ -225,7 +225,7 @@ static inline uint32_t Pick(uint64_t* state, uint32_t count)
 static inline Round RoundFrom(uint64_t seed, int most)
 {
     uint64_t state = seed;
-    Round round = {.seed = seed, .way = (int)Pick(&state, 4)};
+    Round round = {.seed = seed, .way = (int)Pick(&state, 8)};
     round.count = 3 + (int)Pick(&state, (uint32_t)most - 2);
     // More of what changes how a window shows than of the rest.
     static const StepKind kinds[] = {
@@ -608,7 +608,7 @@ static inline void Answer(Order* order, mwinContext* context, const mwinCompleti
     }
     if (outcome != mwin_outcomeDone && outcome != mwin_outcomeSuperseded &&
         outcome != mwin_outcomeCancelled && asked->kind != stepCursor && !refused &&
-        !order->server->allows(order, asked, outcome))
+        !order->server->allows(order, context, asked, outcome))
     {
         AnsweredWrong(order, asked, outcome == mwin_outcomeDenied ? "denied" : "refused");
     }

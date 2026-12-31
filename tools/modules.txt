@@ -125,12 +125,13 @@ utf8:
 wayland: clicks core linux_pad linux_services monotonic selection_reads wayland_api wayland_pipe xkb_api xkb_keyboard
 wayland_activation: core wayland wayland_api
 wayland_api:
+wayland_ask: core wayland wayland_api
 wayland_clipboard: clipboard_data core monotonic wayland wayland_api wayland_drop wayland_pipe
 wayland_clipboard_read: clipboard_data core monotonic selection_reads wayland wayland_api wayland_clipboard wayland_pipe
 wayland_drop: core monotonic uri_list wayland wayland_api wayland_pipe
 wayland_pipe: allocator core
 wayland_cursor: core cursor icon wayland wayland_api
-wayland_frame: caption chrome core wayland wayland_api wayland_cursor
+wayland_frame: caption chrome core wayland wayland_api wayland_ask wayland_cursor
 wayland_icon: core icon wayland wayland_api
 wayland_keyboard: core evdev wayland wayland_api xkb_api xkb_keyboard
 wayland_output: core wayland wayland_api
@@ -140,7 +141,7 @@ wayland_primary: core wayland wayland_api wayland_clipboard
 wayland_seat: core wayland wayland_api wayland_clipboard wayland_keyboard wayland_pointer wayland_text
 wayland_tablet: core wayland wayland_api wayland_cursor
 wayland_text: core utf8 wayland wayland_api
-wayland_window: core wayland wayland_activation wayland_api wayland_clipboard wayland_cursor wayland_drop wayland_frame wayland_icon wayland_keyboard wayland_output wayland_pointer wayland_popup wayland_tablet wayland_text
+wayland_window: core wayland wayland_activation wayland_api wayland_ask wayland_clipboard wayland_cursor wayland_drop wayland_frame wayland_icon wayland_keyboard wayland_output wayland_pointer wayland_popup wayland_tablet wayland_text
 web: clicks core web_pad
 web_clipboard: allocator clipboard_data core web web_js
 web_drop: allocator core web web_js

@@ -6,6 +6,7 @@
 #include "wayland_window.h"
 
 #include "wayland_activation.h"
+#include "wayland_ask.h"
 #include "wayland_clipboard.h"
 #include "wayland_cursor.h"
 #include "wayland_drop.h"
@@ -243,35 +244,6 @@ static const struct xdg_toplevel_listener s_toplevelListener = {
     OnCapabilities,
 };
 
-// Has a listener told once the compositor has read what was sent.
-static struct wl_callback* AwaitRead(mwinWaylandWindow* window,
-                                     const struct wl_callback_listener* listener)
-{
-    const mwinWaylandApi* api = &window->platform->api;
-    struct wl_callback* read =
-        mwinWlRequest(api, window->platform->display, WL_DISPLAY_SYNC, &wl_callback_interface, 0);
-    mwinWlListen(api, read, listener, window);
-    return read;
-}
-
-static void ForgetMinimizeRead(mwinWaylandWindow* window)
-{
-    if (window->minimizeRead != nullptr)
-    {
-        window->platform->api.proxyDestroy((struct wl_proxy*)window->minimizeRead);
-        window->minimizeRead = nullptr;
-    }
-}
-
-static void OnMinimizeRead(void* data, struct wl_callback* callback, uint32_t serial)
-{
-    (void)callback;
-    (void)serial;
-    ForgetMinimizeRead(data);
-}
-
-static const struct wl_callback_listener s_minimizeReadListener = {OnMinimizeRead};
-
 static void ForgetModeRead(mwinWaylandWindow* window)
 {
     if (window->modeRead != nullptr)
@@ -503,7 +475,7 @@ static void RequestMode(mwinWaylandWindow* window, mwinWindowMode mode, int32_t 
         (void)mwinWlRequest(api, toplevel, XDG_TOPLEVEL_SET_MAXIMIZED, nullptr, 0);
         break;
     case mwin_modeMinimized:
-        (void)mwinWlRequest(api, toplevel, XDG_TOPLEVEL_SET_MINIMIZED, nullptr, 0);
+        mwinWaylandMinimize(window);
         break;
     default:
         (void)mwinWlRequest(api, toplevel, XDG_TOPLEVEL_UNSET_FULLSCREEN, nullptr, 0);
@@ -621,7 +593,7 @@ void mwinWaylandDestroyWindow(mwinContext* context, uint32_t slot)
     mwinWaylandDestroyFrame(platform, slot);
     mwinWaylandDropActivation(window);
     ForgetModeRead(window);
-    ForgetMinimizeRead(window);
+    mwinWaylandForgetMinimize(window);
     if (window->viewport != nullptr)
     {
         (void)mwinWlRequest(api, window->viewport, WP_VIEWPORT_DESTROY, nullptr,
@@ -723,16 +695,6 @@ static int CarryOutPopup(mwinWaylandWindow* window, mwinWindow* core, const mwin
     }
 }
 
-// Minimized at once, as no configure reports it: a mode request still
-// waiting was superseded, and the next configure answers none.
-static mwinOutcome Minimize(mwinWaylandWindow* window)
-{
-    window->modeRequest = -1;
-    window->minimized = true;
-    PostMode(window, mwin_modeMinimized);
-    return mwin_outcomeDone;
-}
-
 // Resizes the window, which a toplevel does itself only while windowed.
 static int RequestSize(mwinWaylandWindow* window, const mwinWindow* core, mwinSize size)
 {
@@ -770,21 +732,19 @@ static int AskMode(mwinWaylandWindow* window, uint32_t index, const mwinRequest*
     RequestMode(window, mode, monitor);
     if (mode == mwin_modeMinimized)
     {
-        ForgetMinimizeRead(window);
-        window->minimizeRead = AwaitRead(window, &s_minimizeReadListener);
+        // Done at once. A mode request still waiting was superseded, and the
+        // next configure answers none.
+        window->modeRequest = -1;
+        return mwin_outcomeDone;
     }
     if (window->configured && window->modeRequest < 0 && state->mode == mode && monitor < 0)
     {
         // No compositor need say anything to it.
         return mwin_outcomeDone;
     }
-    if (mode == mwin_modeMinimized)
-    {
-        return Minimize(window);
-    }
     window->modeRequest = (int32_t)index;
     ForgetModeRead(window);
-    window->modeRead = AwaitRead(window, &s_modeReadListener);
+    window->modeRead = mwinWaylandAwaitRead(window, &s_modeReadListener);
     return -1;
 }
 

@@ -160,6 +160,8 @@ typedef struct Server
     {
         struct wl_resource* surface;
         struct wl_resource* subsurface;
+        // The surface it is a part of, which may be gone.
+        struct wl_resource* parent;
         int32_t x;
         int32_t y;
     } parts[SERVER_PARTS];
@@ -990,7 +992,6 @@ static inline void ServerGetSubsurface(struct wl_client* client, struct wl_resou
                                        uint32_t id, struct wl_resource* surface,
                                        struct wl_resource* parent)
 {
-    (void)parent;
     Server* server = wl_resource_get_user_data(resource);
     struct wl_resource* subsurface =
         wl_resource_create(client, &wl_subsurface_interface, wl_resource_get_version(resource), id);
@@ -1000,6 +1001,7 @@ static inline void ServerGetSubsurface(struct wl_client* client, struct wl_resou
         int index = server->shell.parts++;
         server->parts[index].surface = surface;
         server->parts[index].subsurface = subsurface;
+        server->parts[index].parent = parent;
         return;
     }
     (void)printf("the stand-in compositor keeps no more than %d parts\n", SERVER_PARTS);

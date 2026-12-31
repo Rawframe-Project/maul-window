@@ -5,6 +5,17 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.18.5](https://github.com/Rawframe-Project/maul-window/compare/v0.18.4...v0.18.5) (2026-12-31)
+
+
+### Fixed
+
+* **wayland:** answer what is asked before the window is made ([#690](https://github.com/Rawframe-Project/maul-window/issues/690)) ([9456199](https://github.com/Rawframe-Project/maul-window/commit/945619957310312099ebfde409c2817f697596c4)), refs [#688](https://github.com/Rawframe-Project/maul-window/issues/688)
+* **wayland:** show a window made hidden, and answer every mode request ([#694](https://github.com/Rawframe-Project/maul-window/issues/694)) ([1204dca](https://github.com/Rawframe-Project/maul-window/commit/1204dca6c0cf7876059b4dec998ac66ca66dc2d9)), refs [#691](https://github.com/Rawframe-Project/maul-window/issues/691) [#693](https://github.com/Rawframe-Project/maul-window/issues/693)
+* **win32:** keep the mode and visibility of hidden windows and dialogs ([#687](https://github.com/Rawframe-Project/maul-window/issues/687)) ([d65be0f](https://github.com/Rawframe-Project/maul-window/commit/d65be0f928d70aa88913142200b8e36614a936e4)), refs [#686](https://github.com/Rawframe-Project/maul-window/issues/686) [#689](https://github.com/Rawframe-Project/maul-window/issues/689)
+* **x11:** place a window anew that was hidden as it went fullscreen ([#696](https://github.com/Rawframe-Project/maul-window/issues/696)) ([74e285c](https://github.com/Rawframe-Project/maul-window/commit/74e285c09ccaaee38bd1a4122a54e25b63ff382e)), refs [#695](https://github.com/Rawframe-Project/maul-window/issues/695)
+* **x11:** show a hidden window in the mode it has ([#685](https://github.com/Rawframe-Project/maul-window/issues/685)) ([6ca3705](https://github.com/Rawframe-Project/maul-window/commit/6ca3705ab1886df05f46b078438188de6a287766)), refs [#684](https://github.com/Rawframe-Project/maul-window/issues/684)
+
 ## [0.18.4](https://github.com/Rawframe-Project/maul-window/compare/v0.18.3...v0.18.4) (2026-12-29)
 
 ### Fixed

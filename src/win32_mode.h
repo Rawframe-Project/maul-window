@@ -27,4 +27,9 @@ MWIN_NODISCARD mwinOutcome mwinWin32SetMode(mwinWin32Window* window, mwinWindowM
 // Shows a window in its mode, or hides it.
 void mwinWin32SetVisible(mwinWin32Window* window, bool visible);
 
+// Takes a WM_SHOWWINDOW that says why in its lParam: hides the window as
+// its owner is minimized, and shows it again as the owner comes back. False
+// for any other reason.
+MWIN_NODISCARD bool mwinWin32FollowOwner(mwinWin32Window* window, LPARAM why);
+
 #endif // MAUL_WINDOW_SRC_WIN32_MODE_H

@@ -150,6 +150,7 @@ mwinOutcome mwinWin32SetMode(mwinWin32Window* window, mwinWindowMode mode, int32
         SetHiddenMode(window, mode, monitor);
         return mwin_outcomeDone;
     }
+    window->hiddenAsked = false;
     if (mode == mwin_modeBorderlessFullscreen)
     {
         if (IsZoomed(window->hwnd) || IsIconic(window->hwnd))
@@ -189,6 +190,7 @@ void mwinWin32ShowFirst(mwinWin32Window* window)
 
 void mwinWin32SetVisible(mwinWin32Window* window, bool visible)
 {
+    window->ownerHides = false;
     if (!visible)
     {
         ShowWindow(window->hwnd, SW_HIDE);
@@ -210,4 +212,33 @@ void mwinWin32SetVisible(mwinWin32Window* window, bool visible)
         bool live = monitor >= 0 && context->monitors[monitor].status == mwin_slotLive;
         EnterFullscreen(window, live ? monitor : -1);
     }
+}
+
+bool mwinWin32FollowOwner(mwinWin32Window* window, LPARAM why)
+{
+    if (why == SW_PARENTCLOSING)
+    {
+        // Hidden by DefWindowProc, or Windows would not say when the owner
+        // is back.
+        window->ownerHides = window->ownerHides || IsWindowVisible(window->hwnd);
+        DefWindowProcW(window->hwnd, WM_SHOWWINDOW, FALSE, why);
+        return true;
+    }
+    if (why != SW_PARENTOPENING)
+    {
+        return false;
+    }
+    // Not left to Windows, which shows the window again even when the
+    // program hid it meanwhile, and always windowed.
+    if (window->ownerHides && window->hiddenAsked)
+    {
+        mwinWin32SetVisible(window, true);
+    }
+    else if (window->ownerHides)
+    {
+        // The owner keeps the keyboard.
+        window->ownerHides = false;
+        Show(window, SW_SHOWNA);
+    }
+    return true;
 }

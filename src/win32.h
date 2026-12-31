@@ -105,6 +105,8 @@ struct mwinWin32Window
     bool hiddenAsked;
     mwinWindowMode hiddenMode;
     int32_t hiddenMonitor;
+    // Hidden because its owner is minimized, and shown again with it.
+    bool ownerHides;
     // The cursor the program asked for over the window: a shape, or a
     // cursor made from images when cursorImage is live.
     mwinCursorMode cursorMode;

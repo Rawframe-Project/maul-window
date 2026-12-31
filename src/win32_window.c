@@ -404,6 +404,10 @@ MWIN_NODISCARD static bool HandleWindowMessage(mwinWin32Window* window, UINT mes
         }
         return true;
     case WM_SHOWWINDOW:
+        if (mwinWin32FollowOwner(window, lParam))
+        {
+            return true;
+        }
         // Windows drops what a window showed as it hides, the program's
         // picture too, so all of it is painted when it shows again. One
         // that shows already may be told so again, and keeps its picture.

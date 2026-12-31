@@ -28,7 +28,9 @@
 //   overflowing;
 // - what is asked in the frame that makes the window: a maximized mode the
 //   first configure grants is done by it, or denied by it, minimized is denied, a size is the
-//   one the window is made with, and a hidden one asked to show is shown.
+//   one the window is made with, and a hidden one asked to show is shown;
+// - a mode the compositor sends no configure for is denied in time, or done
+//   when the window has it.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
 #include "test_harness.h"
@@ -386,6 +388,9 @@ typedef enum EarlyAsk
     earlyMinimized,
     earlySize,
     earlyShown,
+    // Asked of a window that is made, by a compositor that says nothing.
+    lateIgnored,
+    lateSame,
     earlyCount,
 } EarlyAsk;
 
@@ -409,6 +414,10 @@ static mwinResult EarlyInit(mwinContext* context, void* user)
     if (made != mwin_success)
     {
         return made;
+    }
+    if (early->ask == lateIgnored || early->ask == lateSame)
+    {
+        return mwin_success;
     }
     if (early->ask == earlyShown)
     {
@@ -437,6 +446,13 @@ static mwinFrameResult EarlyFrame(mwinContext* context, void* user)
         }
     }
     (void)!mwinWindow_GetState(context, early->window, &early->state);
+    bool late = early->ask == lateIgnored || early->ask == lateSame;
+    if (late && early->state.created && early->request.index1 == 0)
+    {
+        mwinWindowMode mode = early->ask == lateSame ? mwin_modeWindowed : mwin_modeMaximized;
+        CHECK(mwinWindow_RequestMode(context, early->window, mode, &early->request) == mwin_success,
+              "a mode asked for");
+    }
     struct timespec pause = {0, 500000};
     // hygiene: yields between frames; the wait ends on a report, within the deadline
     (void)nanosleep(&pause, nullptr);
@@ -466,6 +482,16 @@ static void CheckEarly(Server* server, EarlyAsk ask)
     {
         CHECK(ran && early.outcome == mwin_outcomeDenied && early.state.mode == mwin_modeWindowed,
               "one the first configure refuses is denied by it");
+    }
+    else if (ask == lateIgnored)
+    {
+        CHECK(ran && early.outcome == mwin_outcomeDenied && early.state.mode == mwin_modeWindowed,
+              "one the compositor does not answer is denied in time");
+    }
+    else if (ask == lateSame)
+    {
+        CHECK(ran && early.outcome == mwin_outcomeDone,
+              "the mode the window has is done, though the compositor says nothing");
     }
     else if (ask == earlyMinimized)
     {

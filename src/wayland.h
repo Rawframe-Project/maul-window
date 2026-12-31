@@ -129,10 +129,10 @@ typedef struct mwinWaylandWindow
     bool minimized;
     // A mode request waits for the compositor's next configure, or -1.
     int32_t modeRequest;
-    // Comes once the compositor has read a mode asked for before the first
-    // configure, and whether it came: a configure after it answers.
+    // Comes once the compositor has read the mode request, and the time by
+    // which a configure is to answer it, 0 before it came.
     struct wl_callback* modeRead;
-    bool modeIsRead;
+    uint64_t modeDeadlineNs;
     // The cursor the program asked for over the window: a shape, or a
     // cursor made from images when cursorImage is live; and
     // the pointer constraint its mode needs.

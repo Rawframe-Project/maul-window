@@ -21,6 +21,9 @@
 #include <math.h>
 #include <string.h>
 
+// How long a compositor may take to answer a mode request it has read.
+#define MODE_DEADLINE_NS 500000000u
+
 static mwinWaylandPlatform* PlatformOf(const mwinContext* context)
 {
     return (mwinWaylandPlatform*)context->backendData;
@@ -240,8 +243,30 @@ static const struct xdg_toplevel_listener s_toplevelListener = {
     OnCapabilities,
 };
 
-// Answers the mode request waiting for a configure, if there is one: done
-// when the compositor granted the mode.
+static void ForgetModeRead(mwinWaylandWindow* window)
+{
+    if (window->modeRead != nullptr)
+    {
+        window->platform->api.proxyDestroy((struct wl_proxy*)window->modeRead);
+        window->modeRead = nullptr;
+    }
+    window->modeDeadlineNs = 0;
+}
+
+static void OnModeRead(void* data, struct wl_callback* callback, uint32_t serial)
+{
+    (void)callback;
+    (void)serial;
+    mwinWaylandWindow* window = data;
+    ForgetModeRead(window);
+    window->modeDeadlineNs = mwinMonotonicNow() + MODE_DEADLINE_NS;
+}
+
+static const struct wl_callback_listener s_modeReadListener = {OnModeRead};
+
+// Answers the mode request that waits, if there is one: done when the last
+// configure gave the mode, and denied when the compositor had read the
+// request by then, or is late.
 static void AnswerMode(mwinWaylandWindow* window)
 {
     if (window->modeRequest < 0)
@@ -253,32 +278,27 @@ static void AnswerMode(mwinWaylandWindow* window)
     const mwinRequest* request = &context->windows[window->slot].requests[index];
     // A newer one replaced or forgot it when it was superseded.
     MWIN_ASSERT(request->status == mwin_requestActive && request->kind == mwin_requestMode);
-    window->modeRequest = -1;
-    mwinComplete(context, window->slot, index,
-                 request->value.mode.kind == window->proposedMode ? mwin_outcomeDone
-                                                                  : mwin_outcomeDenied);
-}
-
-static void ForgetModeRead(mwinWaylandWindow* window)
-{
-    if (window->modeRead != nullptr)
+    // A minimized window is brought back by no request.
+    bool granted = request->value.mode.kind == window->proposedMode && !window->minimized;
+    if (granted || window->modeDeadlineNs != 0)
     {
-        window->platform->api.proxyDestroy((struct wl_proxy*)window->modeRead);
-        window->modeRead = nullptr;
+        window->modeRequest = -1;
+        ForgetModeRead(window);
+        mwinComplete(context, window->slot, index, granted ? mwin_outcomeDone : mwin_outcomeDenied);
     }
-    window->modeIsRead = false;
 }
 
-static void OnModeRead(void* data, struct wl_callback* callback, uint32_t serial)
+void mwinWaylandCheckModes(mwinWaylandPlatform* platform, uint64_t now)
 {
-    (void)callback;
-    (void)serial;
-    mwinWaylandWindow* window = data;
-    ForgetModeRead(window);
-    window->modeIsRead = true;
+    for (uint32_t i = 0; i < platform->context->limits.windows; i++)
+    {
+        mwinWaylandWindow* window = &platform->windows[i];
+        if (window->configured && window->modeDeadlineNs != 0 && now >= window->modeDeadlineNs)
+        {
+            AnswerMode(window);
+        }
+    }
 }
-
-static const struct wl_callback_listener s_modeReadListener = {OnModeRead};
 
 // The window is shown for the first time, about to get its first picture.
 static void TellShown(mwinWaylandWindow* window)
@@ -311,15 +331,8 @@ static void Establish(mwinWaylandWindow* window)
     {
         mwinComplete(context, window->slot, (uint32_t)request, mwin_outcomeDone);
     }
-    bool granted = window->modeRequest >= 0 &&
-                   core->requests[window->modeRequest].value.mode.kind == window->proposedMode;
-    if (granted || window->modeIsRead)
-    {
-        // Asked for before the window was made; no other configure may come
-        // for it. One the compositor had not read waits for the next.
-        AnswerMode(window);
-    }
-    ForgetModeRead(window);
+    // One asked for before the window was made; no other configure may come.
+    AnswerMode(window);
 }
 
 // A later configure: what changed is reported, and a waiting mode
@@ -699,7 +712,8 @@ static int RequestSize(mwinWaylandWindow* window, const mwinWindow* core, mwinSi
     return mwin_outcomeDone;
 }
 
-// Carries out a mode request, which the next configure answers.
+// Carries out a mode request, which a configure answers once the compositor
+// has read it. Some send none for a mode they refuse.
 static int AskMode(mwinWaylandWindow* window, uint32_t index, const mwinRequest* request)
 {
     mwinWindowMode mode = request->value.mode.kind;
@@ -709,19 +723,23 @@ static int AskMode(mwinWaylandWindow* window, uint32_t index, const mwinRequest*
         window->modeRequest = -1;
         return mwin_outcomeDenied;
     }
-    RequestMode(window, mode, mwinFullscreenMonitor(window->platform->context, request));
+    int32_t monitor = mwinFullscreenMonitor(window->platform->context, request);
+    const mwinWindowState* state = &window->platform->context->windows[window->slot].state;
+    if (window->configured && window->modeRequest < 0 && state->mode == mode && monitor < 0)
+    {
+        // No compositor need say anything to it.
+        return mwin_outcomeDone;
+    }
+    RequestMode(window, mode, monitor);
     if (mode == mwin_modeMinimized)
     {
         return Minimize(window);
     }
     window->modeRequest = (int32_t)index;
-    if (!window->configured)
-    {
-        ForgetModeRead(window);
-        window->modeRead = mwinWlRequest(&window->platform->api, window->platform->display,
-                                         WL_DISPLAY_SYNC, &wl_callback_interface, 0);
-        mwinWlListen(&window->platform->api, window->modeRead, &s_modeReadListener, window);
-    }
+    ForgetModeRead(window);
+    window->modeRead = mwinWlRequest(&window->platform->api, window->platform->display,
+                                     WL_DISPLAY_SYNC, &wl_callback_interface, 0);
+    mwinWlListen(&window->platform->api, window->modeRead, &s_modeReadListener, window);
     return -1;
 }
 

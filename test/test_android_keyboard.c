@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // A keyboard that must not come back on Android, in the emulator
-// (tools/run_android_app.sh). One the user closes with the back key is not
-// shown again by the next activity, which a turn of the screen makes. One
-// asked for and, while the program has no activity, asked to hide is not
-// shown by the activity the program comes back with: the program's own
-// callback on the main thread asks, since no frame runs then. That a
+// (tools/run_android_app.sh). One the user closes with the back key, though
+// it was asked for again as it showed, is not shown again by the next
+// activity, which a turn of the screen makes. One asked for and, while the
+// program has no activity, asked to hide is not shown by the activity the
+// program comes back with: the program's own callback on the main thread
+// asks, since no frame runs then. That a
 // keyboard asked for does outlive a turn is test_android_ime.c's. A flag
 // the program sets itself in each activity, to keep the display awake,
 // stays as an activity joins, since the library was not asked for it.
@@ -28,11 +29,13 @@
 #define DEADLINE_NS 20000000000ull
 // Longer than a keyboard is gone until the user counts as having closed it.
 #define CLOSED_NS 4000000000ull
+// How long a keyboard shows until it moves no more.
+#define SETTLED_NS 1000000000ull
 // How long a new activity is given to show one it should not.
 #define SHOWN_NS   1500000000ull
 #define OUT_PATH   "/data/data/" MWIN_TEST_PACKAGE "/files/out"
 #define START      "adb: am start -n " MWIN_TEST_PACKAGE "/maul.window.Activity\n"
-#define LAST_PHASE 5
+#define LAST_PHASE 6
 
 typedef struct Program
 {
@@ -85,12 +88,15 @@ static bool IsSo(const Program* program, mwinContext* context, uint64_t* longNs)
     case 0:
         return shows;
     case 1:
-    case 4:
-        return state.virtualKeyboard.height > 0.0f;
     case 2:
+        *longNs = SETTLED_NS;
+        return state.virtualKeyboard.height > 0.0f;
+    case 5:
+        return state.virtualKeyboard.height > 0.0f;
+    case 3:
         *longNs = CLOSED_NS;
         return shows && state.virtualKeyboard.height == 0.0f;
-    case 3:
+    case 4:
         *longNs = SHOWN_NS;
         return shows && (state.pixelSize.width > state.pixelSize.height) == program->wasPortrait;
     default:
@@ -194,10 +200,14 @@ static void Advance(Program* program, mwinContext* context)
         Ask(program, context, "the keyboard asked for");
         break;
     case 1:
+        // It shows already, so Android tells of no change.
+        Ask(program, context, "the keyboard asked for while it shows");
+        break;
+    case 2:
         // The user closes it: the input method takes the key.
         printf("adb: input keyevent KEYCODE_BACK\n");
         break;
-    case 2:
+    case 3:
     {
         CHECK(ShowsNone(program, context), "one the user closed is no longer asked for");
         mwinWindowState state = StateOf(program, context);
@@ -206,14 +216,14 @@ static void Advance(Program* program, mwinContext* context)
         printf("adb: settings put system user_rotation %d\n", program->wasPortrait ? 1 : 0);
         break;
     }
-    case 3:
+    case 4:
         CHECK(ShowsNone(program, context), "and does not come back as the screen turns");
         CHECK(OwnFlag(ActivityWithSurface(context, program->window), "kept",
                       "(Landroid/app/Activity;)Z"),
               "the program's own flag to keep the display awake stays");
         Ask(program, context, "the keyboard asked for again");
         break;
-    case 4:
+    case 5:
         EndActivity(program, context);
         break;
     default:

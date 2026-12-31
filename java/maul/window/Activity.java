@@ -54,7 +54,7 @@ public class Activity extends NativeActivity {
     // anew loses the keyboard too, and goes sooner; another input method
     // that takes over, as for voice, may take two seconds to show.
     private static final int CLOSED_MS = 3000;
-    // The keyboard was seen since it was asked for last, and the user
+    // The keyboard was seen as it was asked for last or since, and the user
     // closed it: it is not shown again until the program asks, or it is
     // there again by itself.
     private boolean seen;
@@ -91,14 +91,7 @@ public class Activity extends NativeActivity {
             Insets ime = insets.getInsets(WindowInsets.Type.ime());
             nativeInsets(program, safe.left, safe.top, safe.right, safe.bottom, ime.bottom);
             // A floating keyboard has no inset, but is visible.
-            boolean visible = insets.isVisible(WindowInsets.Type.ime());
-            seen |= visible;
-            field.removeCallbacks(close);
-            if (visible && closed) {
-                setClosed(false);
-            } else if (seen && !visible && !closed && hasWindowFocus()) {
-                field.postDelayed(close, CLOSED_MS);
-            }
+            watchKeyboard(insets.isVisible(WindowInsets.Type.ime()));
             return insets;
         });
     }
@@ -115,6 +108,15 @@ public class Activity extends NativeActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // A pause that did not take the focus stopped the watch.
+        if (hasWindowFocus()) {
+            watchKeyboard(keyboardShows());
+        }
+    }
+
+    @Override
     protected void onPause() {
         field.removeCallbacks(close);
         super.onPause();
@@ -126,6 +128,23 @@ public class Activity extends NativeActivity {
         if (!Documents.result(this, request, code, data)) {
             super.onActivityResult(request, code, data);
         }
+    }
+
+    // Looks whether the keyboard asked for is there, or may have been closed.
+    private void watchKeyboard(boolean visible) {
+        seen |= visible;
+        field.removeCallbacks(close);
+        if (visible && closed) {
+            setClosed(false);
+        } else if (seen && !visible && !closed && hasWindowFocus()) {
+            field.postDelayed(close, CLOSED_MS);
+        }
+    }
+
+    // Whether the keyboard shows now: Android tells of a change alone.
+    private boolean keyboardShows() {
+        WindowInsets insets = field.getRootWindowInsets();
+        return insets != null && insets.isVisible(WindowInsets.Type.ime());
     }
 
     private void setClosed(boolean closed) {
@@ -147,7 +166,7 @@ public class Activity extends NativeActivity {
             // keyboard shows as its window gains the focus.
             return;
         }
-        seen = false;
+        seen = shown && keyboardShows();
         closed = false;
         field.removeCallbacks(close);
         InputMethodManager manager = getSystemService(InputMethodManager.class);

@@ -94,6 +94,8 @@ typedef struct Wanted
     bool there;
     bool visible;
     mwinWindowMode mode;
+    // The mode the program has heard of.
+    mwinWindowMode heard;
     // The mode is not known: the keyboard may have brought it back from
     // minimized.
     bool anyMode;
@@ -101,6 +103,9 @@ typedef struct Wanted
     bool used;
     // The program asked for a mode since, before it heard of that one.
     bool crossed;
+    // The user minimized it by its own frame, as on Wayland, and the program
+    // has yet to hear of it: what it asks for until then goes before that.
+    bool clicked;
     // The turns in which the server did all since the program last asked for
     // anything, or was answered.
     int settled;
@@ -342,6 +347,8 @@ static inline void MakeWindow(Order* order, mwinContext* context, const Step* st
             .visible = def.visible,
             .mode = order->server->wayland && def.mode == mwin_modeMinimized ? mwin_modeWindowed
                                                                              : def.mode,
+            .heard = order->server->wayland && def.mode == mwin_modeMinimized ? mwin_modeWindowed
+                                                                              : def.mode,
             .style = def.style,
             .place = -1,
             .size = -1,
@@ -418,6 +425,7 @@ static inline void Use(Order* order, mwinContext* context, const Step* step)
     {
         return;
     }
+    wanted->clicked = wanted->clicked || (order->server->wayland && mode == mwin_modeMinimized);
     // What was answered may still be sent after.
     bool pending = wanted->settled < 4;
     for (int i = 0; i < order->askedCount; i++)
@@ -499,6 +507,7 @@ static inline void Perform(Order* order, mwinContext* context, const Step* step)
         bool unheard = wanted->used && state.mode != wanted->mode;
         Remember(order, step, request);
         Want(order, step);
+        wanted->anyMode = wanted->anyMode || (wanted->clicked && step->kind == stepMode);
         wanted->crossed = wanted->crossed || (step->kind == stepMode && unheard);
         wanted->settled = 0;
     }
@@ -542,7 +551,9 @@ static inline bool SaysDone(Order* order, mwinContext* context, const Asked* ask
     }
     if (asked->kind == stepMode)
     {
-        return state.mode == asked->value % 4;
+        // The next change may have come with the answer, after it.
+        return state.mode == asked->value % 4 ||
+               order->wanted[asked->window].heard == asked->value % 4;
     }
     if (asked->kind == stepShow || asked->kind == stepHide)
     {
@@ -630,6 +641,7 @@ static inline void Settle(Order* order, int window)
     {
         wanted->used = false;
         wanted->crossed = false;
+        wanted->clicked = false;
     }
 }
 
@@ -870,6 +882,14 @@ static inline mwinFrameResult OrderFrame(mwinContext* context, void* user)
                                                          : (int)event.data.mode,
                 event.kind == mwin_eventRequestCompleted ? event.data.completion.request.index1
                                                          : 0);
+        }
+        for (int i = 0; i < ORDER_WINDOWS && event.kind == mwin_eventModeChanged; i++)
+        {
+            bool its = event.window.index1 == order->windows[i].index1 &&
+                       event.window.generation == order->windows[i].generation;
+            order->wanted[i].heard = its ? event.data.mode : order->wanted[i].heard;
+            order->wanted[i].clicked =
+                order->wanted[i].clicked && !(its && event.data.mode == mwin_modeMinimized);
         }
         if (event.kind == mwin_eventRequestCompleted)
         {

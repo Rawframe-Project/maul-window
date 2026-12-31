@@ -16,11 +16,13 @@ What each platform asks of a program beyond linking the library, and what is not
 
 A program is made per-monitor DPI aware (version 2) when the context starts, unless it chose an awareness itself in its manifest or by a call. While the user moves or sizes a window, or a file dialog shows, Windows runs a loop of its own; the library runs the program's frames from inside it, so rendering goes on.
 
+Windows keeps one Raw Input registration a process for each kind of device. The library takes the ones for joysticks, gamepads and multi-axis controllers while a context runs, and the mouse's while a window captures the cursor. A registration of the program's own gets no input in that time and is put back after. Windows does not say whether it had asked to hear of devices coming and going, so one with a window then hears of them, `RIDEV_DEVNOTIFY` or not, beginning with the devices that are there.
+
 ## Linux
 
 One build carries the Wayland and X11 backends. At run time Wayland is chosen where `WAYLAND_DISPLAY` names a compositor, else X11 where `DISPLAY` names a server; a backend that cannot reach its window system gives way to the next. `libwayland-client`, `libxkbcommon`, `libxcb` and its extensions, and `libdbus-1` are opened when a context starts, so the program runs where any of them is missing, with less.
 
-On Wayland the environment changes once, while `mwinRun` starts the context and before `init` runs: `XDG_ACTIVATION_TOKEN`, with which a launcher lets the first window take the focus, and `WAYLAND_SOCKET` are read and removed, so that programs this one starts do not take them. Changing the environment is not safe while another thread reads it, so call `mwinRun` before starting threads that use `getenv`, or start them from `init`. After that the library only reads the environment.
+On Wayland the environment changes once, while `mwinRun` starts the context and before `init` runs: `WAYLAND_SOCKET` and, where the compositor can activate windows, `XDG_ACTIVATION_TOKEN`, with which a launcher lets the first window take the focus, are read and removed, so that programs this one starts do not take them. Changing the environment is not safe while another thread reads it, so call `mwinRun` before starting threads that use `getenv`, or start them from `init`. After that the library only reads the environment.
 
 The services (opening addresses, revealing files, keeping awake, file dialogs, the desktop's preferences) go through `xdg-open` and the session bus, which inside a Flatpak or a Snap reach the desktop portal. Inside a Flatpak, knowing whether the device runs on battery needs the program's permission to talk to UPower on the system bus.
 

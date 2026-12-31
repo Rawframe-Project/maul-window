@@ -35,7 +35,7 @@ Owned windows have their owner as the Win32 owner and no `WS_EX_APPWINDOW`, so t
 - An input record carries the time its message happened, not the time it was handled: `GetMessageTime`, whose milliseconds on `GetTickCount`'s clock are turned into the performance counter's by their age, or for touch and pen the performance counter's value `POINTER_INFO` gives. A message waiting behind a long frame or a modal loop keeps its time. Notifications, and messages Windows sends rather than posts, carry the time they are handled.
 - The window captures the mouse while a button is held. When the capture is taken (a menu, a modal drag, another window), the releases go elsewhere, so `mwin_eventInputStateReset` follows and a later release of a button not held posts nothing, as on Wayland.
 - Quick clicks follow Windows' double-click time and distance for every button, rather than the class's `CS_DBLCLKS`, which covers only some.
-- A captured cursor is hidden and clipped to a point, with raw input (registered at the first capture) giving the unaccelerated motion. A confined cursor is clipped to the client area while the window has focus, again after it moves.
+- A captured cursor is hidden and clipped to a point, with raw input giving the unaccelerated motion. Windows keeps one Raw Input registration a process for each kind of device, so the mouse's is held only while a window captures, and a program's own is registered again after ([win32_raw_input.c](../../src/win32_raw_input.c)). A confined cursor is clipped to the client area while the window has focus, again after it moves.
 - Input methods: [Text input](text-input.md#win32-imm32-not-a-tsf-text-store).
 
 ## The rest

@@ -526,8 +526,9 @@ static void SetVisible(mwinX11Platform* platform, mwinX11Window* window, bool vi
         return;
     }
     const mwinWindowState* state = &platform->context->windows[window->slot].state;
-    // A mode in flight may have moved it already.
-    mwinWindowMode mode = window->askedMode >= 0 ? (mwinWindowMode)window->askedMode : state->mode;
+    // A mode in flight may have moved it already; minimizing moves nothing.
+    bool moves = window->askedMode >= 0 && window->askedMode != (int32_t)mwin_modeMinimized;
+    mwinWindowMode mode = moves ? (mwinWindowMode)window->askedMode : state->mode;
     bool full = mode == mwin_modeMaximized || mode == mwin_modeBorderlessFullscreen;
     if (state->visible && full && window->placed)
     {

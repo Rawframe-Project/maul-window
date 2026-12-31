@@ -496,6 +496,31 @@ jobs:
       - name: The tests under each
         run: tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks}
 
+  # Requests in any order of two windows against a server that is late, every
+  # night with other rounds than any night before: the run's number is where
+  # their seeds begin. A pull request runs a few hundred fixed ones.
+  any-order:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+      options: --init
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake --preset linux-clang-20-asan
+          cmake --build --preset linux-clang-20-asan --target test_x11_order
+      - name: Ten minutes of it
+        env:
+          SEED: ${{ github.run_number }}000000
+        run: out/linux-clang-20-asan/test_x11_order "seed=$SEED" rounds=100000000 seconds=600
+
   # The Linux gamepads, through virtual pads the test makes with /dev/uinput,
   # every night. A container job gets no input devices, so this one runs the
   # CI image itself with the runner's uinput and input nodes passed in.

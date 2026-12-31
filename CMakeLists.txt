@@ -469,6 +469,23 @@ if(MAUL_WINDOW_BUILD_TESTS)
         maul_add_test(x11_hints POSIX)
         target_compile_definitions(test_x11_hints PRIVATE _POSIX_C_SOURCE=200809L)
         target_link_libraries(test_x11_hints PRIVATE PkgConfig::MWIN_TEST_XCB)
+        # The mode of a hidden window, given by a window manager on an Xvfb
+        # the test starts for itself.
+        maul_add_test(x11_hidden_mode POSIX)
+        target_compile_definitions(test_x11_hidden_mode PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(test_x11_hidden_mode PRIVATE PkgConfig::MWIN_TEST_XCB)
+        # hygiene: exit 77 is a missing platform, and CI fails any skipped test
+        set_tests_properties(x11_hidden_mode PROPERTIES SKIP_RETURN_CODE 77)
+        mwin_integration_tests(x11_hidden_mode)
+        # Every pair of what such a window is asked in one frame.
+        maul_add_test(x11_asks POSIX)
+        target_compile_definitions(test_x11_asks PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(test_x11_asks PRIVATE PkgConfig::MWIN_TEST_XCB)
+        # The backend's list of what it asks a window manager for, x11_ask.h.
+        target_include_directories(test_x11_asks PRIVATE ${PROJECT_SOURCE_DIR}/src)
+        # hygiene: exit 77 is a missing platform, and CI fails any skipped test
+        set_tests_properties(x11_asks PROPERTIES SKIP_RETURN_CODE 77)
+        mwin_integration_tests(x11_asks)
         # Occlusion by a window of the test's own connection.
         maul_add_test(x11_visibility POSIX)
         target_compile_definitions(test_x11_visibility PRIVATE _POSIX_C_SOURCE=200809L)

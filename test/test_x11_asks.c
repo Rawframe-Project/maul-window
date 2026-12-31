@@ -412,7 +412,8 @@ static bool IsInPlace(const Program* program, const mwinWindowState* state, xcb_
         static const uint32_t own[2] = {WIDTH, HEIGHT};
         const Start* start = &s_starts[round->start];
         bool settled = !start->made && start->visible && made != mwin_modeMinimized;
-        if (round->mapsFirst && ((made == mwin_modeBorderlessFullscreen && start->visible) ||
+        bool shown = start->visible || round->first == askShow;
+        if (round->mapsFirst && ((made == mwin_modeBorderlessFullscreen && shown) ||
                                  (settled && round->first == askFullscreen)))
         {
             // Fullscreen before the place or size came, which it does not hear.

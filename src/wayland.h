@@ -121,6 +121,9 @@ typedef struct mwinWaylandWindow
     int32_t bufferScale;
     // The first configure made the window (mwin_eventWindowCreated).
     bool configured;
+    // The program shows it, by its def or since: the compositor shows a
+    // window once the program's renderer gives it a picture.
+    bool shown;
     // Minimized on request. No configure says so, nor that the window
     // came back; its next activation does.
     bool minimized;

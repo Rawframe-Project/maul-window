@@ -5,7 +5,8 @@
 // compositor of wayland_server.h and an activation global of the
 // test's own:
 // - the first window shown activates itself with the launcher's token,
-//   which leaves the environment;
+//   which leaves the environment; one made hidden leaves it there until
+//   it is shown, says that it is, and cannot be hidden again;
 // - a focus request asks for a token with the serial of the latest
 //   input, the seat and the surface with the keyboard, and activates the
 //   window it was made for with it, done;
@@ -251,6 +252,95 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     return program->done || late ? mwin_frameStop : mwin_frameContinue;
 }
 
+// A window made hidden, and shown some frames later.
+typedef struct Late
+{
+    uint64_t startNs;
+    mwinWindowId window;
+    mwinRequestId requests[2];
+    int outcomes[2];
+    int frames;
+    bool hidden;
+    bool shown;
+    bool done;
+} Late;
+
+static mwinResult LateInit(mwinContext* context, void* user)
+{
+    Late* late = user;
+    late->startNs = NowNs();
+    mwinWindowDef def = mwinDefaultWindowDef();
+    def.visible = false;
+    return mwinCreateWindow(context, &def, &late->window, nullptr);
+}
+
+// The activations so far with the launcher's second token.
+static int Launched(void)
+{
+    pthread_mutex_lock(&s_server.lock);
+    int count = strcmp(s_token, "launch-2") == 0 ? s_activations : 0;
+    pthread_mutex_unlock(&s_server.lock);
+    return count;
+}
+
+static mwinFrameResult LateFrame(mwinContext* context, void* user)
+{
+    Late* late = user;
+    mwinEvent event;
+    while (mwinContext_NextEvent(context, &event) == mwin_success)
+    {
+        for (int i = 0; i < 2 && event.kind == mwin_eventRequestCompleted; i++)
+        {
+            bool same = event.data.completion.request.index1 == late->requests[i].index1 &&
+                        event.data.completion.request.generation == late->requests[i].generation;
+            late->outcomes[i] = same ? (int)event.data.completion.outcome : late->outcomes[i];
+        }
+        late->shown = late->shown || event.kind == mwin_eventShown;
+    }
+    mwinWindowState state = {0};
+    (void)!mwinWindow_GetState(context, late->window, &state);
+    late->frames += state.created;
+    if (late->frames == 20)
+    {
+        late->hidden = !state.visible && !late->shown && Launched() == 0;
+        CHECK(mwinWindow_RequestVisible(context, late->window, true, &late->requests[0]) ==
+                  mwin_success,
+              "show it");
+    }
+    if (late->outcomes[0] >= 0 && late->requests[1].index1 == 0 && Launched() > 0)
+    {
+        CHECK(state.visible && late->shown, "a window shown later is told and says so");
+        CHECK(mwinWindow_RequestVisible(context, late->window, false, &late->requests[1]) ==
+                  mwin_success,
+              "hide it");
+    }
+    late->done = late->outcomes[1] >= 0;
+    struct timespec pause = {0, 500000};
+    // hygiene: yields between frames; the wait ends on a report, within the deadline
+    (void)nanosleep(&pause, nullptr);
+    return late->done || NowNs() - late->startNs > DEADLINE_NS ? mwin_frameStop
+                                                               : mwin_frameContinue;
+}
+
+static void CheckLate(void)
+{
+    pthread_mutex_lock(&s_server.lock);
+    s_activations = 0;
+    pthread_mutex_unlock(&s_server.lock);
+    (void)setenv("XDG_ACTIVATION_TOKEN", "launch-2", 1);
+    Late late = {.outcomes = {-1, -1}};
+    mwinAppDef def = mwinDefaultAppDef();
+    def.init = LateInit;
+    def.frame = LateFrame;
+    def.user = &late;
+    CHECK(mwinRun(&def) == mwin_success && late.done, "the second program runs");
+    CHECK(late.hidden, "a window made hidden is not shown, and leaves the launcher's token");
+    CHECK(late.outcomes[0] == mwin_outcomeDone && Launched() == 1 &&
+              getenv("XDG_ACTIVATION_TOKEN") == nullptr,
+          "it is activated with the token as it is shown");
+    CHECK(late.outcomes[1] == mwin_outcomeUnsupported, "a shown window cannot be hidden");
+}
+
 int main(void)
 {
     const char* runtime = getenv("XDG_RUNTIME_DIR");
@@ -275,6 +365,7 @@ int main(void)
     def.frame = Frame;
     def.user = &program;
     CHECK(mwinRun(&def) == mwin_success && program.done, "the program runs on the test compositor");
+    CheckLate();
     ServerStop(&s_server);
     return s_failures == 0 ? 0 : 1;
 }

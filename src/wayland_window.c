@@ -240,6 +240,13 @@ static const struct xdg_toplevel_listener s_toplevelListener = {
     OnCapabilities,
 };
 
+// The window is shown for the first time, about to get its first picture.
+static void TellShown(mwinWaylandWindow* window)
+{
+    PostType(window, mwin_eventShown);
+    mwinWaylandActivateAtStart(window);
+}
+
 // The first configure: the window is made, and what it is follows.
 static void Establish(mwinWaylandWindow* window)
 {
@@ -252,10 +259,9 @@ static void Establish(mwinWaylandWindow* window)
     PostScale(window);
     PostSize(window);
     PostMode(window, window->proposedMode);
-    if (core->def.visible)
+    if (window->shown)
     {
-        PostType(window, mwin_eventShown);
-        mwinWaylandActivateAtStart(window);
+        TellShown(window);
     }
     int32_t request =
         mwinFindActiveRequest(core, context->limits.requestsPerWindow, mwin_requestCreate);
@@ -499,6 +505,7 @@ void mwinWaylandCreateWindow(mwinContext* context, uint32_t slot)
                                   .size = core->def.size,
                                   .bufferScale = 1,
                                   .modeRequest = -1,
+                                  .shown = core->def.visible,
                                   .frame = {.hover = -1, .pressed = -1}};
     window->surface = mwinWlRequest(api, platform->compositor, WL_COMPOSITOR_CREATE_SURFACE,
                                     &wl_surface_interface, 0);
@@ -680,6 +687,22 @@ static int AskMode(mwinWaylandWindow* window, uint32_t index, const mwinRequest*
     return -1;
 }
 
+// Shows a window made hidden, which is on the screen with its first picture.
+// The protocol has no way to take a shown one away again.
+static int RequestVisible(mwinWaylandWindow* window, bool visible)
+{
+    if (!visible)
+    {
+        return window->shown ? mwin_outcomeUnsupported : mwin_outcomeDone;
+    }
+    if (!window->shown && window->configured)
+    {
+        TellShown(window);
+    }
+    window->shown = true;
+    return mwin_outcomeDone;
+}
+
 static int CarryOut(mwinWaylandWindow* window, mwinWindow* core, uint32_t index)
 {
     const mwinRequest* request = &core->requests[index];
@@ -702,6 +725,8 @@ static int CarryOut(mwinWaylandWindow* window, mwinWindow* core, uint32_t index)
         return RequestSize(window, core, request->value.size);
     case mwin_requestMode:
         return AskMode(window, index, request);
+    case mwin_requestVisible:
+        return RequestVisible(window, request->value.visible);
     case mwin_requestSizeLimits:
         SetLimits(window, request->value.limits.minimum, request->value.limits.maximum);
         return mwin_outcomeDone;
@@ -741,7 +766,7 @@ static int CarryOut(mwinWaylandWindow* window, mwinWindow* core, uint32_t index)
         // exported handle (xdg-foreign), which the backend does not make.
         return mwinDialogsOpen(&window->platform->services.dialogs, window->slot, index, "");
     default:
-        // Positions, visibility and the rest have no request in the
+        // Positions and the rest have no request in the
         // protocols bound.
         return mwin_outcomeUnsupported;
     }

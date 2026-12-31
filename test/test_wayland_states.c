@@ -27,8 +27,8 @@
 //   told as the window's scale, its frame left undrawn rather than
 //   overflowing;
 // - what is asked in the frame that makes the window: a maximized mode the
-//   first configure grants is done by it, minimized is denied, and a size
-//   is the one the window is made with.
+//   first configure grants is done by it, minimized is denied, a size is the
+//   one the window is made with, and a hidden one asked to show is shown.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
 #include "test_harness.h"
@@ -384,6 +384,7 @@ typedef enum EarlyAsk
     earlyMaximized,
     earlyMinimized,
     earlySize,
+    earlyShown,
     earlyCount,
 } EarlyAsk;
 
@@ -402,10 +403,15 @@ static mwinResult EarlyInit(mwinContext* context, void* user)
     Early* early = user;
     early->startNs = NowNs();
     mwinWindowDef def = mwinDefaultWindowDef();
+    def.visible = early->ask != earlyShown;
     mwinResult made = mwinCreateWindow(context, &def, &early->window, nullptr);
     if (made != mwin_success)
     {
         return made;
+    }
+    if (early->ask == earlyShown)
+    {
+        return mwinWindow_RequestVisible(context, early->window, true, &early->request);
     }
     return early->ask == earlySize
                ? mwinWindow_RequestSize(context, early->window, (mwinSize){333.0f, 222.0f},
@@ -458,6 +464,11 @@ static void CheckEarly(Server* server, EarlyAsk ask)
     {
         CHECK(ran && early.outcome == mwin_outcomeDenied && early.state.mode == mwin_modeWindowed,
               "minimizing a window that does not show yet is denied");
+    }
+    else if (ask == earlyShown)
+    {
+        CHECK(ran && early.outcome == mwin_outcomeDone && early.state.visible,
+              "a hidden window asked to show as it is made is shown");
     }
     else
     {

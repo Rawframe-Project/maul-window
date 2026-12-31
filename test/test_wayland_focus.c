@@ -324,6 +324,7 @@ static mwinFrameResult LateFrame(mwinContext* context, void* user)
 
 static void CheckLate(void)
 {
+    CHECK(ServerForget(&s_server), "the first program is gone from the compositor");
     pthread_mutex_lock(&s_server.lock);
     s_activations = 0;
     pthread_mutex_unlock(&s_server.lock);

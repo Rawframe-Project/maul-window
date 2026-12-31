@@ -13,6 +13,8 @@
 //   it loses the focus and is revealed;
 // - minimized, it stays so through a configure that does not activate
 //   it, and is restored by one that does;
+// - its frame's minimize button minimizes it, and a configure that was sent
+//   before the compositor read that does not bring it back;
 // - a maximized mode asked for and configured is done;
 // - fullscreen and maximized states together are fullscreen;
 // - a maximize still waiting for its configure, superseded by a
@@ -28,8 +30,8 @@
 //   overflowing;
 // - what is asked in the frame that makes the window: a maximized mode the
 //   first configure grants is done by it, or denied by it, minimized is
-//   denied, a size is the one the window is made with, and a hidden one
-//   asked to show is shown;
+//   denied, a size is the one the window is made with, a hidden one asked
+//   to show is shown, and a shown one asked to hide is made hidden;
 // - a mode the compositor sends no configure for is denied in time, or done
 //   when the window has it.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
@@ -40,6 +42,7 @@
 #include "maul-window/clipboard.h"
 #include "maul-window/event.h"
 
+#include <linux/input-event-codes.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -63,6 +66,8 @@ typedef enum Phase
     phaseMinimized,
     phaseStillMinimized,
     phaseRestored,
+    phaseClicked,
+    phaseBack,
     phaseAskMaximized,
     phaseMaximized,
     phaseFullscreen,
@@ -176,6 +181,7 @@ static bool Ready(const Program* program)
                Find(program, mwin_eventRevealed) != nullptr;
     case phaseMinimized:
     case phaseRestored:
+    case phaseBack:
     case phaseFullscreen:
         return Find(program, mwin_eventModeChanged) != nullptr;
     case phaseForgotten:
@@ -183,6 +189,10 @@ static bool Ready(const Program* program)
                Find(program, mwin_eventModeChanged) != nullptr;
     case phaseSuperseded:
         return CountCompletions(program) >= 2 && Find(program, mwin_eventModeChanged) != nullptr;
+    case phaseClicked:
+        // Long after, the compositor has read it too.
+        return Find(program, mwin_eventOccluded) != nullptr &&
+               NowNs() - program->startNs >= SETTLE_NS;
     case phaseStillMinimized:
         return NowNs() - program->startNs >= SETTLE_NS;
     case phaseOffered:
@@ -203,6 +213,46 @@ static void Probe(Program* program, mwinContext* context)
     CHECK(mwinWindow_RequestClipboardRead(context, program->window, &program->probe) ==
               mwin_success,
           "a read of the offer asked for");
+}
+
+static int CountOf(const Program* program, mwinEventKind kind)
+{
+    int count = 0;
+    for (int i = 0; i < program->count; i++)
+    {
+        count += program->records[i].kind == kind;
+    }
+    return count;
+}
+
+// Clicks the minimize button of the frame, and sends a configure with the
+// click: the compositor has not read yet what the click asks for.
+static void ClickMinimize(Server* server, const uint32_t* states, int count)
+{
+    struct wl_resource* buttons = ServerPartAt(server, 640 - 3 * CAPTION, -CAPTION);
+    CHECK(buttons != nullptr, "the frame has its buttons");
+    if (buttons == nullptr)
+    {
+        return;
+    }
+    ServerPointerEnterOn(server, buttons, 10.0, 10.0);
+    ServerButton(server, BTN_LEFT, true);
+    pthread_mutex_lock(&server->lock);
+    wl_pointer_send_button(server->pointer, ++server->serial, 1000, BTN_LEFT,
+                           WL_POINTER_BUTTON_STATE_RELEASED);
+    wl_pointer_send_frame(server->pointer);
+    struct wl_array array;
+    wl_array_init(&array);
+    for (int i = 0; i < count; i++)
+    {
+        *(uint32_t*)wl_array_add(&array, sizeof(uint32_t)) = states[i];
+    }
+    xdg_toplevel_send_configure(server->toplevel, 0, 0, &array);
+    wl_array_release(&array);
+    xdg_surface_send_configure(server->xdgSurface, ++server->serial);
+    wl_display_flush_clients(server->display);
+    pthread_mutex_unlock(&server->lock);
+    ServerPointerLeaveFrom(server, buttons);
 }
 
 static void Advance(Program* program, mwinContext* context)
@@ -272,6 +322,15 @@ static void Advance(Program* program, mwinContext* context)
         break;
     case phaseRestored:
         CHECK(ModeIs(program, mwin_modeWindowed), "one that activates it restores it");
+        ClickMinimize(program->server, s_suspended, 2);
+        break;
+    case phaseClicked:
+        CHECK(ModeIs(program, mwin_modeMinimized) && CountOf(program, mwin_eventModeChanged) == 1,
+              "the frame's button minimizes it, and a configure from before leaves it so");
+        Configure(program, 0, 0, s_activated, 1);
+        break;
+    case phaseBack:
+        CHECK(ModeIs(program, mwin_modeWindowed), "one from after it restores it");
         CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeMaximized,
                                      &program->request) == mwin_success,
               "maximize");
@@ -389,6 +448,7 @@ typedef enum EarlyAsk
     earlyMinimized,
     earlySize,
     earlyShown,
+    earlyHidden,
     // Asked of a window that is made, by a compositor that says nothing.
     lateIgnored,
     lateSame,
@@ -421,9 +481,10 @@ static mwinResult EarlyInit(mwinContext* context, void* user)
     {
         return mwin_success;
     }
-    if (early->ask == earlyShown)
+    if (early->ask == earlyShown || early->ask == earlyHidden)
     {
-        return mwinWindow_RequestVisible(context, early->window, true, &early->request);
+        return mwinWindow_RequestVisible(context, early->window, early->ask == earlyShown,
+                                         &early->request);
     }
     return early->ask == earlySize
                ? mwinWindow_RequestSize(context, early->window, (mwinSize){333.0f, 222.0f},
@@ -507,6 +568,11 @@ static void CheckEarly(Server* server, EarlyAsk ask)
     {
         CHECK(ran && early.outcome == mwin_outcomeDone && early.state.visible,
               "a hidden window asked to show as it is made is shown");
+    }
+    else if (ask == earlyHidden)
+    {
+        CHECK(ran && early.outcome == mwin_outcomeDone && !early.state.visible,
+              "a window asked to hide before it is made is made hidden");
     }
     else
     {

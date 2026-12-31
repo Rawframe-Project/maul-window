@@ -170,9 +170,10 @@ static bool GiveMode(Order* order, mwinContext* context, int index, mwinWindowMo
 }
 
 // This window manager does all it is asked.
-static bool Allows(Order* order, const Asked* asked, mwinOutcome outcome)
+static bool Allows(Order* order, mwinContext* context, const Asked* asked, mwinOutcome outcome)
 {
     (void)order;
+    (void)context;
     (void)asked;
     (void)outcome;
     return false;

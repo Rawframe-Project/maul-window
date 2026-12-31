@@ -19,6 +19,7 @@
 #include "maul-window/window.h"
 
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +29,11 @@
 #include <unistd.h>
 #include <xcb/xcb.h>
 
-#define STEP_NS       3000000000ull
+#define STEP_NS 3000000000ull
+// How long the X server may take to start, and to end after each time it is
+// told to.
+#define SERVER_NS     10000000000ull
+#define SERVER_END_NS 5000000000ull
 #define SCREEN_WIDTH  1280
 #define SCREEN_HEIGHT 800
 // Where the test's own window manager puts a window without a place, x and y.
@@ -538,6 +543,24 @@ static inline bool ManagerRuns(const Manager* manager, const xcb_screen_t* scree
     return taken;
 }
 
+// Reads from an X server that starts, within its time.
+static inline ssize_t ReadServer(pid_t server, uint64_t startNs, int end, char* into, size_t size)
+{
+    uint64_t now = NowNs();
+    uint64_t leftNs = now - startNs < SERVER_NS ? SERVER_NS - (now - startNs) : 0;
+    struct pollfd watch = {.fd = end, .events = POLLIN};
+    if (poll(&watch, 1, (int)(leftNs / 1000000ull)) == 0)
+    {
+        (void)printf("FAIL: Xvfb did not name its display within %llu s\n",
+                     SERVER_NS / 1000000000ull);
+        (void)fflush(stdout);
+        (void)kill(server, SIGKILL);
+        (void)waitpid(server, nullptr, 0);
+        _exit(1);
+    }
+    return read(end, into, size);
+}
+
 // Starts an X server on a display of its own choice and names it in
 // DISPLAY: its process, or 0 where there is none.
 static inline pid_t StartServer(void)
@@ -564,8 +587,10 @@ static inline pid_t StartServer(void)
     // It writes its number and a newline once it takes connections.
     size_t length = 1;
     ssize_t got = 0;
+    uint64_t startNs = NowNs();
     while (length < sizeof(display) - 1 &&
-           (got = read(ends[0], display + length, sizeof(display) - 1 - length)) > 0 &&
+           (got = ReadServer(server, startNs, ends[0], display + length,
+                             sizeof(display) - 1 - length)) > 0 &&
            memchr(display, '\n', length + (size_t)got) == nullptr)
     {
         length += (size_t)got;
@@ -680,12 +705,39 @@ static inline void ManagerStart(Manager* manager, int argc, char** argv)
     (void)unsetenv("WAYLAND_DISPLAY");
 }
 
+// Tells an X server to end: whether it did within its time.
+static inline bool ServerEnds(pid_t server)
+{
+    (void)kill(server, SIGTERM);
+    uint64_t sentNs = NowNs();
+    while (waitpid(server, nullptr, WNOHANG) == 0)
+    {
+        if (NowNs() - sentNs > SERVER_END_NS)
+        {
+            return false;
+        }
+        struct timespec pause = {0, 500000};
+        // hygiene: yields while the X server ends, within the deadline
+        (void)nanosleep(&pause, nullptr);
+    }
+    return true;
+}
+
 static inline void ManagerStop(Manager* manager)
 {
     xcb_disconnect(manager->connection);
-    if (manager->server != 0)
+    if (manager->server == 0 || ServerEnds(manager->server))
     {
-        (void)kill(manager->server, SIGTERM);
+        return;
+    }
+    // An X server resets once its last client left, and loses a SIGTERM that
+    // comes at the moment it clears its flag for that.
+    (void)printf("Xvfb did not end after SIGTERM within %llu s: told again\n",
+                 SERVER_END_NS / 1000000000ull);
+    if (!ServerEnds(manager->server))
+    {
+        (void)printf("Xvfb did not end after a second SIGTERM either: killed\n");
+        (void)kill(manager->server, SIGKILL);
         (void)waitpid(manager->server, nullptr, 0);
     }
 }

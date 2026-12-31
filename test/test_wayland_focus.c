@@ -4,9 +4,11 @@
 // Focus requests on Wayland through xdg-activation, against the test
 // compositor of wayland_server.h and an activation global of the
 // test's own:
-// - the first window shown activates itself with the launcher's token,
-//   which leaves the environment; one made hidden leaves it there until
-//   it is shown, says that it is, and cannot be hidden again;
+// - the launcher's token leaves the environment as the context starts,
+//   before the program's init, and the environment is not changed after;
+// - the first window shown activates itself with it; one made hidden
+//   does so when it is shown, says that it is, and cannot be hidden
+//   again; a token longer than the room for one activates nothing;
 // - a focus request asks for a token with the serial of the latest
 //   input, the seat and the surface with the keyboard, and activates the
 //   window it was made for with it, done;
@@ -169,8 +171,7 @@ static void Next(mwinContext* context, Program* program)
     switch (program->step)
     {
     case 0:
-        CHECK(first && getenv("XDG_ACTIVATION_TOKEN") == nullptr,
-              "the first window shown activated with the launcher's token, which leaves");
+        CHECK(first, "the first window shown activated with the launcher's token");
         ServerEnter(&s_server);
         ServerKey(&s_server, KEY_A, true);
         pthread_mutex_lock(&s_server.lock);
@@ -226,6 +227,8 @@ static bool Ready(const Program* program)
 static mwinResult Init(mwinContext* context, void* user)
 {
     Program* program = user;
+    CHECK(getenv("XDG_ACTIVATION_TOKEN") == nullptr,
+          "the launcher's token left the environment before the program's init");
     program->startNs = NowNs();
     program->outcomes[0] = -1;
     program->outcomes[1] = -1;
@@ -252,9 +255,11 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     return program->done || late ? mwin_frameStop : mwin_frameContinue;
 }
 
-// A window made hidden, and shown some frames later.
+// A window made hidden, and shown some frames later, by a program whose
+// launcher's token can be used or not.
 typedef struct Late
 {
+    bool usable;
     uint64_t startNs;
     mwinWindowId window;
     mwinRequestId requests[2];
@@ -268,6 +273,9 @@ typedef struct Late
 static mwinResult LateInit(mwinContext* context, void* user)
 {
     Late* late = user;
+    CHECK(getenv("XDG_ACTIVATION_TOKEN") == nullptr, "the token left before the program's init");
+    // The program's own from here on: the library leaves it alone.
+    (void)setenv("XDG_ACTIVATION_TOKEN", "own", 1);
     late->startNs = NowNs();
     mwinWindowDef def = mwinDefaultWindowDef();
     def.visible = false;
@@ -307,7 +315,8 @@ static mwinFrameResult LateFrame(mwinContext* context, void* user)
                   mwin_success,
               "show it");
     }
-    if (late->outcomes[0] >= 0 && late->requests[1].index1 == 0 && Launched() > 0)
+    if (late->outcomes[0] >= 0 && late->requests[1].index1 == 0 &&
+        (Launched() > 0 || !late->usable))
     {
         CHECK(state.visible && late->shown, "a window shown later is told and says so");
         CHECK(mwinWindow_RequestVisible(context, late->window, false, &late->requests[1]) ==
@@ -322,24 +331,42 @@ static mwinFrameResult LateFrame(mwinContext* context, void* user)
                                                                : mwin_frameContinue;
 }
 
-static void CheckLate(void)
+// Runs a program that shows its window late, and waits until the
+// compositor has read all it sent.
+static Late RunLate(const char* token, bool usable)
 {
-    CHECK(ServerForget(&s_server), "the first program is gone from the compositor");
+    CHECK(ServerForget(&s_server), "the program before is gone from the compositor");
     pthread_mutex_lock(&s_server.lock);
     s_activations = 0;
+    s_token[0] = '\0';
     pthread_mutex_unlock(&s_server.lock);
-    (void)setenv("XDG_ACTIVATION_TOKEN", "launch-2", 1);
-    Late late = {.outcomes = {-1, -1}};
+    (void)setenv("XDG_ACTIVATION_TOKEN", token, 1);
+    Late late = {.usable = usable, .outcomes = {-1, -1}};
     mwinAppDef def = mwinDefaultAppDef();
     def.init = LateInit;
     def.frame = LateFrame;
     def.user = &late;
-    CHECK(mwinRun(&def) == mwin_success && late.done, "the second program runs");
-    CHECK(late.hidden, "a window made hidden is not shown, and leaves the launcher's token");
-    CHECK(late.outcomes[0] == mwin_outcomeDone && Launched() == 1 &&
-              getenv("XDG_ACTIVATION_TOKEN") == nullptr,
-          "it is activated with the token as it is shown");
+    CHECK(mwinRun(&def) == mwin_success && late.done, "a program that shows its window late runs");
+    CHECK(ServerForget(&s_server), "and is gone from the compositor");
+    const char* own = getenv("XDG_ACTIVATION_TOKEN");
+    CHECK(own != nullptr && strcmp(own, "own") == 0,
+          "showing a window leaves the environment as it is");
+    CHECK(late.outcomes[0] == mwin_outcomeDone, "the window is shown");
     CHECK(late.outcomes[1] == mwin_outcomeUnsupported, "a shown window cannot be hidden");
+    return late;
+}
+
+static void CheckLate(void)
+{
+    Late late = RunLate("launch-2", true);
+    CHECK(late.hidden, "a window made hidden is not shown, and does not use the launcher's token");
+    CHECK(Launched() == 1, "it is activated with the token as it is shown");
+    static char tooLong[4096];
+    memset(tooLong, 'x', sizeof(tooLong) - 1);
+    (void)RunLate(tooLong, false);
+    pthread_mutex_lock(&s_server.lock);
+    CHECK(s_activations == 0, "a token longer than the room for one activates nothing");
+    pthread_mutex_unlock(&s_server.lock);
 }
 
 int main(void)

@@ -93,6 +93,10 @@ typedef struct Manager
     // Whether it writes WM_STATE after it maps a window, not before, and
     // hears no place or size for a fullscreen window, rather than keep them.
     bool mapsFirst;
+    // Whether it maps a minimized window that comes back a step after it says
+    // so, and the one it is to map.
+    bool mapsLater;
+    xcb_window_t back;
     Before kept[MANAGER_KEPT];
     int keptNext;
 } Manager;
@@ -264,13 +268,29 @@ static inline void MapTaken(Manager* manager)
     }
 }
 
+// Maps the window that came back last.
+static inline void MapBack(Manager* manager)
+{
+    if (manager->back != 0 && StateOf(manager, manager->back) == stateNormal)
+    {
+        xcb_map_window(manager->connection, manager->back);
+    }
+    manager->back = 0;
+}
+
 // Brings a minimized window back.
-static inline void BringBack(const Manager* manager, xcb_window_t window)
+static inline void BringBack(Manager* manager, xcb_window_t window)
 {
     if (!manager->deaf)
     {
         Change(manager, window, manager->atoms[atomHidden], false);
         Put(manager, window, stateNormal);
+        if (manager->mapsLater)
+        {
+            MapBack(manager);
+            manager->back = window;
+            return;
+        }
         xcb_map_window(manager->connection, window);
     }
 }
@@ -391,8 +411,9 @@ static inline int ManageSome(Manager* manager, int most)
     {
         return 0;
     }
-    int count = manager->taken != 0;
+    int count = (manager->taken != 0) + (manager->back != 0);
     MapTaken(manager);
+    MapBack(manager);
     xcb_generic_event_t* got = nullptr;
     while (count < most && (got = xcb_poll_for_event(manager->connection)) != nullptr)
     {

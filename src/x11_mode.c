@@ -353,6 +353,7 @@ int mwinX11RequestVisible(mwinX11Platform* platform, mwinX11Window* window, uint
     const mwinWindow* core = &platform->context->windows[window->slot];
     bool done = IsAsAsked(platform, window, core->requests[index].value.visible);
     window->visibleRequest = done ? -1 : (int32_t)index;
+    window->visibleDeadlineNs = 0;
     return done ? mwin_outcomeDone : -1;
 }
 
@@ -377,6 +378,7 @@ static void Map(mwinX11Platform* platform, mwinX11Window* window)
     window->iconic = false;
     window->mapping = true;
     window->waitDeadlineNs = 0;
+    window->visibleDeadlineNs = 0;
     platform->api.mapWindow(platform->connection, window->window);
 }
 
@@ -384,6 +386,7 @@ static void Unmap(mwinX11Platform* platform, mwinX11Window* window)
 {
     window->unsettled = false;
     window->unmapping = window->mapping || platform->context->windows[window->slot].state.visible;
+    window->visibleDeadlineNs = 0;
     window->waitDeadlineNs = 0;
     platform->api.unmapWindow(platform->connection, window->window);
     if (IsPopup(platform, window->slot))
@@ -748,6 +751,8 @@ void mwinX11StartDeadlines(mwinX11Platform* platform, uint64_t now)
         mwinX11Window* window = &platform->windows[i];
         window->waitDeadlineNs =
             window->waitDeadlineNs == 0 ? now + DEADLINE_NS : window->waitDeadlineNs;
+        window->visibleDeadlineNs =
+            window->visibleDeadlineNs == 0 ? now + DEADLINE_NS : window->visibleDeadlineNs;
         window->modeDeadlineNs =
             window->modeDeadlineNs == 0 ? now + DEADLINE_NS : window->modeDeadlineNs;
     }
@@ -775,7 +780,7 @@ void mwinX11CheckDeadlines(mwinX11Platform* platform, uint64_t now)
             EndWait(platform, window, true);
         }
         bool waits = Waits(window, mwin_x11AskShow) || Waits(window, mwin_x11AskHide);
-        if (!waits && IsLate(window->waitDeadlineNs, now))
+        if (!waits && IsLate(window->visibleDeadlineNs, now))
         {
             AnswerVisible(platform, window, true);
         }

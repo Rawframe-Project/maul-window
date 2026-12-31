@@ -12,7 +12,9 @@
 // - a mode or visibility answered done was the window's by then;
 // - each window is as it was asked to be last, by the server and by its
 //   state, and one that is hidden is so once it is shown too.
-// A round comes from its seed alone. One that fails is run again without
+// A round's steps come from its seed alone, and it begins with nothing left of
+// the one before; how the server's events fall between them may differ. One
+// that fails is run again without
 // each of its steps, and the fewest that still fail are printed. A round in
 // which the machine kept a frame waiting is not judged: the backend's own
 // deadlines may have passed then.
@@ -95,7 +97,7 @@ typedef struct Wanted
     // The mode is not known: the keyboard may have brought it back from
     // minimized.
     bool anyMode;
-    // The user gave it a mode since it was made.
+    // The user gave it a mode, and what the program asks may still cross it.
     bool used;
     // The program asked for a mode since, before it heard of that one.
     bool crossed;
@@ -122,10 +124,14 @@ typedef struct Asked
     int answers;
     // The window was destroyed since.
     bool gone;
+    // It was on its way as the user gave the window a mode.
+    bool crossed;
 } Asked;
 
 typedef enum OrderPhase
 {
+    // The windows of the round before go.
+    orderClear,
     orderSteps,
     orderEnd,
     orderShown,
@@ -172,6 +178,8 @@ struct Order
     bool shrinking;
     int cut;
     char why[200];
+    // The round at hand failed, for that.
+    bool wrong;
     OrderPhase phase;
     int at;
     int waited;
@@ -311,7 +319,8 @@ static inline void Remember(Order* order, const Step* step, mwinRequestId id)
                                                     .kind = step->kind,
                                                     .window = step->window,
                                                     .value = step->value,
-                                                    .visible = step->visible};
+                                                    .visible = step->visible,
+                                                    .crossed = order->wanted[step->window].used};
     }
 }
 
@@ -409,6 +418,18 @@ static inline void Use(Order* order, mwinContext* context, const Step* step)
     {
         return;
     }
+    // What was answered may still be sent after.
+    bool pending = wanted->settled < 4;
+    for (int i = 0; i < order->askedCount; i++)
+    {
+        Asked* asked = &order->asked[i];
+        if (asked->window == step->window && !asked->gone)
+        {
+            pending = pending || asked->answers == 0;
+            asked->crossed = asked->crossed || asked->answers == 0;
+        }
+    }
+    wanted->settled = 0;
     if (!wanted->visible)
     {
         // Hidden meanwhile, it keeps the mode it had as the program knew it.
@@ -416,14 +437,6 @@ static inline void Use(Order* order, mwinContext* context, const Step* step)
         wanted->used = true;
         wanted->plain = false;
         return;
-    }
-    // What was answered may still be sent after.
-    bool pending = wanted->settled < 4;
-    for (int i = 0; i < order->askedCount; i++)
-    {
-        const Asked* asked = &order->asked[i];
-        pending = pending || (asked->window == step->window && !asked->gone &&
-                              (asked->answers == 0 || asked->kind == stepFocus));
     }
     wanted->mode = mode;
     wanted->anyMode = pending;
@@ -522,7 +535,7 @@ static inline bool SaysDone(Order* order, mwinContext* context, const Asked* ask
     }
     // The user may have changed it since, too.
     mwinWindowState state = {0};
-    if (asked->gone || order->wanted[asked->window].used ||
+    if (asked->gone || asked->crossed ||
         mwinWindow_GetState(context, order->windows[asked->window], &state) != mwin_success)
     {
         return true;
@@ -567,7 +580,8 @@ static inline void Answer(Order* order, mwinContext* context, const mwinCompleti
     }
     mwinOutcome outcome = completion->outcome;
     Wanted* wanted = &order->wanted[asked->window];
-    if (outcome == mwin_outcomeDenied && !asked->gone && wanted->used)
+    bool refused = outcome == mwin_outcomeDenied && asked->crossed && asked->kind == stepMode;
+    if (refused && !asked->gone)
     {
         // The user was first, or last.
         wanted->anyMode = true;
@@ -593,11 +607,29 @@ static inline void Answer(Order* order, mwinContext* context, const mwinCompleti
         AnsweredWrong(order, asked, "answered done before the window's state says so");
     }
     if (outcome != mwin_outcomeDone && outcome != mwin_outcomeSuperseded &&
-        outcome != mwin_outcomeCancelled && asked->kind != stepCursor &&
-        !order->server->allows(order, asked, outcome) &&
-        !(outcome == mwin_outcomeDenied && wanted->used))
+        outcome != mwin_outcomeCancelled && asked->kind != stepCursor && !refused &&
+        !order->server->allows(order, asked, outcome))
     {
         AnsweredWrong(order, asked, outcome == mwin_outcomeDenied ? "denied" : "refused");
+    }
+}
+
+// A turn in which the server did all: after a few with nothing asked or
+// answered, all that the user did is known on both sides.
+static inline void Settle(Order* order, int window)
+{
+    Wanted* wanted = &order->wanted[window];
+    bool open = false;
+    for (int i = 0; i < order->askedCount; i++)
+    {
+        const Asked* asked = &order->asked[i];
+        open = open || (asked->window == window && !asked->gone && asked->answers == 0);
+    }
+    wanted->settled += 1;
+    if (!open && wanted->settled >= 4)
+    {
+        wanted->used = false;
+        wanted->crossed = false;
     }
 }
 
@@ -609,6 +641,7 @@ static inline void Begin(Order* order, const Round* round)
     order->waited = 0;
     order->askedCount = 0;
     order->wrongAnswer[0] = '\0';
+    order->wrong = false;
     order->stalled = false;
     order->quiet = 0;
     order->frameNs = 0;
@@ -675,38 +708,53 @@ static inline Round Without(const Round* round, int cut)
     return less;
 }
 
-// The next round: another seed's, or the failing one with one thing less.
-static inline void NextRound(Order* order, mwinContext* context, const char* wrong)
+// Ends a round, with what is wrong or null: its windows go, and once nothing
+// is left of them the next begins.
+static inline void EndRound(Order* order, mwinContext* context, const char* wrong)
 {
-    if (wrong != nullptr)
+    order->wrong = wrong != nullptr;
+    if (order->wrong)
     {
         (void)snprintf(order->why, sizeof(order->why), "%s, %s", wrong,
                        order->phase == orderShown ? "once shown at last" : "in the end");
-        order->failing = order->round;
-        if (!order->shrinking)
-        {
-            order->failed += 1;
-            (void)printf("a round of %d steps fails: seed=%llu: %s\n", order->round.count,
-                         (unsigned long long)order->round.seed, order->why);
-            for (int window = 0; window < ORDER_WINDOWS; window++)
-            {
-                if (order->wanted[window].there)
-                {
-                    order->server->tell(order, context, window);
-                }
-            }
-        }
-        order->cut = order->shrinking && order->cut <= 2 * order->round.count
-                         ? order->cut
-                         : 2 * order->round.count;
-        order->shrinking = true;
     }
     for (int window = 0; window < ORDER_WINDOWS; window++)
     {
         if (order->wanted[window].there)
         {
+            if (order->wrong && !order->shrinking)
+            {
+                order->server->tell(order, context, window);
+            }
             CloseWindow(order, context, window);
         }
+    }
+    order->phase = orderClear;
+    order->quiet = 0;
+    order->quietNs = OrderNow();
+}
+
+// Takes note of a round that failed, and tries it without its last step next.
+static inline void Fail(Order* order)
+{
+    order->failing = order->round;
+    if (!order->shrinking)
+    {
+        order->failed += 1;
+        (void)printf("a round of %d steps fails: seed=%llu: %s\n", order->round.count,
+                     (unsigned long long)order->round.seed, order->why);
+    }
+    int all = 2 * order->round.count;
+    order->cut = order->shrinking && order->cut <= all ? order->cut : all;
+    order->shrinking = true;
+}
+
+// The next round: another seed's, or the failing one with one thing less.
+static inline void NextRound(Order* order)
+{
+    if (order->wrong)
+    {
+        Fail(order);
     }
     while (order->shrinking && order->cut > 0)
     {
@@ -734,6 +782,25 @@ static inline void NextRound(Order* order, mwinContext* context, const char* wro
     }
 }
 
+// The windows are gone, and with them the last of what was asked: that was
+// answered too.
+static inline void Clear(Order* order, mwinContext* context)
+{
+    const char* wrong = WhatIsWrong(order, context);
+    bool waits = wrong != nullptr && order->wrongAnswer[0] == '\0' &&
+                 OrderNow() - order->quietNs < ORDER_QUIET_NS;
+    if (order->quiet < ORDER_QUIET_FRAMES || waits)
+    {
+        return;
+    }
+    if (wrong != nullptr && !order->wrong && !order->stalled)
+    {
+        order->wrong = true;
+        (void)snprintf(order->why, sizeof(order->why), "%s, with the windows gone", wrong);
+    }
+    NextRound(order);
+}
+
 // The server has done all it was given, or will not come right any more.
 static inline void Judge(Order* order, mwinContext* context)
 {
@@ -748,7 +815,7 @@ static inline void Judge(Order* order, mwinContext* context)
     if (order->stalled)
     {
         order->unjudged += 1;
-        NextRound(order, context, nullptr);
+        EndRound(order, context, nullptr);
         return;
     }
     bool hidden = false;
@@ -758,7 +825,7 @@ static inline void Judge(Order* order, mwinContext* context)
     }
     if (wrong != nullptr || !hidden)
     {
-        NextRound(order, context, wrong);
+        EndRound(order, context, wrong);
         return;
     }
     for (int window = 0; window < ORDER_WINDOWS; window++)
@@ -814,7 +881,7 @@ static inline mwinFrameResult OrderFrame(mwinContext* context, void* user)
         happened += order->server->serve(order, ORDER_ALL);
         order->quiet = happened > 0 ? 0 : order->quiet + 1;
         order->quietNs = happened > 0 ? now : order->quietNs;
-        Judge(order, context);
+        (order->phase == orderClear ? Clear : Judge)(order, context);
     }
     while (order->phase == orderSteps && !order->over)
     {
@@ -824,7 +891,7 @@ static inline mwinFrameResult OrderFrame(mwinContext* context, void* user)
             (void)order->server->serve(order, step->turn);
             for (int i = 0; i < ORDER_WINDOWS && step->turn == ORDER_ALL; i++)
             {
-                order->wanted[i].settled += 1;
+                Settle(order, i);
             }
             order->waited += 1;
             break;
@@ -850,8 +917,8 @@ static inline mwinFrameResult OrderFrame(mwinContext* context, void* user)
     return order->over ? mwin_frameStop : mwin_frameContinue;
 }
 
-// Runs the rounds the arguments ask for. True when none failed, and most
-// were judged.
+// Runs the rounds the arguments ask for. True when none failed, and nearly
+// all were judged.
 static inline bool RunOrder(Order* order, int argc, char** argv)
 {
     order->seed = 1;
@@ -896,7 +963,13 @@ static inline bool RunOrder(Order* order, int argc, char** argv)
     (void)printf("%d rounds from seed=%llu in %.1f s, %d not judged, %d wrong\n", order->done,
                  (unsigned long long)order->seed, (double)(OrderNow() - startNs) / 1e9,
                  order->unjudged, order->failed);
-    return ran && order->failed == 0 && order->unjudged * 2 <= order->done;
+    // A machine that stalls in more than every tenth proves nothing.
+    bool proves = order->unjudged * 10 <= order->done;
+    if (!proves)
+    {
+        (void)printf("too many rounds were not judged: this run proves nothing\n");
+    }
+    return ran && order->failed == 0 && proves;
 }
 
 #endif // MAUL_WINDOW_TEST_ANY_ORDER_H

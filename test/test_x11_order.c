@@ -14,6 +14,11 @@ static void BeginRound(Order* order, const Round* round)
 {
     Manager* manager = order->user;
     manager->mapsFirst = (round->way & 1) != 0;
+    manager->mapsLater = (round->way & 2) != 0;
+    // Nothing of the round before is left.
+    manager->focused = 0;
+    memset(manager->kept, 0, sizeof(manager->kept));
+    manager->keptNext = 0;
 }
 
 static int Serve(Order* order, int most)

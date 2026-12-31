@@ -9,7 +9,9 @@
 // - one the window manager does nothing for is denied after that time;
 // - a minimized window that is to come back for the keyboard is waited for,
 //   whatever is said of it before it does: a request to minimize it is
-//   answered once it is minimized again, not before it came back.
+//   answered once it is minimized again, not before it came back;
+// - a maximized window the user minimizes, of which the program has heard only
+//   that it is unmapped, or nothing, comes back for the mode it asks for then.
 // Skipped (exit status 77) without Xvfb.
 
 #include "test_harness.h"
@@ -39,6 +41,11 @@ typedef enum Phase
     phaseSaidAgain,
     phaseMinimizeAsked,
     phaseServed,
+    phaseMaximized,
+    phaseHalfway,
+    phaseHalfwayAsked,
+    phaseBack,
+    phaseUnheard,
     phaseDone,
 } Phase;
 
@@ -82,6 +89,12 @@ static void Asked(Program* program, mwinResult asked)
     CHECK(asked == mwin_success, "asked for");
     program->outcome = NO_OUTCOME;
     program->left = false;
+}
+
+static void AskMaximized(mwinContext* context, Program* program)
+{
+    Asked(program,
+          mwinWindow_RequestMode(context, program->window, mwin_modeMaximized, &program->request));
 }
 
 // The first case: the window is said to be back, and mapped only later.
@@ -198,8 +211,65 @@ static bool ComeBack(mwinContext* context, Program* program, uint64_t sinceNs)
         CHECK(program->outcome == mwin_outcomeDone && !program->left &&
                   IsMinimized(context, program),
               "and is done once it is minimized again, which it stays");
+        AskMaximized(context, program);
         return true;
     }
+}
+
+static bool IsMaximized(mwinContext* context, const Program* program)
+{
+    const Manager* manager = &program->manager;
+    xcb_window_t window = Handle(context, program->window);
+    mwinWindowState state = StateNow(context, program);
+    return state.mode == mwin_modeMaximized && state.visible && Mapped(manager, window) &&
+           StateOf(manager, window) == stateNormal && Has(manager, window, atomVertical);
+}
+
+// The fourth: the user minimizes a maximized window, and the program asks for
+// maximized before it has heard all of it.
+static bool MinimizedMeanwhile(mwinContext* context, Program* program, uint64_t sinceNs)
+{
+    Manager* manager = &program->manager;
+    xcb_window_t window = Handle(context, program->window);
+    if (program->phase == phaseHalfway || program->phase == phaseHalfwayAsked)
+    {
+        if (program->frames < SOME)
+        {
+            return false;
+        }
+        if (program->phase == phaseHalfway)
+        {
+            AskMaximized(context, program);
+            return true;
+        }
+        CHECK(program->outcome == NO_OUTCOME || sinceNs > SURELY_NS,
+              "a mode is not answered while the window may be on its way to minimized");
+        Change(manager, window, manager->atoms[atomHidden], true);
+        return true;
+    }
+    (void)Manage(manager);
+    bool answered = program->outcome != NO_OUTCOME && program->frames >= 5 * SOME;
+    if (sinceNs < STEP_NS && !(answered && IsMaximized(context, program)))
+    {
+        return false;
+    }
+    CHECK(program->outcome == mwin_outcomeDone && IsMaximized(context, program),
+          "a window minimized before it was asked for a mode comes back in it");
+    if (program->phase == phaseMaximized)
+    {
+        // All but the last of what a window manager says as it minimizes one.
+        KeptOf(manager, window)->unmaps += 1;
+        xcb_unmap_window(manager->connection, window);
+        Put(manager, window, stateIconic);
+    }
+    if (program->phase == phaseBack)
+    {
+        // In one frame, so that nothing of it is heard.
+        Iconify(manager, window);
+        xcb_flush(manager->connection);
+        AskMaximized(context, program);
+    }
+    return true;
 }
 
 static mwinResult Init(mwinContext* context, void* user)
@@ -231,7 +301,8 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     uint64_t sinceNs = NowNs() - program->phaseNs;
     bool over = program->phase <= phaseMapped    ? ShowLate(context, program, sinceNs)
                 : program->phase <= phaseIgnored ? ShowIgnored(context, program, sinceNs)
-                                                 : ComeBack(context, program, sinceNs);
+                : program->phase <= phaseServed  ? ComeBack(context, program, sinceNs)
+                                                 : MinimizedMeanwhile(context, program, sinceNs);
     // What was sent has reached the X server, and the backend.
     free(xcb_get_input_focus_reply(program->manager.connection,
                                    xcb_get_input_focus(program->manager.connection), nullptr));

@@ -247,6 +247,7 @@ static void Ask(const mwinX11Platform* platform, mwinX11Window* window, mwinWind
 {
     window->askedMode = (int32_t)mode;
     window->modeDeadlineNs = 0;
+    window->leaving = false;
     SendMode(platform, window, mode);
 }
 
@@ -279,11 +280,20 @@ static void AskNext(mwinX11Platform* platform, mwinX11Window* window, bool late)
     // Minimized is so once WM_STATE says it too: before, a window manager is
     // still at it, and would minimize the window whatever it is asked.
     bool shown = (int32_t)mode == asked && (mode != mwin_modeMinimized || window->iconic);
-    if (asked >= 0 && !late && !shown)
+    // Unmapped but not said to be minimized: a window manager is minimizing
+    // it, or it is on another desktop, which some unmap it for.
+    bool halfway = !core->state.visible && mode != mwin_modeMinimized;
+    if (window->leaving && mode == mwin_modeMinimized && window->iconic)
+    {
+        // The user minimized it before it was asked for: it is to come back.
+        asked = -1;
+    }
+    else if (asked >= 0 && !late && (!shown || (window->leaving && halfway)))
     {
         return;
     }
     window->askedMode = -1;
+    window->leaving = false;
     if (window->modeRequest < 0)
     {
         return;
@@ -308,7 +318,18 @@ static void AskNext(mwinX11Platform* platform, mwinX11Window* window, bool late)
     {
         // The window has the mode as far as is known: the user may have given
         // it another since, and the window manager says nothing to one it has.
+        if (halfway && !late)
+        {
+            Ask(platform, window, wanted);
+            window->leaving = true;
+            return;
+        }
         SendMode(platform, window, wanted);
+        if (wanted != mwin_modeMinimized)
+        {
+            // Nothing to one that is mapped, and one minimized since comes back.
+            platform->api.mapWindow(platform->connection, window->window);
+        }
     }
     window->modeRequest = -1;
     mwinComplete(platform->context, window->slot, request,
@@ -601,6 +622,7 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
         window->unsettled || window->askedMode >= 0 || core->state.mode != mwin_modeWindowed;
     window->withdrawn = true;
     window->askedMode = -1;
+    window->leaving = false;
     int32_t request = window->modeRequest;
     if (request >= 0)
     {

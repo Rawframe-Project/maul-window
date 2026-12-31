@@ -20,6 +20,8 @@ A program is made per-monitor DPI aware (version 2) when the context starts, unl
 
 One build carries the Wayland and X11 backends. At run time Wayland is chosen where `WAYLAND_DISPLAY` names a compositor, else X11 where `DISPLAY` names a server; a backend that cannot reach its window system gives way to the next. `libwayland-client`, `libxkbcommon`, `libxcb` and its extensions, and `libdbus-1` are opened when a context starts, so the program runs where any of them is missing, with less.
 
+On Wayland the environment changes once, while `mwinRun` starts the context and before `init` runs: `XDG_ACTIVATION_TOKEN`, with which a launcher lets the first window take the focus, and `WAYLAND_SOCKET` are read and removed, so that programs this one starts do not take them. Changing the environment is not safe while another thread reads it, so call `mwinRun` before starting threads that use `getenv`, or start them from `init`. After that the library only reads the environment.
+
 The services (opening addresses, revealing files, keeping awake, file dialogs, the desktop's preferences) go through `xdg-open` and the session bus, which inside a Flatpak or a Snap reach the desktop portal. Inside a Flatpak, knowing whether the device runs on battery needs the program's permission to talk to UPower on the system bus.
 
 ## macOS

@@ -348,6 +348,10 @@ typedef struct mwinWaylandText
 // The most bytes of MIME types kept of an offer.
 #define MWIN_WAYLAND_TYPE_BYTES 1024
 
+// The room for the launcher's activation token and its NUL. The ones
+// compositors make are far shorter; a longer one is not used.
+#define MWIN_WAYLAND_TOKEN_BYTES 1024
+
 // The MIME types an offer has, each with a NUL after it, as many as fit;
 // those longer than a data read may ask for are left out.
 typedef struct mwinWaylandTypes
@@ -447,6 +451,9 @@ struct mwinWaylandPlatform
     struct zwp_text_input_manager_v3* textInputs;
     // Without it, focus requests are unsupported.
     struct xdg_activation_v1* activation;
+    // The launcher's token, for the first window shown; empty without one
+    // and once used (wayland_activation.c).
+    char launchToken[MWIN_WAYLAND_TOKEN_BYTES];
     mwinWaylandCursorTheme cursorTheme;
     mwinWaylandImageCursor imageCursor;
     // The first seat, its registry name, and its keyboard. libxkbcommon

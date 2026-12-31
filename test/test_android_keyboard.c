@@ -27,7 +27,7 @@
 
 #define DEADLINE_NS 20000000000ull
 // Longer than a keyboard is gone until the user counts as having closed it.
-#define CLOSED_NS 3000000000ull
+#define CLOSED_NS 4000000000ull
 // How long a new activity is given to show one it should not.
 #define SHOWN_NS   1500000000ull
 #define OUT_PATH   "/data/data/" MWIN_TEST_PACKAGE "/files/out"
@@ -187,6 +187,10 @@ static void Advance(Program* program, mwinContext* context)
     case 0:
         (void)OwnFlag(ActivityWithSurface(context, program->window), "install",
                       "(Landroid/app/Activity;)V");
+        // While the window accepts text, the input method gets the keys first,
+        // the back key among them.
+        CHECK(mwinWindow_RequestTextInput(context, program->window, true, nullptr) == mwin_success,
+              "text input");
         Ask(program, context, "the keyboard asked for");
         break;
     case 1:

@@ -50,15 +50,18 @@ public class Activity extends NativeActivity {
     // the input method manager refused it.
     private boolean refused;
     // How long the keyboard is gone from a window that has the focus until
-    // the user counts as having closed it: an activity that is about to be
-    // made anew loses the keyboard too, and goes sooner.
-    private static final int CLOSED_MS = 2000;
-    // The keyboard was seen since it was asked for last.
+    // the user counts as having closed it. An activity about to be made
+    // anew loses the keyboard too, and goes sooner; another input method
+    // that takes over, as for voice, may take two seconds to show.
+    private static final int CLOSED_MS = 3000;
+    // The keyboard was seen since it was asked for last, and the user
+    // closed it: it is not shown again until the program asks, or it is
+    // there again by itself.
     private boolean seen;
-    private final Runnable closed = () -> {
+    private boolean closed;
+    private final Runnable close = () -> {
         if (keyboard && hasWindowFocus()) {
-            keyboard = false;
-            nativeKeyboardClosed(program);
+            setClosed(true);
         }
     };
     // The pointer icon asked for, which a view made later takes too.
@@ -90,9 +93,11 @@ public class Activity extends NativeActivity {
             // A floating keyboard has no inset, but is visible.
             boolean visible = insets.isVisible(WindowInsets.Type.ime());
             seen |= visible;
-            field.removeCallbacks(closed);
-            if (seen && !visible && hasWindowFocus()) {
-                field.postDelayed(closed, CLOSED_MS);
+            field.removeCallbacks(close);
+            if (visible && closed) {
+                setClosed(false);
+            } else if (seen && !visible && !closed && hasWindowFocus()) {
+                field.postDelayed(close, CLOSED_MS);
             }
             return insets;
         });
@@ -102,16 +107,16 @@ public class Activity extends NativeActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         // Without the focus the keyboard goes by itself.
-        field.removeCallbacks(closed);
+        field.removeCallbacks(close);
         // A keyboard asked for before the window had the focus shows now.
-        if (hasFocus && keyboard) {
+        if (hasFocus && keyboard && !closed) {
             showKeyboard(true, purpose);
         }
     }
 
     @Override
     protected void onPause() {
-        field.removeCallbacks(closed);
+        field.removeCallbacks(close);
         super.onPause();
     }
 
@@ -123,13 +128,18 @@ public class Activity extends NativeActivity {
         }
     }
 
+    private void setClosed(boolean closed) {
+        this.closed = closed;
+        nativeKeyboardClosed(program, closed);
+    }
+
     /** Shows or hides the on-screen keyboard for a purpose; called by the library. */
     void showKeyboard(boolean shown, int purpose) {
         // Asked for, the keyboard makes the field an editor: input starts
         // anew so that the system learns it, and the purpose's input type
         // with it. The composition is accepted: the old connection's
         // closing finishes it, and only stopping text input drops it.
-        boolean changed = purpose != this.purpose || (shown && !keyboard);
+        boolean changed = purpose != this.purpose || (shown && (!keyboard || closed));
         this.keyboard = shown;
         this.purpose = purpose;
         if (field == null) {
@@ -138,7 +148,8 @@ public class Activity extends NativeActivity {
             return;
         }
         seen = false;
-        field.removeCallbacks(closed);
+        closed = false;
+        field.removeCallbacks(close);
         InputMethodManager manager = getSystemService(InputMethodManager.class);
         if (changed) {
             manager.restartInput(field);
@@ -203,7 +214,7 @@ public class Activity extends NativeActivity {
     static native void nativeInsets(long program, int left, int top, int right, int bottom,
             int keyboard);
 
-    static native void nativeKeyboardClosed(long program);
+    static native void nativeKeyboardClosed(long program, boolean closed);
 
     // The input type of a purpose (mwinInputPurpose): nothing is corrected,
     // capitalized or completed.
@@ -237,7 +248,7 @@ public class Activity extends NativeActivity {
         // gains the focus, which in landscape covers the window's middle.
         @Override
         public boolean onCheckIsTextEditor() {
-            return keyboard;
+            return keyboard && !closed;
         }
 
         @Override

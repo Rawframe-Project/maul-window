@@ -260,16 +260,16 @@ static void JNICALL Insets(JNIEnv* env, jclass type, jlong program, jint left, j
     }
 }
 
-// The user closed the keyboard: a later activity does not show it, nor does
-// this one as it has the focus again.
-static void JNICALL KeyboardClosed(JNIEnv* env, jclass type, jlong program)
+// The user closed the keyboard asked for, which a later activity then does
+// not show, or it is there again.
+static void JNICALL KeyboardClosed(JNIEnv* env, jclass type, jlong program, jboolean closed)
 {
     (void)env;
     (void)type;
     mwinAndroidPlatform* platform = mwinAndroidProgramOf(program);
     if (platform != nullptr)
     {
-        platform->window.keyboard = false;
+        platform->window.keyboard = closed == JNI_FALSE;
     }
 }
 
@@ -280,7 +280,7 @@ bool mwinAndroidFindText(mwinAndroidPlatform* platform, ANativeActivity* activit
         {"nativeCompose", "(JLjava/lang/String;II)V", (void*)Compose},
         {"nativeKey", "(JIIII)V", (void*)Key},
         {"nativeInsets", "(JIIIII)V", (void*)Insets},
-        {"nativeKeyboardClosed", "(J)V", (void*)KeyboardClosed},
+        {"nativeKeyboardClosed", "(JZ)V", (void*)KeyboardClosed},
     };
     JNIEnv* env = activity->env;
     jclass library = mwinAndroidLoadClass(env, activity, "maul.window.Activity");

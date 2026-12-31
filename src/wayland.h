@@ -117,6 +117,8 @@ typedef struct mwinWaylandWindow
     // The size the window has, in logical units, and its scale: in 120ths
     // from fractional scaling, or an integer buffer scale.
     mwinSize size;
+    // The size it had last as it was windowed, or is to have.
+    mwinSize ownSize;
     uint32_t scale120;
     int32_t bufferScale;
     // The first configure made the window (mwin_eventWindowCreated).
@@ -127,6 +129,12 @@ typedef struct mwinWaylandWindow
     // Minimized on request. No configure says so, nor that the window
     // came back; its next activation does.
     bool minimized;
+    // Comes once the compositor has read that it is to be minimized: a
+    // configure sent before does not bring it back.
+    struct wl_callback* minimizeRead;
+    // A request to show a window that is not made yet, answered as it is, or
+    // -1.
+    int32_t visibleRequest;
     // A mode request waits for the compositor's next configure, or -1.
     int32_t modeRequest;
     // Comes once the compositor has read the mode request, and the time by

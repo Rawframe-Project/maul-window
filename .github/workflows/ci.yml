@@ -515,11 +515,19 @@ jobs:
       - name: Build
         run: |
           cmake --preset linux-clang-20-asan
-          cmake --build --preset linux-clang-20-asan --target test_x11_order
-      - name: Ten minutes of it
+          cmake --build --preset linux-clang-20-asan --target test_x11_order test_wayland_order
+      - name: Ten minutes of each
         env:
           SEED: ${{ github.run_number }}000000
-        run: out/linux-clang-20-asan/test_x11_order "seed=$SEED" rounds=100000000 seconds=600
+        run: |
+          mkdir -m 700 runtime
+          export XDG_RUNTIME_DIR="$PWD/runtime"
+          code=0
+          for test in x11 wayland; do
+            "out/linux-clang-20-asan/test_${test}_order" "seed=$SEED" rounds=100000000 seconds=600 &
+          done
+          for job in $(jobs -p); do wait "$job" || code=1; done
+          exit "$code"
 
   # The Linux gamepads, through virtual pads the test makes with /dev/uinput,
   # every night. A container job gets no input devices, so this one runs the

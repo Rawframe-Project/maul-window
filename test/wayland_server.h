@@ -1000,7 +1000,9 @@ static inline void ServerGetSubsurface(struct wl_client* client, struct wl_resou
         int index = server->shell.parts++;
         server->parts[index].surface = surface;
         server->parts[index].subsurface = subsurface;
+        return;
     }
+    (void)printf("the stand-in compositor keeps no more than %d parts\n", SERVER_PARTS);
 }
 
 static const struct wl_subcompositor_interface s_serverSubcompositor = {
@@ -1516,6 +1518,37 @@ static inline TextState ServerText(Server* server)
 static inline void ServerPointerLeave(Server* server)
 {
     ServerPointerLeaveFrom(server, nullptr);
+}
+
+// Waits until a program that ended is gone from the compositor too, which
+// reads what it sent until then, and forgets its windows: the next program
+// starts with every surface, part and buffer to be kept still free. False
+// when it is not gone in time.
+static inline bool ServerForget(Server* server)
+{
+    for (int i = 0; i < 10000; i++)
+    {
+        pthread_mutex_lock(&server->lock);
+        bool gone = wl_list_empty(wl_display_get_client_list(server->display)) != 0;
+        if (gone)
+        {
+            memset(server->surfaces, 0, sizeof(server->surfaces));
+            memset(server->parts, 0, sizeof(server->parts));
+            memset(server->buffers, 0, sizeof(server->buffers));
+            server->bufferCount = 0;
+            server->shell = (Shell){0};
+            server->configured = false;
+        }
+        pthread_mutex_unlock(&server->lock);
+        if (gone)
+        {
+            return true;
+        }
+        struct timespec pause = {0, 500000};
+        // hygiene: yields to the compositor's thread, at most five seconds in all
+        (void)nanosleep(&pause, nullptr);
+    }
+    return false;
 }
 
 // Configures the toplevel again, as a compositor that resizes it or

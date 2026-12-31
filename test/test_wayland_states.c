@@ -470,8 +470,6 @@ static void CheckEarly(Server* server, EarlyAsk ask)
     pthread_mutex_lock(&server->lock);
     server->gathers = ask == earlyMaximized || ask == earlyRefused;
     server->refuses = ask == earlyRefused;
-    server->configured = false;
-    server->shell.unmaximizes = 0;
     pthread_mutex_unlock(&server->lock);
     Early early = {.server = server, .ask = ask, .outcome = -1};
     mwinAppDef def = mwinDefaultAppDef();
@@ -516,10 +514,9 @@ static void CheckEarly(Server* server, EarlyAsk ask)
                   early.state.size.height == 222.0f,
               "a window is made with the size asked for as it is made");
     }
+    CHECK(ServerForget(server), "the program is gone from the compositor");
     pthread_mutex_lock(&server->lock);
     server->gathers = false;
-    server->configured = false;
-    server->shell.maximizes = 0;
     pthread_mutex_unlock(&server->lock);
 }
 

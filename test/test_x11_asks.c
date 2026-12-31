@@ -410,6 +410,14 @@ static bool IsInPlace(const Program* program, const mwinWindowState* state, xcb_
         static const uint32_t place[2] = {(uint32_t)PLACE, (uint32_t)PLACE};
         static const uint32_t size[2] = {NEXT_WIDTH, NEXT_HEIGHT};
         static const uint32_t own[2] = {WIDTH, HEIGHT};
+        const Start* start = &s_starts[round->start];
+        bool settled = !start->made && start->visible && made != mwin_modeMinimized;
+        if (round->mapsFirst && ((made == mwin_modeBorderlessFullscreen && start->visible) ||
+                                 (settled && round->first == askFullscreen)))
+        {
+            // Fullscreen before the place or size came, which it does not hear.
+            return true;
+        }
         // One hidden while it fills the screen is placed anew as it shows.
         bool placed = wanted->placed && !(full && round->second == askHide);
         return HasOwn(manager, window, placed ? place : nullptr, wanted->sized ? size : own);

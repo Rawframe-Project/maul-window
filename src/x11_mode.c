@@ -533,7 +533,9 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
         window->hiddenMode =
             window->askedMode >= 0 ? (mwinWindowMode)window->askedMode : core->state.mode;
     }
-    window->restoresSize = window->unsettled || core->state.mode != mwin_modeWindowed;
+    // A mode in flight may size it still.
+    window->restoresSize =
+        window->unsettled || window->askedMode >= 0 || core->state.mode != mwin_modeWindowed;
     window->withdrawn = true;
     window->askedMode = -1;
     int32_t request = window->modeRequest;

@@ -4,7 +4,8 @@
 // A window manager for the tests of X11 windows, small, on an Xvfb of the
 // test's own, where no other test's windows are: it takes a window and maps
 // it a step later, and hears nothing about it meanwhile, as metacity, or
-// says that it took it only once it is mapped, as others may; lets
+// says that it took it only once it is mapped, as others may, which then
+// lose a place asked for while it is fullscreen; lets
 // go of a hidden window's state as EWMH asks; sizes a fullscreen one; and
 // gives a window the keyboard, for which it brings a minimized one back.
 // With the argument "running" a test takes the window manager that runs on
@@ -73,7 +74,8 @@ typedef struct Manager
     // since, and whether it brings no minimized window back.
     xcb_window_t focused;
     bool deaf;
-    // Whether it writes WM_STATE after it maps a window, not before.
+    // Whether it writes WM_STATE after it maps a window, not before, and
+    // hears no place or size for a fullscreen window, rather than keep them.
     bool mapsFirst;
     // A fullscreen window's place and size before, which it comes back to.
     uint32_t before[4];
@@ -287,7 +289,7 @@ static inline void OnConfigureRequest(Manager* manager, const xcb_configure_requ
         Has(manager, asked->window, atomFullscreen))
     {
         // For when it leaves the screen again.
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 4 && !manager->mapsFirst; i++)
         {
             manager->before[i] = (mask & fields[i]) != 0 ? all[i] : manager->before[i];
         }

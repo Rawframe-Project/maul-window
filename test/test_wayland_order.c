@@ -59,6 +59,11 @@ typedef struct Role
     // configured last.
     int32_t own[2];
     bool filled;
+    // The last configure sent to a window that did not fill the screen, and
+    // whether the client acknowledged that or a later one last: what it says
+    // of its size before is of one that filled it.
+    uint32_t ownSerial;
+    bool ownAcked;
 } Role;
 
 static Server s_server;
@@ -248,18 +253,29 @@ static void SetGeometry(struct wl_client* client, struct wl_resource* resource, 
     }
     const int32_t geometry[4] = {x, y, width, height};
     memcpy(role->geometry, geometry, sizeof(geometry));
-    if (!role->filled && !role->fullscreen && !role->maximized)
+    if (!role->filled && !role->fullscreen && !role->maximized &&
+        (role->ownAcked || !role->configured))
     {
         role->own[0] = width;
         role->own[1] = height;
     }
 }
 
+static void Acknowledge(struct wl_client* client, struct wl_resource* resource, uint32_t serial)
+{
+    Role* role = RoleOf(resource);
+    if (role != nullptr)
+    {
+        role->ownAcked = !role->filled && serial >= role->ownSerial;
+    }
+    ServerAck(client, resource, serial);
+}
+
 static const struct xdg_surface_interface s_xdgSurface = {
     .destroy = ServerDestroyResource,
     .get_toplevel = GetToplevel,
     .set_window_geometry = SetGeometry,
-    .ack_configure = ServerAck,
+    .ack_configure = Acknowledge,
 };
 
 static void GetXdgSurface(struct wl_client* client, struct wl_resource* resource, uint32_t id,
@@ -324,6 +340,11 @@ static void Configure(Role* role)
     xdg_toplevel_send_configure(role->toplevel, width, height, &states);
     wl_array_release(&states);
     xdg_surface_send_configure(role->xdgSurface, ++s_server.serial);
+    if (!fills && (role->filled || !role->configured))
+    {
+        role->ownSerial = s_server.serial;
+        role->ownAcked = false;
+    }
     role->filled = fills;
     role->configured = true;
     role->due = false;

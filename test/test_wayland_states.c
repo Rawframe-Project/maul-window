@@ -27,8 +27,9 @@
 //   told as the window's scale, its frame left undrawn rather than
 //   overflowing;
 // - what is asked in the frame that makes the window: a maximized mode the
-//   first configure grants is done by it, or denied by it, minimized is denied, a size is the
-//   one the window is made with, and a hidden one asked to show is shown;
+//   first configure grants is done by it, or denied by it, minimized is
+//   denied, a size is the one the window is made with, and a hidden one
+//   asked to show is shown;
 // - a mode the compositor sends no configure for is denied in time, or done
 //   when the window has it.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.

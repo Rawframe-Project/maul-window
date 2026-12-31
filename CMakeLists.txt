@@ -760,7 +760,7 @@ if(MAUL_WINDOW_BUILD_TESTS)
         # Applications in the emulator, built by tools/build_android_app.sh
         # without Gradle and run by tools/run_android_app.sh.
         set(MWIN_ANDROID_TESTS android android_input android_cursor android_ime android_ime_purpose
-            android_pad android_services android_clipboard android_dialog android_drop
+            android_keyboard android_pad android_services android_clipboard android_dialog android_drop
             android_system android_access android_pad_ds4 android_touch android_config)
         # The one application that declares configChanges, as a program
         # may: a turn, the night mode and the font scale come to the

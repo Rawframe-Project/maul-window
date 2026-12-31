@@ -18,11 +18,14 @@
 // again alike change neither the safe area nor the keyboard. With a
 // limit of 256 bytes of text a window, a commit and then a composition of
 // 257 bytes are told as a reset each, with no text, and nothing is
-// allocated for them. The keyboard
-// shown after it is asked for another purpose is test_android_ime_purpose.c's.
+// allocated for them. Asked for as the screen is turned, which makes the
+// activity anew, the keyboard and its purpose are the new activity's too,
+// and a composition ends. The keyboard shown after it is asked for another
+// purpose is test_android_ime_purpose.c's.
 
 #include "test_android_app.h"
 #include "test_android_out.h"
+#include "test_android_view.h"
 #include "test_harness.h"
 
 #include "maul-window/context.h"
@@ -43,13 +46,14 @@
 #define DEADLINE_NS 20000000000ull
 #define OUT_PATH    "/data/data/" MWIN_TEST_PACKAGE "/files/out"
 #define RECORDS     64
-#define LAST_PHASE  16
+#define LAST_PHASE  18
 // The test's limit of text a window, and a text one byte past it.
 #define TEXT_BYTES 256
 
 // Android's input types (android.text.InputType).
 #define TYPE_CLASS_TEXT               0x1
 #define TYPE_CLASS_NUMBER             0x2
+#define TYPE_TEXT_VARIATION_EMAIL     0x20
 #define TYPE_TEXT_FLAG_NO_SUGGESTIONS 0x80000
 #define KEYCODE_DEL                   67
 
@@ -84,6 +88,10 @@ typedef struct Program
     uint64_t insetsNs;
     // Resets told since the last phase began.
     int resets;
+    // The surface that was last given a picture.
+    uint32_t painted;
+    // How the screen was before it is turned.
+    bool wasPortrait;
 } Program;
 
 // A text one byte past the limit.
@@ -187,17 +195,6 @@ static mwinWindowState StateOf(const Program* program, mwinContext* context)
     mwinWindowState state = {0};
     (void)mwinWindow_GetState(context, program->window, &state);
     return state;
-}
-
-// Calls a method of an object by name; an object result as a local
-// reference.
-static jobject CallObject(JNIEnv* env, jobject object, const char* name, const char* signature)
-{
-    jclass type = (*env)->GetObjectClass(env, object);
-    jobject result =
-        (*env)->CallObjectMethod(env, object, (*env)->GetMethodID(env, type, name, signature));
-    (*env)->DeleteLocalRef(env, type);
-    return result;
 }
 
 // The activity's focused view's input connection, as an input method
@@ -357,31 +354,11 @@ static bool Ready(const Program* program, mwinContext* context)
         return state.virtualKeyboard.height == 0.0f && NowNs() - program->insetsNs > 500000000u;
     case 10:
         return program->safeAreas >= 1 && program->keyboards >= 1;
+    case 18:
+        return ActivityWithSurface(context, program->window) != nullptr && state.focused &&
+               (state.pixelSize.width > state.pixelSize.height) == program->wasPortrait;
     default:
         return true;
-    }
-}
-
-// Shows a frame, drawn on the CPU: Android 14 and later send nothing to
-// a window whose surface never showed one.
-static void Paint(const Program* program, mwinContext* context)
-{
-    mwinNativeHandles handles = {0};
-    if (mwinWindow_GetNativeHandles(context, program->window, &handles) != mwin_success)
-    {
-        return;
-    }
-    ANativeWindow* window = handles.handles.android.window;
-    ANativeWindow_Buffer buffer;
-    (void)ANativeWindow_setBuffersGeometry(window, 0, 0, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
-    if (ANativeWindow_lock(window, &buffer, nullptr) == 0)
-    {
-        for (int32_t row = 0; row < buffer.height; row++)
-        {
-            memset((uint8_t*)buffer.bits + (size_t)row * (size_t)buffer.stride * 4u, 0x40,
-                   (size_t)buffer.width * 4u);
-        }
-        (void)ANativeWindow_unlockAndPost(window);
     }
 }
 
@@ -453,6 +430,19 @@ static void TellInsets(Program* program, const ANativeActivity* activity)
     (*env)->DeleteLocalRef(env, activities);
 }
 
+// Turns the screen the other way, for which Android makes the activity
+// anew, and asks for the keyboard for an address.
+static void TurnWithKeyboard(Program* program, mwinContext* context)
+{
+    mwinWindowState state = StateOf(program, context);
+    program->wasPortrait = state.pixelSize.height > state.pixelSize.width;
+    printf("adb: settings put system accelerometer_rotation 0\n");
+    printf("adb: settings put system user_rotation %d\n", program->wasPortrait ? 1 : 0);
+    CHECK(mwinWindow_RequestVirtualKeyboard(context, program->window, true, mwin_purposeEmail,
+                                            nullptr) == mwin_success,
+          "the keyboard asked for as the screen turns");
+}
+
 // A composition record is a notification: a later one replaces one still
 // waiting, so the test makes one composition call a frame.
 static void Advance(Program* program, mwinContext* context)
@@ -467,7 +457,6 @@ static void Advance(Program* program, mwinContext* context)
     switch (program->phase)
     {
     case 0:
-        Paint(program, context);
         CHECK(mwinWindow_RequestTextInputCaret(context, program->window, caret, nullptr) ==
                       mwin_success &&
                   mwinWindow_RequestTextInput(context, program->window, true, nullptr) ==
@@ -614,6 +603,17 @@ static void Advance(Program* program, mwinContext* context)
     case 16:
         CHECK(count == 0 && program->resets == 1 && s_allocations == 0,
               "a composition past the limit told as a reset, with no text and nothing allocated");
+        Text(env, connection, "setComposingText", "zz");
+        break;
+    case 17:
+        CHECK(count == 1 && IsPreedit(&records[0], "zz", 2), "composing as the screen turns");
+        TurnWithKeyboard(program, context);
+        break;
+    case 18:
+        CHECK(!StateOf(program, context).composing, "the composition ended with its activity");
+        CHECK(type == (TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_EMAIL | TYPE_TEXT_FLAG_NO_SUGGESTIONS),
+              "the activity made anew is asked for the keyboard's purpose");
+        CHECK(env != nullptr && IsEditor(env, activity), "and is an editor, as the keyboard needs");
         break;
     default:
         break;
@@ -643,6 +643,13 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     if (program->phase > LAST_PHASE)
     {
         return mwin_frameStop;
+    }
+    mwinWindowState state = StateOf(program, context);
+    if (state.created && !state.surfaceLost && state.surfaceGeneration != program->painted)
+    {
+        // An activity made anew has a surface that showed nothing yet.
+        Paint(context, program->window);
+        program->painted = state.surfaceGeneration;
     }
     if (Ready(program, context))
     {

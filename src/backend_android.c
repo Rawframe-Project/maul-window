@@ -499,18 +499,7 @@ static void Attach(mwinAndroidPlatform* platform, ANativeActivity* activity)
     callbacks->onInputQueueDestroyed = OnInputQueueDestroyed;
     callbacks->onConfigurationChanged = OnConfigurationChanged;
     AConfiguration_fromAssetManager(platform->configuration, activity->assetManager);
-    // A window kept awake keeps the joining activity's display awake too,
-    // its cursor shows over the joining activity's view, and the keyboard it
-    // asked for shows once that has the focus.
-    if (platform->slot >= 0 && platform->context->windows[platform->slot].state.awake)
-    {
-        mwinAndroidApplyAwake(platform, true);
-    }
-    if (platform->slot >= 0)
-    {
-        mwinAndroidApplyCursor(platform);
-        mwinAndroidApplyKeyboard(platform);
-    }
+    mwinAndroidGiveWindow(platform);
 }
 
 __attribute__((visibility("default"))) void

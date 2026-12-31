@@ -329,8 +329,5 @@ mwinOutcome mwinAndroidSetKeyboard(mwinAndroidPlatform* platform, bool visible,
 
 void mwinAndroidApplyKeyboard(mwinAndroidPlatform* platform)
 {
-    if (platform->window.keyboard)
-    {
-        (void)mwinAndroidSetKeyboard(platform, true, platform->window.purpose);
-    }
+    (void)mwinAndroidSetKeyboard(platform, platform->window.keyboard, platform->window.purpose);
 }

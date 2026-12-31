@@ -19,8 +19,9 @@
 // limit of 256 bytes of text a window, a commit and then a composition of
 // 257 bytes are told as a reset each, with no text, and nothing is
 // allocated for them. Asked for as the screen is turned, which makes the
-// activity anew, the keyboard and its purpose are the new activity's too.
-// The keyboard shown after it is asked for another purpose is test_android_ime_purpose.c's.
+// activity anew, the keyboard and its purpose are the new activity's too,
+// and a composition ends. The keyboard shown after it is asked for another
+// purpose is test_android_ime_purpose.c's.
 
 #include "test_android_app.h"
 #include "test_android_out.h"
@@ -44,7 +45,7 @@
 #define DEADLINE_NS 20000000000ull
 #define OUT_PATH    "/data/data/" MWIN_TEST_PACKAGE "/files/out"
 #define RECORDS     64
-#define LAST_PHASE  17
+#define LAST_PHASE  18
 // The test's limit of text a window, and a text one byte past it.
 #define TEXT_BYTES 256
 
@@ -363,7 +364,7 @@ static bool Ready(const Program* program, mwinContext* context)
         return state.virtualKeyboard.height == 0.0f && NowNs() - program->insetsNs > 500000000u;
     case 10:
         return program->safeAreas >= 1 && program->keyboards >= 1;
-    case 17:
+    case 18:
         return ActivityWithSurface(context, program->window) != nullptr && state.focused &&
                (state.pixelSize.width > state.pixelSize.height) == program->wasPortrait;
     default:
@@ -653,9 +654,14 @@ static void Advance(Program* program, mwinContext* context)
     case 16:
         CHECK(count == 0 && program->resets == 1 && s_allocations == 0,
               "a composition past the limit told as a reset, with no text and nothing allocated");
-        TurnWithKeyboard(program, context);
+        Text(env, connection, "setComposingText", "zz");
         break;
     case 17:
+        CHECK(count == 1 && IsPreedit(&records[0], "zz", 2), "composing as the screen turns");
+        TurnWithKeyboard(program, context);
+        break;
+    case 18:
+        CHECK(!StateOf(program, context).composing, "the composition ended with its activity");
         CHECK(type == (TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_EMAIL | TYPE_TEXT_FLAG_NO_SUGGESTIONS),
               "the activity made anew is asked for the keyboard's purpose");
         CHECK(env != nullptr && IsEditor(env, activity), "and is an editor, as the keyboard needs");

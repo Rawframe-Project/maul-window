@@ -417,8 +417,7 @@ mwinOutcome mwinAndroidSetTextInput(mwinAndroidPlatform* platform, bool enabled)
 mwinOutcome mwinAndroidSetTextCaret(mwinAndroidPlatform* platform, mwinRect caret);
 mwinOutcome mwinAndroidSetKeyboard(mwinAndroidPlatform* platform, bool visible,
                                    mwinInputPurpose purpose);
-// Asks an activity that joins for the keyboard the one before it was asked
-// for, which went with it.
+// Asks the activity for the keyboard as the window was asked for it last.
 void mwinAndroidApplyKeyboard(mwinAndroidPlatform* platform);
 
 // The activity's display as the one monitor (android_output.c): the
@@ -447,5 +446,8 @@ void mwinAndroidPostDisplay(mwinAndroidPlatform* platform);
 void mwinAndroidCreateWindow(mwinContext* context, uint32_t slot);
 void mwinAndroidDestroyWindow(mwinContext* context, uint32_t slot);
 void mwinAndroidSubmit(mwinContext* context, uint32_t slot, uint32_t request);
+// Gives an activity that joins the program all that the one before it was
+// asked for and took with it.
+void mwinAndroidGiveWindow(mwinAndroidPlatform* platform);
 
 #endif // MAUL_WINDOW_SRC_ANDROID_H

@@ -10,7 +10,7 @@ A window shown before the program presents its first picture is black on Windows
 
 The background stays after the first picture, since the library cannot see when that comes. It shows again for a moment where a larger size adds to the window (Windows, X11) and when a hidden window is shown again (Windows, X11), and on the web it shows through a transparent picture all the time. So a program that gave the color of a loading picture asks for the one that suits its later pictures, or for 0, once the first is there: `mwinWindow_RequestBackground`. Wayland and Android answer it `mwin_outcomeUnsupported`.
 
-A program that wants no empty window makes it hidden (`visible` false), sets up its renderer, and asks for it to be shown (`mwinWindow_RequestVisible`) right before it presents.
+A program that wants no empty window makes it hidden (`visible` false), sets up its renderer, and asks for it to be shown (`mwinWindow_RequestVisible`) right before it presents. On Windows and X11 a hidden window has the mode of its def, or the one asked for since, stays hidden, and shows in that mode.
 
 `mwinDestroyWindow` is immediate: the id is stale at once, before the window's blocks reach the allocator's free function, so a getter called from there answers `mwin_errorStale`; the window's requests in flight complete as cancelled, its waiting notifications are dropped, and `mwin_eventWindowDestroyed` follows. Destroying a window destroys the windows it owns first.
 

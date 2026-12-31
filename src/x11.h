@@ -113,6 +113,12 @@ typedef struct mwinX11Window
     // last asked for next, and has until the deadline to show it in
     // _NET_WM_STATE; 0 before the request to it was sent.
     int32_t modeRequest;
+    // The request to show or hide the window that is not answered yet, or -1;
+    // and whether the X server has yet to tell of a mapping or an unmapping
+    // that was sent.
+    int32_t visibleRequest;
+    bool mapping;
+    bool unmapping;
     int32_t modeMonitor;
     int32_t askedMode;
     uint64_t modeDeadlineNs;

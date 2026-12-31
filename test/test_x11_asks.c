@@ -397,10 +397,10 @@ static bool HasFocus(const Program* program, xcb_window_t window)
 
 // Whether the window is where and as large as wanted: beneath any mode by
 // the test's own window manager, and windowed by one that runs.
-static bool IsInPlace(const Program* program, const mwinWindowState* state, xcb_window_t window)
+static bool IsInPlace(Program* program, const mwinWindowState* state, xcb_window_t window)
 {
     const Round* round = RoundOf(program);
-    const Manager* manager = &program->manager;
+    Manager* manager = &program->manager;
     const Wanted* wanted = &program->wanted;
     mwinWindowMode made = s_starts[round->start].mode;
     bool full = made == mwin_modeMaximized || made == mwin_modeBorderlessFullscreen;
@@ -449,7 +449,7 @@ static bool IsInPlace(const Program* program, const mwinWindowState* state, xcb_
 }
 
 // Whether the window is as wanted, by the window manager and by its state.
-static bool Holds(mwinContext* context, const Program* program)
+static bool Holds(mwinContext* context, Program* program)
 {
     const Manager* manager = &program->manager;
     mwinWindowMode made = s_starts[RoundOf(program)->start].mode;

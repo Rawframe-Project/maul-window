@@ -18,6 +18,7 @@
 #include "maul-window/native.h"
 #include "maul-window/window.h"
 
+#include <limits.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +57,19 @@ enum
     atomCount,
 };
 
+// The place and size a window had before it filled the screen, which it
+// comes back to.
+typedef struct Before
+{
+    xcb_window_t window;
+    uint32_t area[4];
+    // The unmappings of the window manager's own it has yet to hear of.
+    int unmaps;
+} Before;
+
+// The windows whose place and size before are kept, the latest.
+#define MANAGER_KEPT 8
+
 typedef struct Manager
 {
     xcb_connection_t* connection;
@@ -79,8 +93,8 @@ typedef struct Manager
     // Whether it writes WM_STATE after it maps a window, not before, and
     // hears no place or size for a fullscreen window, rather than keep them.
     bool mapsFirst;
-    // A fullscreen window's place and size before, which it comes back to.
-    uint32_t before[4];
+    Before kept[MANAGER_KEPT];
+    int keptNext;
 } Manager;
 
 static inline uint64_t NowNs(void)
@@ -170,6 +184,27 @@ static inline void Change(const Manager* manager, xcb_window_t window, xcb_atom_
                         manager->atoms[atomNetState], XCB_ATOM_ATOM, 32, (uint32_t)kept, states);
 }
 
+// What is kept of a window from before it filled the screen, made on first
+// use.
+static inline Before* KeptOf(Manager* manager, xcb_window_t window)
+{
+    for (int i = 0; i < MANAGER_KEPT; i++)
+    {
+        if (manager->kept[i].window == window)
+        {
+            return &manager->kept[i];
+        }
+    }
+    Before* kept = &manager->kept[manager->keptNext++ % MANAGER_KEPT];
+    *kept = (Before){.window = window};
+    return kept;
+}
+
+static inline uint32_t* AreaBefore(Manager* manager, xcb_window_t window)
+{
+    return KeptOf(manager, window)->area;
+}
+
 // Gives a window the whole screen, or its own place and size back.
 static inline void Fill(Manager* manager, xcb_window_t window, bool full)
 {
@@ -179,18 +214,28 @@ static inline void Fill(Manager* manager, xcb_window_t window, bool full)
     if (full && now != nullptr)
     {
         const uint32_t own[4] = {(uint32_t)now->x, (uint32_t)now->y, now->width, now->height};
-        memcpy(manager->before, own, sizeof(own));
+        memcpy(AreaBefore(manager, window), own, sizeof(own));
     }
     free(now);
     xcb_configure_window(manager->connection, window,
                          XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH |
                              XCB_CONFIG_WINDOW_HEIGHT,
-                         full ? whole : manager->before);
+                         full ? whole : AreaBefore(manager, window));
+}
+
+static inline bool Mapped(const Manager* manager, xcb_window_t window)
+{
+    xcb_get_window_attributes_reply_t* reply = xcb_get_window_attributes_reply(
+        manager->connection, xcb_get_window_attributes(manager->connection, window), nullptr);
+    bool mapped = reply != nullptr && reply->map_state != XCB_MAP_STATE_UNMAPPED;
+    free(reply);
+    return mapped;
 }
 
 static inline void Iconify(Manager* manager, xcb_window_t window)
 {
     manager->focused = manager->focused == window ? 0 : manager->focused;
+    KeptOf(manager, window)->unmaps += Mapped(manager, window);
     xcb_unmap_window(manager->connection, window);
     Put(manager, window, stateIconic);
     Change(manager, window, manager->atoms[atomHidden], true);
@@ -291,9 +336,10 @@ static inline void OnConfigureRequest(Manager* manager, const xcb_configure_requ
         Has(manager, asked->window, atomFullscreen))
     {
         // For when it leaves the screen again.
+        uint32_t* before = AreaBefore(manager, asked->window);
         for (int i = 0; i < 4 && !manager->mapsFirst; i++)
         {
-            manager->before[i] = (mask & fields[i]) != 0 ? all[i] : manager->before[i];
+            before[i] = (mask & fields[i]) != 0 ? all[i] : before[i];
         }
         return;
     }
@@ -337,13 +383,18 @@ static inline void OnMessage(Manager* manager, const xcb_client_message_event_t*
     }
 }
 
-// Does what a window manager does with what has arrived: how many events.
-static inline int Manage(Manager* manager)
+// Does what a window manager does with what has arrived, up to a number of
+// things: how many it did.
+static inline int ManageSome(Manager* manager, int most)
 {
+    if (most == 0)
+    {
+        return 0;
+    }
     int count = manager->taken != 0;
     MapTaken(manager);
     xcb_generic_event_t* got = nullptr;
-    while ((got = xcb_poll_for_event(manager->connection)) != nullptr)
+    while (count < most && (got = xcb_poll_for_event(manager->connection)) != nullptr)
     {
         const xcb_unmap_notify_event_t* unmap = (const xcb_unmap_notify_event_t*)got;
         bool sent = (got->response_type & 0x80) != 0;
@@ -359,9 +410,20 @@ static inline int Manage(Manager* manager)
             OnMessage(manager, (const xcb_client_message_event_t*)got);
             break;
         case XCB_UNMAP_NOTIFY:
-            // The program's, by itself or told: the window is withdrawn.
-            if (sent || StateOf(manager, unmap->window) == stateNormal)
+            if (!sent && KeptOf(manager, unmap->window)->unmaps > 0)
             {
+                KeptOf(manager, unmap->window)->unmaps -= 1;
+                break;
+            }
+            // The program's, by itself or told: the window is withdrawn. Of a
+            // window it let go of already, the second of the two is nothing.
+            if ((manager->taken == unmap->window ||
+                 StateOf(manager, unmap->window) != stateWithdrawn) &&
+                (sent || StateOf(manager, unmap->window) == stateNormal))
+            {
+                // It may have mapped it again before it heard.
+                KeptOf(manager, unmap->window)->unmaps += Mapped(manager, unmap->window);
+                xcb_unmap_window(manager->connection, unmap->window);
                 manager->taken = manager->taken == unmap->window ? 0 : manager->taken;
                 manager->focused = manager->focused == unmap->window ? 0 : manager->focused;
                 xcb_delete_property(manager->connection, unmap->window,
@@ -377,6 +439,12 @@ static inline int Manage(Manager* manager)
     }
     xcb_flush(manager->connection);
     return count;
+}
+
+// Does all of it.
+static inline int Manage(Manager* manager)
+{
+    return ManageSome(manager, INT_MAX);
 }
 
 static inline void BecomeManager(Manager* manager, const xcb_screen_t* screen)
@@ -516,7 +584,7 @@ static inline bool Given(const Manager* manager, xcb_window_t window, mwinWindow
 
 // Whether a window has its own place, unless none is given, and size: what the test's own window
 // manager keeps beneath fullscreen.
-static inline bool HasOwn(const Manager* manager, xcb_window_t window, const uint32_t* place,
+static inline bool HasOwn(Manager* manager, xcb_window_t window, const uint32_t* place,
                           const uint32_t* size)
 {
     xcb_get_geometry_reply_t* now = xcb_get_geometry_reply(
@@ -530,19 +598,10 @@ static inline bool HasOwn(const Manager* manager, xcb_window_t window, const uin
     free(now);
     if (Has(manager, window, atomFullscreen))
     {
-        memcpy(own, manager->before, sizeof(own));
+        memcpy(own, AreaBefore(manager, window), sizeof(own));
     }
     return (place == nullptr || memcmp(own, place, 8) == 0) &&
            (size == nullptr || memcmp(own + 2, size, 8) == 0);
-}
-
-static inline bool Mapped(const Manager* manager, xcb_window_t window)
-{
-    xcb_get_window_attributes_reply_t* reply = xcb_get_window_attributes_reply(
-        manager->connection, xcb_get_window_attributes(manager->connection, window), nullptr);
-    bool mapped = reply != nullptr && reply->map_state != XCB_MAP_STATE_UNMAPPED;
-    free(reply);
-    return mapped;
 }
 
 // Starts a window manager of the test's own on an X server of its own, or

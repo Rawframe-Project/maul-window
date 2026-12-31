@@ -240,6 +240,46 @@ static const struct xdg_toplevel_listener s_toplevelListener = {
     OnCapabilities,
 };
 
+// Answers the mode request waiting for a configure, if there is one: done
+// when the compositor granted the mode.
+static void AnswerMode(mwinWaylandWindow* window)
+{
+    if (window->modeRequest < 0)
+    {
+        return;
+    }
+    mwinContext* context = window->platform->context;
+    uint32_t index = (uint32_t)window->modeRequest;
+    const mwinRequest* request = &context->windows[window->slot].requests[index];
+    // A newer one replaced or forgot it when it was superseded.
+    MWIN_ASSERT(request->status == mwin_requestActive && request->kind == mwin_requestMode);
+    window->modeRequest = -1;
+    mwinComplete(context, window->slot, index,
+                 request->value.mode.kind == window->proposedMode ? mwin_outcomeDone
+                                                                  : mwin_outcomeDenied);
+}
+
+static void ForgetModeRead(mwinWaylandWindow* window)
+{
+    if (window->modeRead != nullptr)
+    {
+        window->platform->api.proxyDestroy((struct wl_proxy*)window->modeRead);
+        window->modeRead = nullptr;
+    }
+    window->modeIsRead = false;
+}
+
+static void OnModeRead(void* data, struct wl_callback* callback, uint32_t serial)
+{
+    (void)callback;
+    (void)serial;
+    mwinWaylandWindow* window = data;
+    ForgetModeRead(window);
+    window->modeIsRead = true;
+}
+
+static const struct wl_callback_listener s_modeReadListener = {OnModeRead};
+
 // The window is shown for the first time, about to get its first picture.
 static void TellShown(mwinWaylandWindow* window)
 {
@@ -271,15 +311,15 @@ static void Establish(mwinWaylandWindow* window)
     {
         mwinComplete(context, window->slot, (uint32_t)request, mwin_outcomeDone);
     }
-    if (window->modeRequest >= 0 &&
-        core->requests[window->modeRequest].value.mode.kind == window->proposedMode)
+    bool granted = window->modeRequest >= 0 &&
+                   core->requests[window->modeRequest].value.mode.kind == window->proposedMode;
+    if (granted || window->modeIsRead)
     {
-        // Asked for before the window was made, and granted with it; no
-        // configure may come for it. One not granted may not have reached
-        // the compositor yet, and waits for the next configure.
-        mwinComplete(context, window->slot, (uint32_t)window->modeRequest, mwin_outcomeDone);
-        window->modeRequest = -1;
+        // Asked for before the window was made; no other configure may come
+        // for it. One the compositor had not read waits for the next.
+        AnswerMode(window);
     }
+    ForgetModeRead(window);
 }
 
 // A later configure: what changed is reported, and a waiting mode
@@ -302,17 +342,7 @@ static void Reconfigure(mwinWaylandWindow* window, bool resized)
     {
         PostMode(window, window->proposedMode);
     }
-    if (window->modeRequest >= 0)
-    {
-        const mwinRequest* request = &core->requests[window->modeRequest];
-        // The mode request waiting for this configure: a newer one
-        // replaced or forgot it when it was superseded.
-        MWIN_ASSERT(request->status == mwin_requestActive && request->kind == mwin_requestMode);
-        mwinComplete(context, window->slot, (uint32_t)window->modeRequest,
-                     request->value.mode.kind == window->proposedMode ? mwin_outcomeDone
-                                                                      : mwin_outcomeDenied);
-        window->modeRequest = -1;
-    }
+    AnswerMode(window);
 }
 
 static void OnSurfaceConfigure(void* data, struct xdg_surface* surface, uint32_t serial)
@@ -539,6 +569,7 @@ void mwinWaylandDestroyWindow(mwinContext* context, uint32_t slot)
     mwinWaylandForgetDrag(platform, slot);
     mwinWaylandDestroyFrame(platform, slot);
     mwinWaylandDropActivation(window);
+    ForgetModeRead(window);
     if (window->viewport != nullptr)
     {
         (void)mwinWlRequest(api, window->viewport, WP_VIEWPORT_DESTROY, nullptr,
@@ -684,6 +715,13 @@ static int AskMode(mwinWaylandWindow* window, uint32_t index, const mwinRequest*
         return Minimize(window);
     }
     window->modeRequest = (int32_t)index;
+    if (!window->configured)
+    {
+        ForgetModeRead(window);
+        window->modeRead = mwinWlRequest(&window->platform->api, window->platform->display,
+                                         WL_DISPLAY_SYNC, &wl_callback_interface, 0);
+        mwinWlListen(&window->platform->api, window->modeRead, &s_modeReadListener, window);
+    }
     return -1;
 }
 

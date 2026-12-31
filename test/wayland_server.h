@@ -172,6 +172,8 @@ typedef struct Server
     // maximized, and says so in it, as a compositor does that gathers what a
     // client asks before it answers.
     bool gathers;
+    // Then does not maximize it all the same, as one that tiles windows.
+    bool refuses;
     // The xdg-shell global, which a test with a shell of its own
     // replaces, and a test's hook on every surface commit, or null.
     struct wl_global* shellGlobal;
@@ -324,6 +326,17 @@ static inline void ServerFirstConfigure(Server* server, bool maximized)
     xdg_surface_send_configure(server->xdgSurface, ++server->serial);
 }
 
+// A compositor that gathers answers once it has read all that came, the
+// client's sync after its requests among it.
+static inline void ServerAnswerGathered(void* data)
+{
+    Server* server = data;
+    if (!server->configured && server->toplevel != nullptr)
+    {
+        ServerFirstConfigure(server, !server->refuses);
+    }
+}
+
 // The first commit of a toplevel is answered with its first configure.
 static inline void ServerCommit(struct wl_client* client, struct wl_resource* resource)
 {
@@ -420,7 +433,7 @@ static inline void ServerMaximize(struct wl_client* client, struct wl_resource* 
     server->shell.maximizes += 1;
     if (server->gathers && !server->configured)
     {
-        ServerFirstConfigure(server, true);
+        (void)wl_event_loop_add_idle(server->loop, ServerAnswerGathered, server);
     }
 }
 

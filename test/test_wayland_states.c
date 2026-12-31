@@ -27,7 +27,7 @@
 //   told as the window's scale, its frame left undrawn rather than
 //   overflowing;
 // - what is asked in the frame that makes the window: a maximized mode the
-//   first configure grants is done by it, minimized is denied, a size is the
+//   first configure grants is done by it, or denied by it, minimized is denied, a size is the
 //   one the window is made with, and a hidden one asked to show is shown.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
@@ -382,6 +382,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
 typedef enum EarlyAsk
 {
     earlyMaximized,
+    earlyRefused,
     earlyMinimized,
     earlySize,
     earlyShown,
@@ -417,8 +418,8 @@ static mwinResult EarlyInit(mwinContext* context, void* user)
                ? mwinWindow_RequestSize(context, early->window, (mwinSize){333.0f, 222.0f},
                                         &early->request)
                : mwinWindow_RequestMode(context, early->window,
-                                        early->ask == earlyMaximized ? mwin_modeMaximized
-                                                                     : mwin_modeMinimized,
+                                        early->ask == earlyMinimized ? mwin_modeMinimized
+                                                                     : mwin_modeMaximized,
                                         &early->request);
 }
 
@@ -446,7 +447,8 @@ static mwinFrameResult EarlyFrame(mwinContext* context, void* user)
 static void CheckEarly(Server* server, EarlyAsk ask)
 {
     pthread_mutex_lock(&server->lock);
-    server->gathers = ask == earlyMaximized;
+    server->gathers = ask == earlyMaximized || ask == earlyRefused;
+    server->refuses = ask == earlyRefused;
     server->configured = false;
     pthread_mutex_unlock(&server->lock);
     Early early = {.ask = ask, .outcome = -1};
@@ -459,6 +461,11 @@ static void CheckEarly(Server* server, EarlyAsk ask)
     {
         CHECK(ran && early.outcome == mwin_outcomeDone && early.state.mode == mwin_modeMaximized,
               "a mode asked for as the window is made is done by the first configure");
+    }
+    else if (ask == earlyRefused)
+    {
+        CHECK(ran && early.outcome == mwin_outcomeDenied && early.state.mode == mwin_modeWindowed,
+              "one the first configure refuses is denied by it");
     }
     else if (ask == earlyMinimized)
     {

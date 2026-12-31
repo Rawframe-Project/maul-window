@@ -265,6 +265,15 @@ static void Establish(mwinWaylandWindow* window)
     {
         mwinComplete(context, window->slot, (uint32_t)request, mwin_outcomeDone);
     }
+    if (window->modeRequest >= 0 &&
+        core->requests[window->modeRequest].value.mode.kind == window->proposedMode)
+    {
+        // Asked for before the window was made, and granted with it; no
+        // configure may come for it. One not granted may not have reached
+        // the compositor yet, and waits for the next configure.
+        mwinComplete(context, window->slot, (uint32_t)window->modeRequest, mwin_outcomeDone);
+        window->modeRequest = -1;
+    }
 }
 
 // A later configure: what changed is reported, and a waiting mode
@@ -634,6 +643,43 @@ static mwinOutcome Minimize(mwinWaylandWindow* window)
     return mwin_outcomeDone;
 }
 
+// Resizes the window, which a toplevel does itself only while windowed.
+static int RequestSize(mwinWaylandWindow* window, const mwinWindow* core, mwinSize size)
+{
+    if ((window->configured ? core->state.mode : core->def.mode) != mwin_modeWindowed)
+    {
+        return mwin_outcomeDenied;
+    }
+    window->size = size;
+    if (window->configured)
+    {
+        ApplySurfaceSize(window);
+        PostSize(window);
+        mwinWaylandUpdateFrame(window->platform, window->slot);
+    }
+    // One not made yet is made with it.
+    return mwin_outcomeDone;
+}
+
+// Carries out a mode request, which the next configure answers.
+static int AskMode(mwinWaylandWindow* window, uint32_t index, const mwinRequest* request)
+{
+    mwinWindowMode mode = request->value.mode.kind;
+    if (mode == mwin_modeMinimized && !window->configured)
+    {
+        // A compositor minimizes no window it does not show yet.
+        window->modeRequest = -1;
+        return mwin_outcomeDenied;
+    }
+    RequestMode(window, mode, mwinFullscreenMonitor(window->platform->context, request));
+    if (mode == mwin_modeMinimized)
+    {
+        return Minimize(window);
+    }
+    window->modeRequest = (int32_t)index;
+    return -1;
+}
+
 static int CarryOut(mwinWaylandWindow* window, mwinWindow* core, uint32_t index)
 {
     const mwinRequest* request = &core->requests[index];
@@ -653,25 +699,9 @@ static int CarryOut(mwinWaylandWindow* window, mwinWindow* core, uint32_t index)
         core->titleLength = core->pendingTitleLength;
         return mwin_outcomeDone;
     case mwin_requestSize:
-        // A toplevel sizes itself only while windowed.
-        if (core->state.mode != mwin_modeWindowed || !window->configured)
-        {
-            return mwin_outcomeDenied;
-        }
-        window->size = request->value.size;
-        ApplySurfaceSize(window);
-        PostSize(window);
-        mwinWaylandUpdateFrame(window->platform, window->slot);
-        return mwin_outcomeDone;
+        return RequestSize(window, core, request->value.size);
     case mwin_requestMode:
-        RequestMode(window, request->value.mode.kind,
-                    mwinFullscreenMonitor(window->platform->context, request));
-        if (request->value.mode.kind == mwin_modeMinimized)
-        {
-            return Minimize(window);
-        }
-        window->modeRequest = (int32_t)index;
-        return -1;
+        return AskMode(window, index, request);
     case mwin_requestSizeLimits:
         SetLimits(window, request->value.limits.minimum, request->value.limits.maximum);
         return mwin_outcomeDone;

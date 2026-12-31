@@ -150,6 +150,8 @@ typedef struct Wanted
     int denied;
     // The mode a minimized window comes back in for the keyboard.
     mwinWindowMode beneath;
+    // It came back for it since it was made.
+    bool cameBack;
 } Wanted;
 
 typedef enum Phase
@@ -254,6 +256,7 @@ static void ComeBack(Program* program)
         !program->manager.deaf)
     {
         wanted->mode = wanted->beneath;
+        wanted->cameBack = true;
     }
 }
 
@@ -268,6 +271,11 @@ static void AskFor(mwinContext* context, Program* program, int ask)
     case askShow:
     case askHide:
         wanted->visible = ask == askShow;
+        if (!wanted->visible && wanted->cameBack && s_starts[RoundOf(program)->start].made)
+        {
+            // Hidden before a window manager had it, it was given none.
+            wanted->mode = mwin_modeMinimized;
+        }
         // A hidden window lost the keyboard.
         wanted->focused = wanted->focused && wanted->visible;
         asked = mwinWindow_RequestVisible(context, id, wanted->visible, nullptr);

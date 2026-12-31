@@ -390,7 +390,7 @@ static inline pid_t StartServer(void)
         (void)snprintf(number, sizeof(number), "%d", ends[1]);
         (void)close(ends[0]);
         // Its keymap compiler's warnings are nobody's here.
-        (void)freopen("/dev/null", "w", stderr);
+        (void)!freopen("/dev/null", "w", stderr);
         execlp("Xvfb", "Xvfb", "-displayfd", number, "-screen", "0", "1280x800x24", "-nolisten",
                "tcp", (char*)nullptr);
         _exit(127);

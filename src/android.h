@@ -49,6 +49,9 @@ typedef struct mwinAndroidWindow
     // cursorImage is live.
     mwinCursorShape cursorShape;
     mwinCursorId cursorImage;
+    // The on-screen keyboard is asked for, and its purpose.
+    bool keyboard;
+    mwinInputPurpose purpose;
     // Whether the window was told its monitor.
     bool displayTold;
     // Whether the window was told it cannot be seen.
@@ -414,6 +417,9 @@ mwinOutcome mwinAndroidSetTextInput(mwinAndroidPlatform* platform, bool enabled)
 mwinOutcome mwinAndroidSetTextCaret(mwinAndroidPlatform* platform, mwinRect caret);
 mwinOutcome mwinAndroidSetKeyboard(mwinAndroidPlatform* platform, bool visible,
                                    mwinInputPurpose purpose);
+// Asks an activity that joins for the keyboard the one before it was asked
+// for, which went with it.
+void mwinAndroidApplyKeyboard(mwinAndroidPlatform* platform);
 
 // The activity's display as the one monitor (android_output.c): the
 // Java helper's methods found at the start and released at the stop;

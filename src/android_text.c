@@ -322,5 +322,15 @@ mwinOutcome mwinAndroidSetKeyboard(mwinAndroidPlatform* platform, bool visible,
                            (jboolean)visible, (jint)purpose);
     bool thrown = (*env)->ExceptionCheck(env);
     (*env)->ExceptionClear(env);
+    platform->window.keyboard = visible && !thrown;
+    platform->window.purpose = purpose;
     return thrown ? mwin_outcomeFailed : mwin_outcomeDone;
+}
+
+void mwinAndroidApplyKeyboard(mwinAndroidPlatform* platform)
+{
+    if (platform->window.keyboard)
+    {
+        (void)mwinAndroidSetKeyboard(platform, true, platform->window.purpose);
+    }
 }

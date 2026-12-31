@@ -105,6 +105,11 @@ public class Activity extends NativeActivity {
         boolean changed = purpose != this.purpose || (shown && !keyboard);
         this.keyboard = shown;
         this.purpose = purpose;
+        if (field == null) {
+            // Joining the program, the activity has no view yet: the
+            // keyboard shows as its window gains the focus.
+            return;
+        }
         InputMethodManager manager = getSystemService(InputMethodManager.class);
         if (changed) {
             manager.restartInput(field);

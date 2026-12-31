@@ -564,7 +564,11 @@ void mwinX11OnState(mwinX11Platform* platform, uint32_t slot)
         return;
     }
     KeepMode(platform, window, ReadMode(platform, window, false));
-    AskNext(platform, window, false);
+    if (window->askedMode >= 0)
+    {
+        // One not asked for yet waits its turn, after a place and a size.
+        AskNext(platform, window, false);
+    }
 }
 
 // Ends a wait, the one way there is: the window manager took the window, let
@@ -656,7 +660,7 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot)
     window->managed = true;
     window->held = true;
     Take(platform, window);
-    if (!window->unsettled && !window->withdrawn)
+    if (!window->unsettled && !window->withdrawn && window->askedMode >= 0)
     {
         AskNext(platform, window, false);
     }

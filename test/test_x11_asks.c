@@ -133,9 +133,11 @@ typedef struct Round
     bool slow;
     // The window manager brings no minimized window back.
     bool deaf;
+    // It says that it took a window only once it is mapped.
+    bool mapsFirst;
 } Round;
 
-#define MAX_ROUNDS 2000
+#define MAX_ROUNDS 4000
 
 // What is to hold.
 typedef struct Wanted
@@ -219,7 +221,13 @@ static void ListRounds(Program* program, bool all)
             Ask second = asks[i % count];
             if (all || s_starts[start].pairs || first == second)
             {
-                Add(program, (Round){.start = start, .first = first, .second = second});
+                Round round = {.start = start, .first = first, .second = second};
+                Add(program, round);
+                round.mapsFirst = true;
+                if (!program->manager.runs)
+                {
+                    Add(program, round);
+                }
             }
         }
     }
@@ -354,6 +362,7 @@ static void AskPair(mwinContext* context, Program* program)
 static void Create(mwinContext* context, Program* program)
 {
     const Start* start = &s_starts[RoundOf(program)->start];
+    program->manager.mapsFirst = RoundOf(program)->mapsFirst;
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){(float)WIDTH, (float)HEIGHT};
     def.mode = start->mode;
@@ -386,35 +395,42 @@ static bool HasFocus(const Program* program, xcb_window_t window)
     return !wanted->focused || wanted->mode == mwin_modeMinimized || active[0] == window;
 }
 
-// Whether a windowed window is where and as large as wanted.
-static bool IsInPlace(const Program* program, const mwinWindowState* state)
+// Whether the window is where and as large as wanted: beneath any mode by
+// the test's own window manager, and windowed by one that runs.
+static bool IsInPlace(const Program* program, const mwinWindowState* state, xcb_window_t window)
 {
     const Round* round = RoundOf(program);
+    const Manager* manager = &program->manager;
     const Wanted* wanted = &program->wanted;
     mwinWindowMode made = s_starts[round->start].mode;
+    bool full = made == mwin_modeMaximized || made == mwin_modeBorderlessFullscreen;
+    bool hidden = round->first == askHide || round->second == askHide;
+    if (!manager->runs)
+    {
+        static const uint32_t place[2] = {(uint32_t)PLACE, (uint32_t)PLACE};
+        static const uint32_t size[2] = {NEXT_WIDTH, NEXT_HEIGHT};
+        static const uint32_t own[2] = {WIDTH, HEIGHT};
+        // One hidden while it fills the screen is placed anew as it shows.
+        bool placed = wanted->placed && !(full && round->second == askHide);
+        return HasOwn(manager, window, placed ? place : nullptr, wanted->sized ? size : own);
+    }
     // Icewm takes the size it gives a window that first shows maximized or
     // fullscreen for the window's own, and only one that was hidden since has
     // its size back from the library.
-    bool sizeLost = IsManager(&program->manager, "IceWM") &&
-                    (made == mwin_modeMaximized || made == mwin_modeBorderlessFullscreen) &&
-                    round->first != askHide && round->second != askHide;
+    bool sizeLost = IsManager(manager, "IceWM") && full && !hidden;
     if (wanted->mode == mwin_modeWindowed && !sizeLost && state->size.width >= (float)SCREEN_WIDTH)
     {
         // As large as the screen is not windowed.
         return false;
     }
-    // A window manager places and sizes a window in another mode as it sees
-    // fit, and may take what is asked for in one for its own.
+    // A window manager that runs places and sizes a window in another mode as
+    // it sees fit, and may take what is asked for in one for its own.
     bool own = wanted->mode == mwin_modeWindowed && made == mwin_modeWindowed &&
                round->first >= askShow && round->second >= askShow;
-    if (!own && !round->deaf)
-    {
-        return true;
-    }
     bool placed = state->position.x >= PLACE && state->position.x <= PLACE + FRAME &&
                   state->position.y >= PLACE && state->position.y <= PLACE + FRAME;
     bool sized = state->size.width == (float)NEXT_WIDTH && state->size.height == (float)NEXT_HEIGHT;
-    return (!wanted->placed || placed) && (!wanted->sized || sized);
+    return !own || ((!wanted->placed || placed) && (!wanted->sized || sized));
 }
 
 // Whether the window is as wanted, by the window manager and by its state.
@@ -455,7 +471,7 @@ static bool Holds(mwinContext* context, const Program* program)
     {
         return false;
     }
-    return IsInPlace(program, &state);
+    return IsInPlace(program, &state, window);
 }
 
 static void Report(mwinContext* context, const Program* program)
@@ -473,9 +489,10 @@ static void Report(mwinContext* context, const Program* program)
                  "fullscreen %d, hidden %d, above %d, asked for the keyboard %d\n",
                  start->made ? "made" : "one", start->visible ? "" : "hidden ", modes[start->mode],
                  s_asks[round->first], s_asks[round->second],
-                 round->slow   ? " (slow frame)"
-                 : round->deaf ? " (not brought back)"
-                               : "",
+                 round->slow        ? " (slow frame)"
+                 : round->deaf      ? " (not brought back)"
+                 : round->mapsFirst ? " (mapped first)"
+                                    : "",
                  phases[program->phase], (int)state.mode, state.visible, (int)state.position.x,
                  (int)state.position.y, (int)state.size.width, program->denied, program->answered,
                  program->asked, (unsigned)StateOf(manager, window),

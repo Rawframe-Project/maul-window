@@ -3,7 +3,8 @@
 //
 // A window manager for the tests of X11 windows, small, on an Xvfb of the
 // test's own, where no other test's windows are: it takes a window and maps
-// it a step later, and hears nothing about it meanwhile, as metacity; lets
+// it a step later, and hears nothing about it meanwhile, as metacity, or
+// says that it took it only once it is mapped, as others may; lets
 // go of a hidden window's state as EWMH asks; sizes a fullscreen one; and
 // gives a window the keyboard, for which it brings a minimized one back.
 // With the argument "running" a test takes the window manager that runs on
@@ -72,7 +73,9 @@ typedef struct Manager
     // since, and whether it brings no minimized window back.
     xcb_window_t focused;
     bool deaf;
-    // A fullscreen window's place and size before.
+    // Whether it writes WM_STATE after it maps a window, not before.
+    bool mapsFirst;
+    // A fullscreen window's place and size before, which it comes back to.
     uint32_t before[4];
 } Manager;
 
@@ -206,6 +209,10 @@ static inline void MapTaken(Manager* manager)
         Fill(manager, window, true);
     }
     xcb_map_window(manager->connection, window);
+    if (manager->mapsFirst)
+    {
+        Put(manager, window, stateNormal);
+    }
 }
 
 // Brings a minimized window back.
@@ -247,13 +254,15 @@ static inline void OnMapRequest(Manager* manager, xcb_window_t window)
     MapTaken(manager);
     manager->askedCount = Values(manager, window, manager->atoms[atomNetState], manager->asked, 16);
     xcb_delete_property(manager->connection, window, manager->atoms[atomNetState]);
-    Put(manager, window, stateNormal);
+    if (!manager->mapsFirst)
+    {
+        Put(manager, window, stateNormal);
+    }
     manager->taken = window;
 }
 
 // A place or size as asked.
-static inline void OnConfigureRequest(const Manager* manager,
-                                      const xcb_configure_request_event_t* asked)
+static inline void OnConfigureRequest(Manager* manager, const xcb_configure_request_event_t* asked)
 {
     if (asked->window == manager->taken)
     {
@@ -273,6 +282,16 @@ static inline void OnConfigureRequest(const Manager* manager,
             mask |= fields[i];
             values[count++] = all[i];
         }
+    }
+    if (StateOf(manager, asked->window) != stateWithdrawn &&
+        Has(manager, asked->window, atomFullscreen))
+    {
+        // For when it leaves the screen again.
+        for (int i = 0; i < 4; i++)
+        {
+            manager->before[i] = (mask & fields[i]) != 0 ? all[i] : manager->before[i];
+        }
+        return;
     }
     xcb_configure_window(manager->connection, asked->window, mask, values);
 }
@@ -489,6 +508,28 @@ static inline bool Given(const Manager* manager, xcb_window_t window, mwinWindow
            Has(manager, window, atomFullscreen) == (mode == mwin_modeBorderlessFullscreen) &&
            // Some keep a fullscreen window maximized below it.
            (maximized == (mode == mwin_modeMaximized) || mode == mwin_modeBorderlessFullscreen);
+}
+
+// Whether a window has its own place, unless it is asked for none, and size:
+// what the test's own window manager keeps beneath fullscreen.
+static inline bool HasOwn(const Manager* manager, xcb_window_t window, const uint32_t* place,
+                          const uint32_t* size)
+{
+    xcb_get_geometry_reply_t* now = xcb_get_geometry_reply(
+        manager->connection, xcb_get_geometry(manager->connection, window), nullptr);
+    uint32_t own[4] = {0};
+    if (now != nullptr)
+    {
+        const uint32_t geometry[4] = {(uint32_t)now->x, (uint32_t)now->y, now->width, now->height};
+        memcpy(own, geometry, sizeof(own));
+    }
+    free(now);
+    if (Has(manager, window, atomFullscreen))
+    {
+        memcpy(own, manager->before, sizeof(own));
+    }
+    return (place == nullptr || memcmp(own, place, 8) == 0) &&
+           (size == nullptr || memcmp(own + 2, size, 8) == 0);
 }
 
 static inline bool Mapped(const Manager* manager, xcb_window_t window)

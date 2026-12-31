@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Sirac Ozmen
 //
-// Every pair of what an X11 window can be asked in one frame: shown, hidden,
-// each mode, always on top and no longer, placed and sized. What was asked
+// Every pair of what a window manager is asked for an X11 window (the
+// backend's own list, x11_ask.h), in one frame: shown, hidden, each mode,
+// always on top and no longer, placed, sized and focused. What was asked
 // last is what holds, by the window manager's reading and the window's
 // state, and still once the window is shown, if it was hidden at the end;
 // every request is done or superseded. Asked of a window that shows, in each
 // mode, of one that is hidden, and in the frame that makes it, visible or
 // hidden and in each mode. Some again with a frame after the asking that
-// takes longer than a window manager is given.
+// takes longer than a window manager is given, and some of a minimized
+// window that the window manager does not bring back.
 // Last the window manager quits: a window hidden and shown waits for it
 // once and no more.
 // The window manager is x11_manager.h's, or the one that runs with the
@@ -17,6 +19,7 @@
 // Skipped (exit status 77) without Xvfb.
 
 #include "test_harness.h"
+#include "x11_ask.h"
 #include "x11_manager.h"
 
 #include "maul-window/event.h"
@@ -46,12 +49,50 @@ typedef enum Ask
     askNotAbove,
     askPlace,
     askSize,
+    askFocus,
     askCount,
 } Ask;
 
 static const char* const s_asks[askCount] = {"windowed", "fullscreen", "minimized", "maximized",
                                              "show",     "hide",       "above",     "not above",
-                                             "place",    "size"};
+                                             "place",    "size",       "focus"};
+
+// The asks that are an ask of the backend's: every one in the table comes
+// from here, and a new one of the backend's does not build without its own.
+static int AsksOf(mwinX11Ask ask, Ask asks[4])
+{
+    switch (ask)
+    {
+    case mwin_x11AskHide:
+        asks[0] = askHide;
+        return 1;
+    case mwin_x11AskPlace:
+        asks[0] = askPlace;
+        return 1;
+    case mwin_x11AskSize:
+        asks[0] = askSize;
+        return 1;
+    case mwin_x11AskShow:
+        asks[0] = askShow;
+        return 1;
+    case mwin_x11AskAbove:
+        asks[0] = askAbove;
+        asks[1] = askNotAbove;
+        return 2;
+    case mwin_x11AskMode:
+        asks[0] = askWindowed;
+        asks[1] = askFullscreen;
+        asks[2] = askMinimized;
+        asks[3] = askMaximized;
+        return 4;
+    case mwin_x11AskFocus:
+        asks[0] = askFocus;
+        return 1;
+    case mwin_x11AskCount:
+        break;
+    }
+    return 0;
+}
 
 // How a window is when it is asked: made in the same frame, or before.
 typedef struct Start
@@ -78,7 +119,23 @@ static const Start s_starts[] = {
     {mwin_modeMaximized, false, true, false},
     {mwin_modeBorderlessFullscreen, false, true, false},
 };
-#define START_COUNT (sizeof(s_starts) / sizeof(s_starts[0]))
+#define START_COUNT   (int)(sizeof(s_starts) / sizeof(s_starts[0]))
+#define MINIMIZED_ONE 3
+
+// Two asks of a window in one frame, or one asked alone when they are the
+// same.
+typedef struct Round
+{
+    int start;
+    Ask first;
+    Ask second;
+    // The frame after them is slower than a window manager is given.
+    bool slow;
+    // The window manager brings no minimized window back.
+    bool deaf;
+} Round;
+
+#define MAX_ROUNDS 2000
 
 // What is to hold.
 typedef struct Wanted
@@ -88,6 +145,12 @@ typedef struct Wanted
     bool above;
     bool placed;
     bool sized;
+    bool focused;
+    // How many requests are to be denied.
+    int denied;
+    // A window manager that runs brings a minimized window back for the
+    // keyboard, or not.
+    bool either;
 } Wanted;
 
 typedef enum Phase
@@ -102,12 +165,9 @@ typedef enum Phase
 typedef struct Program
 {
     Manager manager;
-    bool all;
-    size_t start;
-    int first;
-    int second;
-    // The slow ones again, after all: an index into s_slow, or -1.
-    int slow;
+    Round rounds[MAX_ROUNDS];
+    int roundCount;
+    int round;
     Phase phase;
     int quits;
     uint64_t startNs;
@@ -118,27 +178,74 @@ typedef struct Program
     Wanted wanted;
     int asked;
     int answered;
-    bool denied;
+    int denied;
     int checked;
     int wrong;
     bool done;
 } Program;
 
-// The pairs asked again before a slow frame.
-typedef struct Slow
+static const Round* RoundOf(const Program* program)
 {
-    size_t start;
-    int first;
-    int second;
-} Slow;
+    return &program->rounds[program->round];
+}
 
-static const Slow s_slow[] = {
-    {0, askHide, askShow},
-    {8, askWindowed, askWindowed},
-    {8, askHide, askShow},
-    {7, askWindowed, askWindowed},
-};
-#define SLOW_COUNT (int)(sizeof(s_slow) / sizeof(s_slow[0]))
+static void Add(Program* program, Round round)
+{
+    if (program->roundCount < MAX_ROUNDS)
+    {
+        program->rounds[program->roundCount] = round;
+    }
+    program->roundCount += 1;
+}
+
+// Lists the rounds: every pair of asks where they are wanted and else each
+// ask alone; then those before a slow frame, and of a minimized window that
+// is not brought back.
+static void ListRounds(Program* program, bool all)
+{
+    Ask asks[askCount + 4];
+    int count = 0;
+    for (int i = 0; i < mwin_x11AskCount; i++)
+    {
+        count += AsksOf((mwinX11Ask)i, asks + count);
+    }
+    CHECK(count == askCount, "every ask is one of the backend's");
+    for (int start = 0; start < START_COUNT; start++)
+    {
+        for (int i = 0; i < count * count; i++)
+        {
+            Ask first = asks[i / count];
+            Ask second = asks[i % count];
+            if (all || s_starts[start].pairs || first == second)
+            {
+                Add(program, (Round){.start = start, .first = first, .second = second});
+            }
+        }
+    }
+    static const Round slow[] = {
+        {.start = 0, .first = askHide, .second = askShow, .slow = true},
+        {.start = 8, .first = askWindowed, .second = askWindowed, .slow = true},
+        {.start = 8, .first = askHide, .second = askShow, .slow = true},
+        {.start = 7, .first = askWindowed, .second = askWindowed, .slow = true},
+    };
+    for (size_t i = 0; i < sizeof(slow) / sizeof(slow[0]); i++)
+    {
+        Add(program, slow[i]);
+    }
+    for (int i = 0; i < count && !program->manager.runs; i++)
+    {
+        Round round = {
+            .start = MINIMIZED_ONE, .first = askWindowed, .second = asks[i], .deaf = true};
+        Add(program, round);
+        if (all && asks[i] != askWindowed)
+        {
+            round.first = asks[i];
+            round.second = askWindowed;
+            Add(program, round);
+        }
+    }
+    CHECK(program->roundCount <= MAX_ROUNDS, "room for the rounds");
+}
 
 static void AskFor(mwinContext* context, Program* program, int ask)
 {
@@ -151,6 +258,8 @@ static void AskFor(mwinContext* context, Program* program, int ask)
     case askShow:
     case askHide:
         wanted->visible = ask == askShow;
+        // A hidden window lost the keyboard.
+        wanted->focused = wanted->focused && wanted->visible;
         asked = mwinWindow_RequestVisible(context, id, wanted->visible, nullptr);
         break;
     case askAbove:
@@ -168,8 +277,14 @@ static void AskFor(mwinContext* context, Program* program, int ask)
         asked = mwinWindow_RequestSize(context, id,
                                        (mwinSize){(float)NEXT_WIDTH, (float)NEXT_HEIGHT}, nullptr);
         break;
+    case askFocus:
+        wanted->focused = true;
+        wanted->either = program->manager.runs && wanted->mode == mwin_modeMinimized;
+        asked = mwinWindow_RequestFocus(context, id, nullptr);
+        break;
     default:
         wanted->mode = (mwinWindowMode)ask;
+        wanted->either = false;
         asked = mwinWindow_RequestMode(context, id, wanted->mode, nullptr);
         break;
     }
@@ -187,13 +302,22 @@ static void Restart(Program* program, Phase phase)
 
 static void AskPair(mwinContext* context, Program* program)
 {
-    AskFor(context, program, program->first);
-    if (program->second != program->first)
+    const Round* round = RoundOf(program);
+    program->manager.deaf = round->deaf;
+    AskFor(context, program, round->first);
+    if (round->second != round->first)
     {
-        AskFor(context, program, program->second);
+        AskFor(context, program, round->second);
+    }
+    Wanted* wanted = &program->wanted;
+    if (round->deaf && wanted->visible && wanted->mode != mwin_modeMinimized)
+    {
+        // It stays minimized, and only that is denied.
+        wanted->mode = mwin_modeMinimized;
+        wanted->denied = 1;
     }
     Restart(program, phaseAsked);
-    if (program->slow >= 0)
+    if (round->slow)
     {
         struct timespec pause = {0, SLOW_NS};
         // hygiene: the slow frame itself, not a wait for anything
@@ -204,7 +328,7 @@ static void AskPair(mwinContext* context, Program* program)
 
 static void Create(mwinContext* context, Program* program)
 {
-    const Start* start = &s_starts[program->start];
+    const Start* start = &s_starts[RoundOf(program)->start];
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){(float)WIDTH, (float)HEIGHT};
     def.mode = start->mode;
@@ -212,7 +336,7 @@ static void Create(mwinContext* context, Program* program)
     program->wanted = (Wanted){.visible = start->visible, .mode = start->mode};
     program->asked = 1;
     program->answered = 0;
-    program->denied = false;
+    program->denied = 0;
     CHECK(mwinCreateWindow(context, &def, &program->window, nullptr) == mwin_success, "made");
     Restart(program, phaseStart);
     if (start->made)
@@ -221,130 +345,139 @@ static void Create(mwinContext* context, Program* program)
     }
 }
 
+// Whether the window has the keyboard as wanted: the test's own window
+// manager was asked to give it, and one that runs gave it.
+static bool HasFocus(const Program* program, xcb_window_t window)
+{
+    const Manager* manager = &program->manager;
+    const Wanted* wanted = &program->wanted;
+    if (!manager->runs)
+    {
+        return (manager->focused == window) == wanted->focused;
+    }
+    uint32_t active[1] = {0};
+    (void)Values(manager, manager->root, manager->atoms[atomActive], active, 1);
+    return !wanted->focused || wanted->mode == mwin_modeMinimized || active[0] == window;
+}
+
+// Whether a windowed window is where and as large as wanted.
+static bool IsInPlace(const Program* program, const mwinWindowState* state)
+{
+    const Round* round = RoundOf(program);
+    const Wanted* wanted = &program->wanted;
+    mwinWindowMode made = s_starts[round->start].mode;
+    // Icewm takes the size it gives a window that first shows maximized or
+    // fullscreen for the window's own, and only one that was hidden since has
+    // its size back from the library.
+    bool sizeLost = IsManager(&program->manager, "IceWM") &&
+                    (made == mwin_modeMaximized || made == mwin_modeBorderlessFullscreen) &&
+                    round->first != askHide && round->second != askHide;
+    if (wanted->mode == mwin_modeWindowed && !sizeLost && state->size.width >= (float)SCREEN_WIDTH)
+    {
+        // As large as the screen is not windowed.
+        return false;
+    }
+    // A window manager places and sizes a window in another mode as it sees
+    // fit, and may take what is asked for in one for its own.
+    bool own = wanted->mode == mwin_modeWindowed && made == mwin_modeWindowed &&
+               round->first >= askShow && round->second >= askShow;
+    if (!own && !round->deaf)
+    {
+        return true;
+    }
+    bool placed = state->position.x >= PLACE && state->position.x <= PLACE + FRAME &&
+                  state->position.y >= PLACE && state->position.y <= PLACE + FRAME;
+    bool sized = state->size.width == (float)NEXT_WIDTH && state->size.height == (float)NEXT_HEIGHT;
+    return (!wanted->placed || placed) && (!wanted->sized || sized);
+}
+
 // Whether the window is as wanted, by the window manager and by its state.
 static bool Holds(mwinContext* context, const Program* program)
 {
     const Manager* manager = &program->manager;
-    const Wanted* wanted = &program->wanted;
+    mwinWindowMode made = s_starts[RoundOf(program)->start].mode;
+    Wanted wanted = program->wanted;
     mwinWindowState state = {0};
     if (mwinWindow_GetState(context, program->window, &state) != mwin_success || !state.created)
     {
         return false;
     }
+    if (wanted.either && wanted.visible && state.mode != mwin_modeMinimized)
+    {
+        wanted.mode = mwin_modeWindowed;
+    }
     xcb_window_t window = Handle(context, program->window);
-    const Start* start = &s_starts[program->start];
-    bool screenSized =
-        start->mode == mwin_modeMaximized || start->mode == mwin_modeBorderlessFullscreen;
-    bool minimized = wanted->visible && wanted->mode == mwin_modeMinimized;
+    bool minimized = wanted.visible && wanted.mode == mwin_modeMinimized;
     // Metacity frames a fullscreen window as it leaves that mode, and one
     // minimized in between it leaves mapped inside a frame it unmapped.
-    bool leftMapped = manager->runs && minimized && screenSized;
-    if (state.mode != wanted->mode ||
-        (!leftMapped && state.visible != (wanted->visible && !minimized)))
+    bool leftMapped =
+        IsManager(manager, "Metacity") && minimized && made == mwin_modeBorderlessFullscreen;
+    if (state.mode != wanted.mode ||
+        (!leftMapped && state.visible != (wanted.visible && !minimized)))
     {
         return false;
     }
-    if (!wanted->visible)
+    if (!wanted.visible)
     {
         return StateOf(manager, window) == stateWithdrawn && !Mapped(manager, window);
     }
-    if (!Given(manager, window, wanted->mode))
+    if (!Given(manager, window, wanted.mode) || !HasFocus(program, window))
     {
         return false;
     }
     // A window manager may lift a fullscreen window without the state, and
     // hear nothing of it, minimized or not.
-    bool lifted = wanted->mode == mwin_modeBorderlessFullscreen ||
-                  (minimized && start->mode == mwin_modeBorderlessFullscreen);
-    if (!lifted && Has(manager, window, atomAbove) != wanted->above)
+    bool lifted = manager->runs && (wanted.mode == mwin_modeBorderlessFullscreen ||
+                                    (minimized && made == mwin_modeBorderlessFullscreen));
+    if (!lifted && Has(manager, window, atomAbove) != wanted.above)
     {
         return false;
     }
-    // As large as the screen is not windowed. Icewm takes the size it gives a
-    // window that first shows maximized or fullscreen for the window's own,
-    // and only one that was hidden since has its size back from the library.
-    bool hidden = program->first == askHide || program->second == askHide;
-    bool sizeLost = manager->runs && screenSized && !hidden;
-    if (wanted->mode == mwin_modeWindowed && !sizeLost && state.size.width >= (float)SCREEN_WIDTH)
-    {
-        return false;
-    }
-    // A window manager places and sizes a window in another mode as it sees
-    // fit, and may take what is asked for in one for its own.
-    bool own = wanted->mode == mwin_modeWindowed && start->mode == mwin_modeWindowed &&
-               program->first >= askShow && program->second >= askShow;
-    bool placed = state.position.x >= PLACE && state.position.x <= PLACE + FRAME &&
-                  state.position.y >= PLACE && state.position.y <= PLACE + FRAME;
-    bool sized = state.size.width == (float)NEXT_WIDTH && state.size.height == (float)NEXT_HEIGHT;
-    return !own || ((!wanted->placed || placed) && (!wanted->sized || sized));
+    return IsInPlace(program, &state);
 }
 
 static void Report(mwinContext* context, const Program* program)
 {
     static const char* const phases[] = {"at the start", "asked", "shown at last", "quit", "quit"};
     static const char* const modes[] = {"windowed", "fullscreen", "minimized", "maximized"};
-    const Start* start = &s_starts[program->start];
+    const Round* round = RoundOf(program);
+    const Start* start = &s_starts[round->start];
     const Manager* manager = &program->manager;
     xcb_window_t window = Handle(context, program->window);
     mwinWindowState state = {0};
     (void)!mwinWindow_GetState(context, program->window, &state);
     (void)printf("WRONG: %s %s%s, %s then %s%s, %s: mode %d, visible %d, at %d %d, size %d, denied "
                  "%d, answered %d of %d; by the window manager state %u, maximized %d, "
-                 "fullscreen %d, hidden %d, above %d\n",
+                 "fullscreen %d, hidden %d, above %d, asked for the keyboard %d\n",
                  start->made ? "made" : "one", start->visible ? "" : "hidden ", modes[start->mode],
-                 s_asks[program->first], s_asks[program->second],
-                 program->slow >= 0 ? " (slow frame)" : "", phases[program->phase], (int)state.mode,
-                 state.visible, (int)state.position.x, (int)state.position.y, (int)state.size.width,
-                 program->denied, program->answered, program->asked,
-                 (unsigned)StateOf(manager, window), Has(manager, window, atomVertical),
-                 Has(manager, window, atomFullscreen), Has(manager, window, atomHidden),
-                 Has(manager, window, atomAbove));
+                 s_asks[round->first], s_asks[round->second],
+                 round->slow   ? " (slow frame)"
+                 : round->deaf ? " (not brought back)"
+                               : "",
+                 phases[program->phase], (int)state.mode, state.visible, (int)state.position.x,
+                 (int)state.position.y, (int)state.size.width, program->denied, program->answered,
+                 program->asked, (unsigned)StateOf(manager, window),
+                 Has(manager, window, atomVertical), Has(manager, window, atomFullscreen),
+                 Has(manager, window, atomHidden), Has(manager, window, atomAbove),
+                 manager->focused == window);
 }
 
-// The next pair; after the last the slow ones, and then the window manager
-// quits.
+// The next round; after the last the window manager quits.
 static void Next(mwinContext* context, Program* program)
 {
     CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "destroy");
-    const Start* start = &s_starts[program->start];
-    bool pairs = program->all || start->pairs;
-    if (program->slow < 0)
+    program->manager.deaf = false;
+    program->round += 1;
+    if (program->round == program->roundCount)
     {
-        program->second += pairs ? 1 : askCount;
-        if (program->second >= askCount)
-        {
-            program->first += 1;
-            program->second = pairs ? 0 : program->first;
-        }
-        if (program->first == askCount)
-        {
-            program->start += 1;
-            program->first = 0;
-            program->second = 0;
-        }
+        program->round = 0;
+        program->quits = program->manager.runs ? 0 : 1;
+        program->done = program->manager.runs;
     }
-    if (program->start == START_COUNT || program->slow >= 0)
+    if (!program->done)
     {
-        program->slow += 1;
-        if (program->slow == SLOW_COUNT)
-        {
-            program->slow = -1;
-            program->start = 0;
-            program->quits = program->manager.runs ? 0 : 1;
-            program->done = program->manager.runs;
-            if (program->done)
-            {
-                return;
-            }
-        }
-        else
-        {
-            program->start = s_slow[program->slow].start;
-            program->first = s_slow[program->slow].first;
-            program->second = s_slow[program->slow].second;
-        }
+        Create(context, program);
     }
-    Create(context, program);
 }
 
 // The test's window manager quits, leaving its name behind.
@@ -430,9 +563,8 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         if (event.kind == mwin_eventRequestCompleted)
         {
             program->answered += 1;
-            program->denied =
-                program->denied || (event.data.completion.outcome != mwin_outcomeDone &&
-                                    event.data.completion.outcome != mwin_outcomeSuperseded);
+            program->denied += event.data.completion.outcome != mwin_outcomeDone &&
+                               event.data.completion.outcome != mwin_outcomeSuperseded;
         }
     }
     if (program->phase >= phaseGone)
@@ -452,8 +584,9 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         // while.
         bool still =
             program->manager.runs ? now - program->quietNs > STEP_NS / 60 : program->quiet >= 4;
-        bool right =
-            !program->denied && program->answered >= program->asked && Holds(context, program);
+        // One minimized and brought back at once may be seen as neither.
+        bool answered = program->denied == program->wanted.denied || program->wanted.either;
+        bool right = answered && program->answered >= program->asked && Holds(context, program);
         bool late = now - program->startNs > STEP_NS;
         if ((right && still) || late)
         {
@@ -468,12 +601,14 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
 
 int main(int argc, char** argv)
 {
-    static Program program = {.slow = -1};
+    static Program program;
+    bool all = false;
     for (int i = 1; i < argc; i++)
     {
-        program.all = program.all || strcmp(argv[i], "all") == 0;
+        all = all || strcmp(argv[i], "all") == 0;
     }
     ManagerStart(&program.manager, argc, argv);
+    ListRounds(&program, all);
     mwinAppDef def = mwinDefaultAppDef();
     def.init = Init;
     def.frame = Frame;

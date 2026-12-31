@@ -129,13 +129,14 @@ typedef struct mwinX11Window
     bool held;
     bool iconic;
     // What waits for the window manager to take the window or to let go of
-    // it, until the deadline; 0 before what it waits for was sent.
-    bool hideWaits;
-    bool showWaits;
-    bool aboveWaits;
-    uint16_t configureWaits;
-    uint32_t configure[4];
+    // it, a bit for each mwinX11Ask, until the deadline; 0 before what it
+    // waits for was sent. The place and size asked for last, in pixels, and
+    // whether the window is to stay above the others.
+    uint32_t waits;
     uint64_t waitDeadlineNs;
+    uint32_t askedPlace[2];
+    uint32_t askedSize[2];
+    bool above;
     // The size of a window that does not resize, windowed.
     uint32_t fixedWidth;
     uint32_t fixedHeight;

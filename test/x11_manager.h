@@ -4,7 +4,8 @@
 // A window manager for the tests of X11 windows, small, on an Xvfb of the
 // test's own, where no other test's windows are: it takes a window and maps
 // it a step later, and hears nothing about it meanwhile, as metacity; lets
-// go of a hidden window's state as EWMH asks; and sizes a fullscreen one.
+// go of a hidden window's state as EWMH asks; sizes a fullscreen one; and
+// keeps the window it was asked to give the keyboard.
 // With the argument "running" a test takes the window manager that runs on
 // DISPLAY for it (tools/run_x11_managers.sh). And what a window manager made
 // of a window, read back by another client.
@@ -46,6 +47,8 @@ enum
     atomAbove,
     atomChange,
     atomCheck,
+    atomActive,
+    atomName,
     atomCount,
 };
 
@@ -57,6 +60,7 @@ typedef struct Manager
     // Whether the window manager is one that runs, not the test, and the
     // test's X server when it is.
     bool runs;
+    char name[32];
     pid_t server;
     // Its check window.
     xcb_window_t check;
@@ -64,6 +68,10 @@ typedef struct Manager
     xcb_window_t taken;
     uint32_t asked[16];
     int askedCount;
+    // The window it was asked to give the keyboard while it held it, and
+    // whether it brings no minimized window back.
+    xcb_window_t focused;
+    bool deaf;
     // A fullscreen window's place and size before.
     uint32_t before[4];
 } Manager;
@@ -203,6 +211,10 @@ static inline void OnMapRequest(Manager* manager, xcb_window_t window)
 {
     if (StateOf(manager, window) != stateWithdrawn)
     {
+        if (manager->deaf)
+        {
+            return;
+        }
         Change(manager, window, manager->atoms[atomHidden], false);
         Put(manager, window, stateNormal);
         xcb_map_window(manager->connection, window);
@@ -270,6 +282,10 @@ static inline void OnMessage(Manager* manager, const xcb_client_message_event_t*
     {
         Iconify(manager, message->window);
     }
+    if (message->type == manager->atoms[atomActive])
+    {
+        manager->focused = message->window;
+    }
     if (message->type == manager->atoms[atomNetState])
     {
         bool full = Has(manager, message->window, atomFullscreen);
@@ -314,6 +330,7 @@ static inline int Manage(Manager* manager)
             if (sent || StateOf(manager, unmap->window) == stateNormal)
             {
                 manager->taken = manager->taken == unmap->window ? 0 : manager->taken;
+                manager->focused = manager->focused == unmap->window ? 0 : manager->focused;
                 xcb_delete_property(manager->connection, unmap->window,
                                     manager->atoms[atomNetState]);
                 xcb_delete_property(manager->connection, unmap->window, manager->atoms[atomState]);
@@ -344,6 +361,31 @@ static inline void BecomeManager(Manager* manager, const xcb_screen_t* screen)
     const uint32_t mask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
     xcb_change_window_attributes(manager->connection, manager->root, XCB_CW_EVENT_MASK, &mask);
     xcb_flush(manager->connection);
+}
+
+// Reads the name of the window manager that runs from its check window.
+static inline void ReadName(Manager* manager)
+{
+    uint32_t check[1] = {0};
+    (void)Values(manager, manager->root, manager->atoms[atomCheck], check, 1);
+    xcb_get_property_reply_t* reply = xcb_get_property_reply(
+        manager->connection,
+        xcb_get_property(manager->connection, 0, check[0], manager->atoms[atomName],
+                         XCB_GET_PROPERTY_TYPE_ANY, 0, sizeof(manager->name) / 4),
+        nullptr);
+    int length = reply != nullptr ? xcb_get_property_value_length(reply) : 0;
+    length = length < (int)sizeof(manager->name) ? length : (int)sizeof(manager->name) - 1;
+    if (length > 0)
+    {
+        memcpy(manager->name, xcb_get_property_value(reply), (size_t)length);
+    }
+    free(reply);
+}
+
+// Whether it is a window manager that runs, by the start of its name.
+static inline bool IsManager(const Manager* manager, const char* name)
+{
+    return manager->runs && strncmp(manager->name, name, strlen(name)) == 0;
 }
 
 // Waits for the window manager that runs: until it has taken a window of the
@@ -477,7 +519,9 @@ static inline void ManagerStart(Manager* manager, int argc, char** argv)
                                                  "_NET_WM_STATE_MAXIMIZED_HORZ",
                                                  "_NET_WM_STATE_ABOVE",
                                                  "WM_CHANGE_STATE",
-                                                 "_NET_SUPPORTING_WM_CHECK"};
+                                                 "_NET_SUPPORTING_WM_CHECK",
+                                                 "_NET_ACTIVE_WINDOW",
+                                                 "_NET_WM_NAME"};
     for (int i = 0; i < atomCount; i++)
     {
         manager->atoms[i] = Intern(manager->connection, names[i]);
@@ -492,6 +536,11 @@ static inline void ManagerStart(Manager* manager, int argc, char** argv)
     {
         (void)printf("FAIL: no window manager runs\n");
         exit(1);
+    }
+    if (manager->runs)
+    {
+        ReadName(manager);
+        (void)printf("the window manager is %s\n", manager->name);
     }
     (void)unsetenv("WAYLAND_DISPLAY");
 }

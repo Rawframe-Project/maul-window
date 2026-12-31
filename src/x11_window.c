@@ -201,7 +201,7 @@ static void SetInitialProperties(const mwinX11Platform* platform, const mwinWind
     {
         SetDecorated(platform, window->window, false);
     }
-    mwinX11SetStates(platform, window, core->def.style);
+    mwinX11SetStates(platform, window);
 }
 
 // The pixel of a background, or black, which the X server paints where the
@@ -279,6 +279,7 @@ void mwinX11CreateWindow(mwinContext* context, uint32_t slot)
     window->ownHeight = window->height;
     window->withdrawn = true;
     window->hiddenMode = core->def.mode;
+    window->above = (core->def.style & mwin_styleAlwaysOnTop) != 0;
     window->unbounded = core->def.mode == mwin_modeBorderlessFullscreen;
     window->window = api->generateId(platform->connection);
     bool popup = IsPopup(platform, slot);
@@ -319,7 +320,6 @@ void mwinX11CreateWindow(mwinContext* context, uint32_t slot)
     mwinComplete(context, slot, (uint32_t)request, mwin_outcomeDone);
     if (core->def.visible)
     {
-        // After the completion, which gives the window its def's style.
         mwinX11Show(platform, window);
     }
 }
@@ -342,21 +342,6 @@ void mwinX11DestroyWindow(mwinContext* context, uint32_t slot)
         platform->keyboard.focus = -1;
         mwinX11FollowIme(platform);
     }
-}
-
-// Focus through the window manager, or directly without one or for a
-// popup, which the window manager does not see.
-static void Focus(const mwinX11Platform* platform, const mwinX11Window* window)
-{
-    if (platform->windowManager && !IsPopup(platform, window->slot))
-    {
-        const uint32_t data[5] = {1, XCB_CURRENT_TIME, 0, 0, 0};
-        mwinX11SendToRoot(platform, window->window, platform->atoms[mwin_atomNetActiveWindow],
-                          data);
-        return;
-    }
-    platform->api.setInputFocus(platform->connection, XCB_INPUT_FOCUS_POINTER_ROOT, window->window,
-                                XCB_CURRENT_TIME);
 }
 
 static void SetOpacity(const mwinX11Platform* platform, const mwinX11Window* window, float opacity)
@@ -382,7 +367,7 @@ static void SetStyle(mwinX11Platform* platform, mwinX11Window* window, mwinWindo
         window->fixedHeight = window->height;
     }
     SetNormalHints(platform, window, style);
-    mwinX11KeepAbove(platform, window, style);
+    mwinX11KeepAbove(platform, window, (style & mwin_styleAlwaysOnTop) != 0);
 }
 
 // Tells the window manager that the window has a place of its own, the
@@ -406,15 +391,15 @@ static int CarryOutGeometry(mwinX11Platform* platform, mwinX11Window* window,
                                   ToPixels(platform, request->value.size.height)};
         window->fixedWidth = window->ownWidth = size[0];
         window->fixedHeight = window->ownHeight = size[1];
-        mwinX11Configure(platform, window, XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
-                         size);
+        // The bounds of a window that does not resize are its size.
+        SetNormalHints(platform, window, platform->context->windows[window->slot].state.style);
+        mwinX11SizeWindow(platform, window, size[0], size[1]);
         return mwin_outcomeDone;
     }
     if (request->kind == mwin_requestPosition && IsPopup(platform, window->slot))
     {
         PlacePopup(platform, window, request->value.position);
-        const uint32_t place[2] = {(uint32_t)window->x, (uint32_t)window->y};
-        mwinX11Configure(platform, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
+        mwinX11PlaceWindow(platform, window, window->x, window->y);
         // Its own configure event then finds it where it was put.
         mwinEvent moved = {.kind = mwin_eventMoved};
         moved.data.position = request->value.position;
@@ -423,10 +408,9 @@ static int CarryOutGeometry(mwinX11Platform* platform, mwinX11Window* window,
     }
     if (request->kind == mwin_requestPosition)
     {
-        const uint32_t place[2] = {
-            (uint32_t)(int32_t)lroundf(request->value.position.x * platform->scale),
-            (uint32_t)(int32_t)lroundf(request->value.position.y * platform->scale)};
-        mwinX11Configure(platform, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
+        mwinX11PlaceWindow(platform, window,
+                           (int32_t)lroundf(request->value.position.x * platform->scale),
+                           (int32_t)lroundf(request->value.position.y * platform->scale));
         SetPlaced(platform, window, true);
         return mwin_outcomeDone;
     }
@@ -581,7 +565,7 @@ static int CarryOut(mwinX11Platform* platform, mwinX11Window* window, mwinWindow
         {
             return mwin_outcomeDenied;
         }
-        Focus(platform, window);
+        mwinX11FocusWindow(platform, window);
         return mwin_outcomeDone;
     case mwin_requestStyle:
     case mwin_requestOpacity:
@@ -670,7 +654,7 @@ static void Locate(const mwinX11Platform* platform, mwinX11Window* window,
 }
 
 // The popups of a window that moved keep their places against it.
-static void MovePopups(const mwinX11Platform* platform, const mwinX11Window* window)
+static void MovePopups(mwinX11Platform* platform, const mwinX11Window* window)
 {
     const mwinContext* context = platform->context;
     mwinWindowId id = mwinWindowIdOf(context, window->slot);
@@ -681,9 +665,8 @@ static void MovePopups(const mwinX11Platform* platform, const mwinX11Window* win
         if (popup->window != 0 && IsPopup(platform, slot) && owner.index1 == id.index1 &&
             owner.generation == id.generation)
         {
-            const uint32_t place[2] = {(uint32_t)(window->x + popup->offsetX),
-                                       (uint32_t)(window->y + popup->offsetY)};
-            mwinX11Configure(platform, popup, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, place);
+            mwinX11PlaceWindow(platform, popup, window->x + popup->offsetX,
+                               window->y + popup->offsetY);
         }
     }
 }

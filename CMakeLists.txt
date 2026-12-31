@@ -493,6 +493,13 @@ if(MAUL_WINDOW_BUILD_TESTS)
         # hygiene: exit 77 is a missing platform, and CI fails any skipped test
         set_tests_properties(x11_order PROPERTIES SKIP_RETURN_CODE 77)
         mwin_integration_tests(x11_order)
+        # What a window manager is late with, step by step.
+        maul_add_test(x11_late POSIX)
+        target_compile_definitions(test_x11_late PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(test_x11_late PRIVATE PkgConfig::MWIN_TEST_XCB)
+        # hygiene: exit 77 is a missing platform, and CI fails any skipped test
+        set_tests_properties(x11_late PROPERTIES SKIP_RETURN_CODE 77)
+        mwin_integration_tests(x11_late)
         # Occlusion by a window of the test's own connection.
         maul_add_test(x11_visibility POSIX)
         target_compile_definitions(test_x11_visibility PRIVATE _POSIX_C_SOURCE=200809L)

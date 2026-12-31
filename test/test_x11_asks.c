@@ -232,8 +232,15 @@ static bool Holds(mwinContext* context, const Program* program)
         return false;
     }
     xcb_window_t window = Handle(context, program->window);
+    const Start* start = &s_starts[program->start];
+    bool screenSized =
+        start->mode == mwin_modeMaximized || start->mode == mwin_modeBorderlessFullscreen;
+    bool minimized = wanted->visible && wanted->mode == mwin_modeMinimized;
+    // Metacity frames a fullscreen window as it leaves that mode, and one
+    // minimized in between it leaves mapped inside a frame it unmapped.
+    bool leftMapped = manager->runs && minimized && screenSized;
     if (state.mode != wanted->mode ||
-        state.visible != (wanted->visible && wanted->mode != mwin_modeMinimized))
+        (!leftMapped && state.visible != (wanted->visible && !minimized)))
     {
         return false;
     }
@@ -248,22 +255,24 @@ static bool Holds(mwinContext* context, const Program* program)
     // A window manager may lift a fullscreen window without the state, and
     // hear nothing of it, minimized or not.
     bool lifted = wanted->mode == mwin_modeBorderlessFullscreen ||
-                  (wanted->mode == mwin_modeMinimized &&
-                   s_starts[program->start].mode == mwin_modeBorderlessFullscreen);
+                  (minimized && start->mode == mwin_modeBorderlessFullscreen);
     if (!lifted && Has(manager, window, atomAbove) != wanted->above)
     {
         return false;
     }
-    if (wanted->mode == mwin_modeWindowed && state.size.width >= (float)SCREEN_WIDTH)
+    // As large as the screen is not windowed. Icewm takes the size it gives a
+    // window that first shows maximized or fullscreen for the window's own,
+    // and only one that was hidden since has its size back from the library.
+    bool hidden = program->first == askHide || program->second == askHide;
+    bool sizeLost = manager->runs && screenSized && !hidden;
+    if (wanted->mode == mwin_modeWindowed && !sizeLost && state.size.width >= (float)SCREEN_WIDTH)
     {
-        // As large as the screen is not windowed.
         return false;
     }
     // A window manager places and sizes a window in another mode as it sees
     // fit, and may take what is asked for in one for its own.
-    bool own = wanted->mode == mwin_modeWindowed &&
-               s_starts[program->start].mode == mwin_modeWindowed && program->first >= askShow &&
-               program->second >= askShow;
+    bool own = wanted->mode == mwin_modeWindowed && start->mode == mwin_modeWindowed &&
+               program->first >= askShow && program->second >= askShow;
     bool placed = state.position.x >= PLACE && state.position.x <= PLACE + FRAME &&
                   state.position.y >= PLACE && state.position.y <= PLACE + FRAME;
     bool sized = state.size.width == (float)NEXT_WIDTH && state.size.height == (float)NEXT_HEIGHT;

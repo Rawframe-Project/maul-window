@@ -177,7 +177,7 @@ struct Order
     Round failing;
     bool shrinking;
     int cut;
-    char why[200];
+    char why[240];
     // The round at hand failed, for that.
     bool wrong;
     OrderPhase phase;

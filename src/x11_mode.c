@@ -409,10 +409,7 @@ static void Map(mwinX11Platform* platform, mwinX11Window* window)
         mwinX11SetStates(platform, window);
         window->managed = platform->windowManager;
     }
-    // Only the window manager sizes a hidden window otherwise: the user gave
-    // it a mode as it was being hidden.
-    bool sized = window->width != window->ownWidth || window->height != window->ownHeight;
-    if (window->restoresSize || (sized && !IsPopup(platform, window->slot)))
+    if (window->restoresSize)
     {
         // One as large as the screen is maximized by some window managers.
         const uint32_t size[2] = {window->ownWidth, window->ownHeight};

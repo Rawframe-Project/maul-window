@@ -154,24 +154,25 @@ web_pad: core web_js
 web_services: core web web_js
 web_text: core web web_js
 web_window: core web web_clipboard web_cursor web_drop web_input web_js web_motion web_page web_services web_text
-win32: clicks core win32_base win32_pad
+win32: clicks core win32_base win32_pad win32_raw_input
 win32_accessibility: accessibility core win32
 win32_clipboard: clipboard_data core win32
 win32_dialog: allocator core dialog win32
 win32_drop: allocator core win32
 win32_icon: core icon win32
 win32_ime: core utf8 win32
-win32_input: core cursor win32 win32_icon
+win32_input: core cursor win32 win32_icon win32_raw_input
 win32_locales: core
 win32_message_box: message_box
 win32_mode: core win32
 win32_occlusion: core win32
 win32_output: core edid utf8 win32
-win32_pad: core pad_tracker win32_base win32_hid win32_wgi
+win32_pad: core pad_tracker win32_base win32_hid win32_raw_input win32_wgi
 win32_wgi: core pad_tracker utf8
 win32_hid: allocator core hid_controls pad_db pad_map utf8
 win32_base:
 win32_pointer: core win32
+win32_raw_input:
 win32_services: core win32
 win32_system: core win32 win32_locales
 win32_scope:

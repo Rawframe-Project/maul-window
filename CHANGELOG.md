@@ -5,6 +5,59 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.18.5](https://github.com/Rawframe-Project/maul-window/compare/v0.18.4...v0.18.5) (2026-12-31)
+
+A program can make its window hidden, set it up and show it right before
+its first picture, and the window then has what was asked for it
+meanwhile, on Windows, X11 and Wayland. On macOS a mode asked for while a
+window is hidden is not tried yet
+([#684](https://github.com/Rawframe-Project/maul-window/issues/684)).
+
+Not tried: the window managers mutter and KWin.
+
+### Fixed
+
+- X11: a window hidden and shown keeps its mode, its place and whether it
+  is always on top, and one made hidden shows in the mode it was made
+  with. Before, it came back windowed, and a mode asked for while it was
+  hidden was denied
+  ([#685](https://github.com/Rawframe-Project/maul-window/pull/685)).
+- X11: of two things asked of a window in one frame, or before the first
+  frame of a slow start, the last one holds. Before, a window manager
+  could lose one, such as a mode asked for right after the window was
+  shown
+  ([#685](https://github.com/Rawframe-Project/maul-window/pull/685)).
+- X11: a window hidden as it goes fullscreen or maximized gets its own
+  size back, and a place the window manager chooses, when it is windowed
+  again. Before, it kept the screen's size and corner
+  ([#685](https://github.com/Rawframe-Project/maul-window/pull/685),
+  [#696](https://github.com/Rawframe-Project/maul-window/pull/696)).
+- X11: a window that does not resize can be fullscreen under every
+  window manager tried
+  ([#685](https://github.com/Rawframe-Project/maul-window/pull/685)).
+- Windows: a hidden window asked for a mode stays hidden and has that
+  mode when it shows. Before, it showed itself at once
+  ([#687](https://github.com/Rawframe-Project/maul-window/pull/687)).
+- Windows: a window shown maximized or minimized is told so with
+  `mwin_eventShown`, and its state says that it is visible
+  ([#687](https://github.com/Rawframe-Project/maul-window/pull/687)).
+- Windows: a dialog leaves the screen with its minimized owner and comes
+  back with it. Before, it stayed there while its state said that it was
+  hidden
+  ([#687](https://github.com/Rawframe-Project/maul-window/pull/687)).
+- Wayland: a window made hidden and shown later says that it is visible,
+  and asks for the focus its launcher meant for it. Before, the request to
+  show it was answered unsupported
+  ([#694](https://github.com/Rawframe-Project/maul-window/pull/694)).
+- Wayland: every request for a mode is answered. Before, one the
+  compositor said nothing to, as sway does for a mode it refuses, waited
+  for good
+  ([#694](https://github.com/Rawframe-Project/maul-window/pull/694)).
+- Wayland: a window asked for a size as it is made is made with it.
+  Before, the request was denied. Asked to be minimized then, it is told
+  that this is denied, where it was told done and opened all the same
+  ([#690](https://github.com/Rawframe-Project/maul-window/pull/690)).
+
 ## [0.18.4](https://github.com/Rawframe-Project/maul-window/compare/v0.18.3...v0.18.4) (2026-12-29)
 
 ### Fixed

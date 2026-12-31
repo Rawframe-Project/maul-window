@@ -526,14 +526,17 @@ static void SetVisible(mwinX11Platform* platform, mwinX11Window* window, bool vi
         return;
     }
     const mwinWindowState* state = &platform->context->windows[window->slot].state;
-    bool full = state->mode == mwin_modeMaximized || state->mode == mwin_modeBorderlessFullscreen;
+    // A mode in flight may have moved it already; minimizing moves nothing.
+    bool moves = window->askedMode >= 0 && window->askedMode != (int32_t)mwin_modeMinimized;
+    mwinWindowMode mode = moves ? (mwinWindowMode)window->askedMode : state->mode;
+    bool full = mode == mwin_modeMaximized || mode == mwin_modeBorderlessFullscreen;
     if (state->visible && full && window->placed)
     {
         // The screen's corner is no place of its own.
         window->placed = false;
         SetNormalHints(platform, window, state->style);
     }
-    SetPlaced(platform, window, state->visible && state->mode == mwin_modeWindowed);
+    SetPlaced(platform, window, state->visible && !full && state->mode == mwin_modeWindowed);
     mwinX11Hide(platform, window);
 }
 

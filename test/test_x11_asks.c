@@ -419,9 +419,15 @@ static bool IsInPlace(const Program* program, const mwinWindowState* state, xcb_
             // Fullscreen before the place or size came, which it does not hear.
             return true;
         }
-        // One hidden while it fills the screen is placed anew as it shows.
-        bool placed = wanted->placed && !(full && round->second == askHide);
-        return HasOwn(manager, window, placed ? place : nullptr, wanted->sized ? size : own);
+        static const uint32_t anew[2] = {OWN_PLACE, OWN_PLACE};
+        // One hidden while it fills the screen is placed anew as it shows, and
+        // one that was minimized first was never placed.
+        bool filled = full && !start->made && round->second == askHide;
+        bool placed = wanted->placed && !filled;
+        bool never = made == mwin_modeMinimized || round->first == askMinimized ||
+                     round->second == askMinimized;
+        const uint32_t* its = placed ? place : (never ? nullptr : anew);
+        return HasOwn(manager, window, its, wanted->sized ? size : own);
     }
     // Icewm takes the size it gives a window that first shows maximized or
     // fullscreen for the window's own, and only one that was hidden since has

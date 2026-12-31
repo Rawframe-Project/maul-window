@@ -30,6 +30,8 @@
 #define STEP_NS       3000000000ull
 #define SCREEN_WIDTH  1280
 #define SCREEN_HEIGHT 800
+// Where the test's own window manager puts a window without a place, x and y.
+#define OWN_PLACE 20
 
 enum
 {
@@ -247,7 +249,7 @@ static inline void OnMapRequest(Manager* manager, xcb_window_t window)
     if ((normal[0] & 1u) == 0)
     {
         // No place of the program's: one of the window manager's.
-        const uint32_t place[2] = {20, 20};
+        const uint32_t place[2] = {OWN_PLACE, OWN_PLACE};
         xcb_configure_window(manager->connection, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y,
                              place);
     }
@@ -512,8 +514,8 @@ static inline bool Given(const Manager* manager, xcb_window_t window, mwinWindow
            (maximized == (mode == mwin_modeMaximized) || mode == mwin_modeBorderlessFullscreen);
 }
 
-// Whether a window has its own place, unless it is asked for none, and size:
-// what the test's own window manager keeps beneath fullscreen.
+// Whether a window has its own place, unless none is given, and size: what the test's own window
+// manager keeps beneath fullscreen.
 static inline bool HasOwn(const Manager* manager, xcb_window_t window, const uint32_t* place,
                           const uint32_t* size)
 {

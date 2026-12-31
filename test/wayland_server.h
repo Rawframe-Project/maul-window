@@ -100,6 +100,7 @@ typedef struct Shell
     uint32_t resizeEdge;
     int menus;
     int maximizes;
+    int unmaximizes;
     // The largest size the client last asked for, 0 for a free side.
     int32_t maxSize[2];
     // The subsurfaces made, with their surfaces and places.
@@ -172,6 +173,8 @@ typedef struct Server
     // maximized, and says so in it, as a compositor does that gathers what a
     // client asks before it answers.
     bool gathers;
+    // Then does not maximize it all the same, as one that tiles windows.
+    bool refuses;
     // The xdg-shell global, which a test with a shell of its own
     // replaces, and a test's hook on every surface commit, or null.
     struct wl_global* shellGlobal;
@@ -324,6 +327,17 @@ static inline void ServerFirstConfigure(Server* server, bool maximized)
     xdg_surface_send_configure(server->xdgSurface, ++server->serial);
 }
 
+// A compositor that gathers answers once it has read all that came, the
+// client's sync after its requests among it.
+static inline void ServerAnswerGathered(void* data)
+{
+    Server* server = data;
+    if (!server->configured && server->toplevel != nullptr)
+    {
+        ServerFirstConfigure(server, !server->refuses);
+    }
+}
+
 // The first commit of a toplevel is answered with its first configure.
 static inline void ServerCommit(struct wl_client* client, struct wl_resource* resource)
 {
@@ -420,7 +434,7 @@ static inline void ServerMaximize(struct wl_client* client, struct wl_resource* 
     server->shell.maximizes += 1;
     if (server->gathers && !server->configured)
     {
-        ServerFirstConfigure(server, true);
+        (void)wl_event_loop_add_idle(server->loop, ServerAnswerGathered, server);
     }
 }
 
@@ -433,6 +447,13 @@ static inline void ServerMaxSize(struct wl_client* client, struct wl_resource* r
     server->shell.maxSize[1] = height;
 }
 
+static inline void ServerUnmaximize(struct wl_client* client, struct wl_resource* resource)
+{
+    (void)client;
+    Server* server = wl_resource_get_user_data(resource);
+    server->shell.unmaximizes += 1;
+}
+
 static const struct xdg_toplevel_interface s_serverToplevel = {
     .destroy = ServerDestroyResource,
     .set_title = ServerNoString,
@@ -443,7 +464,7 @@ static const struct xdg_toplevel_interface s_serverToplevel = {
     .move = ServerMove,
     .resize = ServerResize,
     .set_maximized = ServerMaximize,
-    .unset_maximized = ServerNoRequest,
+    .unset_maximized = ServerUnmaximize,
     .set_fullscreen = ServerSetOutput,
     .unset_fullscreen = ServerNoRequest,
     .set_minimized = ServerNoRequest,

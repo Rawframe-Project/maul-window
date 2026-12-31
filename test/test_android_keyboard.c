@@ -7,7 +7,9 @@
 // asked for and, while the program has no activity, asked to hide is not
 // shown by the activity the program comes back with: the program's own
 // callback on the main thread asks, since no frame runs then. That a
-// keyboard asked for does outlive a turn is test_android_ime.c's.
+// keyboard asked for does outlive a turn is test_android_ime.c's. A flag
+// the program sets itself in each activity, to keep the display awake,
+// stays as an activity joins, since the library was not asked for it.
 
 #include "test_android_app.h"
 #include "test_android_out.h"
@@ -20,6 +22,7 @@
 #include "maul-window/window.h"
 
 #include <android/choreographer.h>
+#include <string.h>
 #include <time.h>
 
 #define DEADLINE_NS 20000000000ull
@@ -103,6 +106,43 @@ static bool ShowsNone(const Program* program, mwinContext* context)
            StateOf(program, context).virtualKeyboard.height == 0.0f;
 }
 
+// Calls a static method of the test's OwnFlag with the activity: what it
+// returns, false for none.
+static bool OwnFlag(ANativeActivity* activity, const char* name, const char* signature)
+{
+    if (activity == nullptr)
+    {
+        return false;
+    }
+    JNIEnv* env = activity->env;
+    jobject loader =
+        CallObject(env, activity->clazz, "getClassLoader", "()Ljava/lang/ClassLoader;");
+    jclass loaders = (*env)->GetObjectClass(env, loader);
+    jstring text = (*env)->NewStringUTF(env, "maul.window.tests.OwnFlag");
+    jclass type = (*env)->CallObjectMethod(
+        env, loader,
+        (*env)->GetMethodID(env, loaders, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;"),
+        text);
+    jmethodID method =
+        type != nullptr ? (*env)->GetStaticMethodID(env, type, name, signature) : nullptr;
+    CHECK(method != nullptr, "the test's own class");
+    bool result = false;
+    if (method != nullptr && strcmp(name, "kept") == 0)
+    {
+        result = (*env)->CallStaticBooleanMethod(env, type, method, activity->clazz);
+    }
+    else if (method != nullptr)
+    {
+        (*env)->CallStaticVoidMethod(env, type, method, activity->clazz);
+    }
+    (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, type);
+    (*env)->DeleteLocalRef(env, text);
+    (*env)->DeleteLocalRef(env, loaders);
+    (*env)->DeleteLocalRef(env, loader);
+    return result;
+}
+
 // Runs on the main thread, with an activity or none: once the one that ends
 // is gone, asks to hide the keyboard and has the program come back.
 static void WhileNone(int64_t timeNs, void* user)
@@ -145,6 +185,8 @@ static void Advance(Program* program, mwinContext* context)
     switch (program->phase)
     {
     case 0:
+        (void)OwnFlag(ActivityWithSurface(context, program->window), "install",
+                      "(Landroid/app/Activity;)V");
         Ask(program, context, "the keyboard asked for");
         break;
     case 1:
@@ -162,6 +204,9 @@ static void Advance(Program* program, mwinContext* context)
     }
     case 3:
         CHECK(ShowsNone(program, context), "and does not come back as the screen turns");
+        CHECK(OwnFlag(ActivityWithSurface(context, program->window), "kept",
+                      "(Landroid/app/Activity;)Z"),
+              "the program's own flag to keep the display awake stays");
         Ask(program, context, "the keyboard asked for again");
         break;
     case 4:

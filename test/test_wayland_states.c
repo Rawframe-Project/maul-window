@@ -397,6 +397,7 @@ typedef enum EarlyAsk
 
 typedef struct Early
 {
+    Server* server;
     uint64_t startNs;
     EarlyAsk ask;
     mwinWindowId window;
@@ -457,7 +458,10 @@ static mwinFrameResult EarlyFrame(mwinContext* context, void* user)
     struct timespec pause = {0, 500000};
     // hygiene: yields between frames; the wait ends on a report, within the deadline
     (void)nanosleep(&pause, nullptr);
-    bool over = early->outcome >= 0 && early->state.created;
+    // The compositor is asked for the mode the window has too: it may be about
+    // to give another.
+    bool heard = early->ask != lateSame || ServerShell(early->server).unmaximizes == 1;
+    bool over = early->outcome >= 0 && early->state.created && heard;
     return over || NowNs() - early->startNs > DEADLINE_NS ? mwin_frameStop : mwin_frameContinue;
 }
 
@@ -467,8 +471,9 @@ static void CheckEarly(Server* server, EarlyAsk ask)
     server->gathers = ask == earlyMaximized || ask == earlyRefused;
     server->refuses = ask == earlyRefused;
     server->configured = false;
+    server->shell.unmaximizes = 0;
     pthread_mutex_unlock(&server->lock);
-    Early early = {.ask = ask, .outcome = -1};
+    Early early = {.server = server, .ask = ask, .outcome = -1};
     mwinAppDef def = mwinDefaultAppDef();
     def.init = EarlyInit;
     def.frame = EarlyFrame;
@@ -493,6 +498,7 @@ static void CheckEarly(Server* server, EarlyAsk ask)
     {
         CHECK(ran && early.outcome == mwin_outcomeDone,
               "the mode the window has is done, though the compositor says nothing");
+        CHECK(ServerShell(server).unmaximizes == 1, "and the compositor is asked for it");
     }
     else if (ask == earlyMinimized)
     {

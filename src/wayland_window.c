@@ -725,12 +725,14 @@ static int AskMode(mwinWaylandWindow* window, uint32_t index, const mwinRequest*
     }
     int32_t monitor = mwinFullscreenMonitor(window->platform->context, request);
     const mwinWindowState* state = &window->platform->context->windows[window->slot].state;
+    // Asked for even when the window has the mode: the compositor may still be
+    // about to give it one it was asked for before.
+    RequestMode(window, mode, monitor);
     if (window->configured && window->modeRequest < 0 && state->mode == mode && monitor < 0)
     {
         // No compositor need say anything to it.
         return mwin_outcomeDone;
     }
-    RequestMode(window, mode, monitor);
     if (mode == mwin_modeMinimized)
     {
         return Minimize(window);

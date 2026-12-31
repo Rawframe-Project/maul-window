@@ -75,4 +75,7 @@ void mwinX11StartDeadlines(mwinX11Platform* platform, uint64_t now);
 // Goes on without what a window manager is late with, at the time now.
 void mwinX11CheckDeadlines(mwinX11Platform* platform, uint64_t now);
 
+// Sends what waited and is heard now, at the end of a pump.
+void mwinX11SendWaiting(mwinX11Platform* platform);
+
 #endif // MAUL_WINDOW_SRC_X11_MODE_H

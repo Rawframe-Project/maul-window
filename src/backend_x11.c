@@ -372,6 +372,7 @@ static void Pump(mwinContext* context)
     uint64_t now = mwinMonotonicNow();
     mwinX11CheckDeadlines(platform, now);
     mwinX11KeepBounds(platform);
+    mwinX11SendWaiting(platform);
     mwinX11CheckClipboard(platform, now);
     mwinX11CheckDrop(platform, now);
     mwinLinuxServicesPump(&platform->services, now, mwinWantsAwake(context));

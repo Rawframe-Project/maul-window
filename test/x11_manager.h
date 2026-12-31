@@ -5,7 +5,7 @@
 // test's own, where no other test's windows are: it takes a window and maps
 // it a step later, and hears nothing about it meanwhile, as metacity; lets
 // go of a hidden window's state as EWMH asks; sizes a fullscreen one; and
-// keeps the window it was asked to give the keyboard.
+// gives a window the keyboard, for which it brings a minimized one back.
 // With the argument "running" a test takes the window manager that runs on
 // DISPLAY for it (tools/run_x11_managers.sh). And what a window manager made
 // of a window, read back by another client.
@@ -68,8 +68,8 @@ typedef struct Manager
     xcb_window_t taken;
     uint32_t asked[16];
     int askedCount;
-    // The window it was asked to give the keyboard while it held it, and
-    // whether it brings no minimized window back.
+    // The window it was last asked to give the keyboard, while it held it and
+    // since, and whether it brings no minimized window back.
     xcb_window_t focused;
     bool deaf;
     // A fullscreen window's place and size before.
@@ -181,8 +181,9 @@ static inline void Fill(Manager* manager, xcb_window_t window, bool full)
                          full ? whole : manager->before);
 }
 
-static inline void Iconify(const Manager* manager, xcb_window_t window)
+static inline void Iconify(Manager* manager, xcb_window_t window)
 {
+    manager->focused = manager->focused == window ? 0 : manager->focused;
     xcb_unmap_window(manager->connection, window);
     Put(manager, window, stateIconic);
     Change(manager, window, manager->atoms[atomHidden], true);
@@ -207,17 +208,22 @@ static inline void MapTaken(Manager* manager)
     xcb_map_window(manager->connection, window);
 }
 
+// Brings a minimized window back.
+static inline void BringBack(const Manager* manager, xcb_window_t window)
+{
+    if (!manager->deaf)
+    {
+        Change(manager, window, manager->atoms[atomHidden], false);
+        Put(manager, window, stateNormal);
+        xcb_map_window(manager->connection, window);
+    }
+}
+
 static inline void OnMapRequest(Manager* manager, xcb_window_t window)
 {
     if (StateOf(manager, window) != stateWithdrawn)
     {
-        if (manager->deaf)
-        {
-            return;
-        }
-        Change(manager, window, manager->atoms[atomHidden], false);
-        Put(manager, window, stateNormal);
-        xcb_map_window(manager->connection, window);
+        BringBack(manager, window);
         return;
     }
     uint32_t hints[9] = {0};
@@ -285,6 +291,10 @@ static inline void OnMessage(Manager* manager, const xcb_client_message_event_t*
     if (message->type == manager->atoms[atomActive])
     {
         manager->focused = message->window;
+        if (StateOf(manager, message->window) == stateIconic)
+        {
+            BringBack(manager, message->window);
+        }
     }
     if (message->type == manager->atoms[atomNetState])
     {

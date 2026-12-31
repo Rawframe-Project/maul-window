@@ -148,9 +148,8 @@ typedef struct Wanted
     bool focused;
     // How many requests are to be denied.
     int denied;
-    // A window manager that runs brings a minimized window back for the
-    // keyboard, or not.
-    bool either;
+    // The mode a minimized window comes back in for the keyboard.
+    mwinWindowMode beneath;
 } Wanted;
 
 typedef enum Phase
@@ -247,6 +246,17 @@ static void ListRounds(Program* program, bool all)
     CHECK(program->roundCount <= MAX_ROUNDS, "room for the rounds");
 }
 
+// A minimized window that is given the keyboard comes back for it.
+static void ComeBack(Program* program)
+{
+    Wanted* wanted = &program->wanted;
+    if (wanted->visible && wanted->focused && wanted->mode == mwin_modeMinimized &&
+        !program->manager.deaf)
+    {
+        wanted->mode = wanted->beneath;
+    }
+}
+
 static void AskFor(mwinContext* context, Program* program, int ask)
 {
     mwinWindowId id = program->window;
@@ -279,17 +289,24 @@ static void AskFor(mwinContext* context, Program* program, int ask)
         break;
     case askFocus:
         wanted->focused = true;
-        wanted->either = program->manager.runs && wanted->mode == mwin_modeMinimized;
         asked = mwinWindow_RequestFocus(context, id, nullptr);
         break;
     default:
+        if (ask == askMinimized)
+        {
+            // Nor has a minimized one it. A hidden one keeps no other mode.
+            wanted->focused = false;
+            wanted->beneath = !wanted->visible                     ? mwin_modeWindowed
+                              : wanted->mode != mwin_modeMinimized ? wanted->mode
+                                                                   : wanted->beneath;
+        }
         wanted->mode = (mwinWindowMode)ask;
-        wanted->either = false;
         asked = mwinWindow_RequestMode(context, id, wanted->mode, nullptr);
         break;
     }
     CHECK(asked == mwin_success, "asked for");
     program->asked += 1;
+    ComeBack(program);
 }
 
 static void Restart(Program* program, Phase phase)
@@ -333,7 +350,8 @@ static void Create(mwinContext* context, Program* program)
     def.size = (mwinSize){(float)WIDTH, (float)HEIGHT};
     def.mode = start->mode;
     def.visible = start->visible;
-    program->wanted = (Wanted){.visible = start->visible, .mode = start->mode};
+    program->wanted =
+        (Wanted){.visible = start->visible, .mode = start->mode, .beneath = mwin_modeWindowed};
     program->asked = 1;
     program->answered = 0;
     program->denied = 0;
@@ -396,15 +414,11 @@ static bool Holds(mwinContext* context, const Program* program)
 {
     const Manager* manager = &program->manager;
     mwinWindowMode made = s_starts[RoundOf(program)->start].mode;
-    Wanted wanted = program->wanted;
+    const Wanted wanted = program->wanted;
     mwinWindowState state = {0};
     if (mwinWindow_GetState(context, program->window, &state) != mwin_success || !state.created)
     {
         return false;
-    }
-    if (wanted.either && wanted.visible && state.mode != mwin_modeMinimized)
-    {
-        wanted.mode = mwin_modeWindowed;
     }
     xcb_window_t window = Handle(context, program->window);
     bool minimized = wanted.visible && wanted.mode == mwin_modeMinimized;
@@ -584,9 +598,8 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         // while.
         bool still =
             program->manager.runs ? now - program->quietNs > STEP_NS / 60 : program->quiet >= 4;
-        // One minimized and brought back at once may be seen as neither.
-        bool answered = program->denied == program->wanted.denied || program->wanted.either;
-        bool right = answered && program->answered >= program->asked && Holds(context, program);
+        bool right = program->denied == program->wanted.denied &&
+                     program->answered >= program->asked && Holds(context, program);
         bool late = now - program->startNs > STEP_NS;
         if ((right && still) || late)
         {

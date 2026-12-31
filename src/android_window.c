@@ -164,7 +164,11 @@ void mwinAndroidDestroyWindow(mwinContext* context, uint32_t slot)
 
 static void ApplyAwake(mwinAndroidPlatform* platform)
 {
-    mwinAndroidApplyAwake(platform, platform->context->windows[platform->slot].state.awake);
+    // Only given: a flag a new activity has is the program's own.
+    if (platform->context->windows[platform->slot].state.awake)
+    {
+        mwinAndroidApplyAwake(platform, true);
+    }
 }
 
 // Every kind of request carried out here, and what gives an activity that

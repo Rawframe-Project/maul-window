@@ -25,6 +25,7 @@
 
 #include "test_android_app.h"
 #include "test_android_out.h"
+#include "test_android_view.h"
 #include "test_harness.h"
 
 #include "maul-window/context.h"
@@ -196,17 +197,6 @@ static mwinWindowState StateOf(const Program* program, mwinContext* context)
     return state;
 }
 
-// Calls a method of an object by name; an object result as a local
-// reference.
-static jobject CallObject(JNIEnv* env, jobject object, const char* name, const char* signature)
-{
-    jclass type = (*env)->GetObjectClass(env, object);
-    jobject result =
-        (*env)->CallObjectMethod(env, object, (*env)->GetMethodID(env, type, name, signature));
-    (*env)->DeleteLocalRef(env, type);
-    return result;
-}
-
 // The activity's focused view's input connection, as an input method
 // gets it, and the input type it gives.
 static jobject Connection(JNIEnv* env, ANativeActivity* activity, jint* typeOut)
@@ -372,29 +362,6 @@ static bool Ready(const Program* program, mwinContext* context)
     }
 }
 
-// Shows a frame, drawn on the CPU: Android 14 and later send nothing to
-// a window whose surface never showed one.
-static void Paint(const Program* program, mwinContext* context)
-{
-    mwinNativeHandles handles = {0};
-    if (mwinWindow_GetNativeHandles(context, program->window, &handles) != mwin_success)
-    {
-        return;
-    }
-    ANativeWindow* window = handles.handles.android.window;
-    ANativeWindow_Buffer buffer;
-    (void)ANativeWindow_setBuffersGeometry(window, 0, 0, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
-    if (ANativeWindow_lock(window, &buffer, nullptr) == 0)
-    {
-        for (int32_t row = 0; row < buffer.height; row++)
-        {
-            memset((uint8_t*)buffer.bits + (size_t)row * (size_t)buffer.stride * 4u, 0x40,
-                   (size_t)buffer.width * 4u);
-        }
-        (void)ANativeWindow_unlockAndPost(window);
-    }
-}
-
 static void CheckKeyboard(const Program* program, mwinContext* context)
 {
     mwinWindowState state = StateOf(program, context);
@@ -461,24 +428,6 @@ static void TellInsets(Program* program, const ANativeActivity* activity)
     CHECK(!(*env)->ExceptionCheck(env), "the insets told");
     (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, activities);
-}
-
-// Whether the activity's focused view says it is an editor, which it does
-// while the keyboard is asked for.
-static bool IsEditor(JNIEnv* env, ANativeActivity* activity)
-{
-    jobject window = CallObject(env, activity->clazz, "getWindow", "()Landroid/view/Window;");
-    jobject decor = CallObject(env, window, "getDecorView", "()Landroid/view/View;");
-    jobject field = CallObject(env, decor, "findFocus", "()Landroid/view/View;");
-    jclass views = (*env)->FindClass(env, "android/view/View");
-    bool editor = field != nullptr &&
-                  (*env)->CallBooleanMethod(
-                      env, field, (*env)->GetMethodID(env, views, "onCheckIsTextEditor", "()Z"));
-    (*env)->DeleteLocalRef(env, window);
-    (*env)->DeleteLocalRef(env, decor);
-    (*env)->DeleteLocalRef(env, field);
-    (*env)->DeleteLocalRef(env, views);
-    return editor;
 }
 
 // Turns the screen the other way, for which Android makes the activity
@@ -699,7 +648,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     if (state.created && !state.surfaceLost && state.surfaceGeneration != program->painted)
     {
         // An activity made anew has a surface that showed nothing yet.
-        Paint(program, context);
+        Paint(context, program->window);
         program->painted = state.surfaceGeneration;
     }
     if (Ready(program, context))

@@ -24,6 +24,9 @@ static DWORD CurrentStyle(const mwinWin32Window* window)
     return (DWORD)GetWindowLongPtrW(window->hwnd, GWL_STYLE);
 }
 
+// The shell minimizes only what has the minimize box, by Windows + M or the
+// taskbar's button, and shows its menu there only for what has the system menu.
+// Neither shows without a caption.
 DWORD mwinWin32StyleOf(mwinWindowStyle style)
 {
     DWORD resizable = (style & mwin_styleResizable) != 0 ? WS_THICKFRAME | WS_MAXIMIZEBOX : 0;
@@ -32,7 +35,7 @@ DWORD mwinWin32StyleOf(mwinWindowStyle style)
         return WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | resizable;
     }
     return (style & mwin_styleDecorated) != 0 ? WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | resizable
-                                              : WS_POPUP | resizable;
+                                              : WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | resizable;
 }
 
 // Shows a window: a tooltip without taking the keyboard.
@@ -107,7 +110,8 @@ static void EnterFullscreen(mwinWin32Window* window, int32_t monitor)
     bool entering = !window->fullscreen;
     window->fullscreen = true;
     DWORD visible = CurrentStyle(window) & WS_VISIBLE;
-    SetWindowLongPtrW(window->hwnd, GWL_STYLE, (LONG_PTR)(WS_POPUP | visible));
+    // No system menu: Alt and Space would open it over the program.
+    SetWindowLongPtrW(window->hwnd, GWL_STYLE, (LONG_PTR)(WS_POPUP | WS_MINIMIZEBOX | visible));
     SetWindowPos(window->hwnd, HWND_TOP, bounds.left, bounds.top, bounds.right - bounds.left,
                  bounds.bottom - bounds.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     if (entering)

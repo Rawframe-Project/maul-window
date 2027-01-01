@@ -759,7 +759,7 @@ static mwinOutcome SetStyle(mwinWin32Window* window, mwinWindowStyle style)
     if (!window->fullscreen)
     {
         DWORD visible = CurrentStyle(window) & (WS_VISIBLE | WS_MAXIMIZE | WS_MINIMIZE);
-        DWORD next = mwinWin32StyleOf(style);
+        DWORD next = IsPopup(window) ? WS_POPUP : mwinWin32StyleOf(style);
         window->customChrome = (style & mwin_styleCustomChrome) != 0 && !IsPopup(window);
         ExtendFrame(window);
         SetWindowLongPtrW(window->hwnd, GWL_STYLE, (LONG_PTR)(next | visible));

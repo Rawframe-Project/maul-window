@@ -369,8 +369,12 @@ static void SetOpacity(const mwinX11Platform* platform, const mwinX11Window* win
 
 static void SetStyle(mwinX11Platform* platform, mwinX11Window* window, mwinWindowStyle style)
 {
-    SetDecorated(platform, window->window, IsDecorated(style));
     const mwinWindowState* state = &platform->context->windows[window->slot].state;
+    if (IsDecorated(style) != IsDecorated(state->style))
+    {
+        mwinX11OnRedecorated(platform, window, IsDecorated(style));
+    }
+    SetDecorated(platform, window->window, IsDecorated(style));
     if ((state->style & mwin_styleResizable) != 0 && state->mode == mwin_modeWindowed)
     {
         // One that stops resizing keeps the size it has.
@@ -477,6 +481,8 @@ static void LiftBounds(const mwinX11Platform* platform, mwinX11Window* window, b
     }
 }
 
+static void OnConfigure(mwinX11Platform* platform, const xcb_configure_notify_event_t* event);
+
 void mwinX11KeepBounds(mwinX11Platform* platform)
 {
     for (uint32_t i = 0; i < platform->context->limits.windows; i++)
@@ -496,6 +502,24 @@ void mwinX11KeepBounds(mwinX11Platform* platform)
         LiftBounds(platform, window,
                    asked || waits || core->state.mode == mwin_modeBorderlessFullscreen);
         mwinX11KeepMaximized(platform, window);
+        if (mwinX11EndRefill(window))
+        {
+            mwinX11OnState(platform, i);
+            if (window->refillMoves)
+            {
+                OnConfigure(platform, &window->refillPlace);
+            }
+        }
+        if (mwinX11LostOwn(platform, window))
+        {
+            mwinX11SizeWindow(platform, window, window->ownWidth, window->ownHeight);
+            if (window->givesOwn && window->ownPlaced)
+            {
+                mwinX11PlaceWindow(platform, window, (int32_t)window->ownPlace[0],
+                                   (int32_t)window->ownPlace[1]);
+            }
+            window->givesOwn = false;
+        }
         mwinX11KeepOwn(platform, window);
     }
 }
@@ -694,6 +718,10 @@ static void OnConfigure(mwinX11Platform* platform, const xcb_configure_notify_ev
         return;
     }
     mwinX11Window* window = &platform->windows[slot];
+    if (mwinX11HoldsPlace(platform, window, event))
+    {
+        return;
+    }
     int32_t x = window->x;
     int32_t y = window->y;
     Locate(platform, window, event);

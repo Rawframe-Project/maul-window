@@ -46,6 +46,7 @@ enum
     mwin_atomNetActiveWindow,
     mwin_atomNetFrameExtents,
     mwin_atomNetSupportingWmCheck,
+    mwin_atomNetSupported,
     mwin_atomMotifWmHints,
     mwin_atomClipboard,
     mwin_atomTargets,
@@ -140,9 +141,23 @@ typedef struct mwinX11Window
     // it yet; and what WM_STATE said since the window was last mapped: that
     // it is held, and minimized.
     bool managed;
-    // Until when a window that was mapped to show maximized may still lose
-    // that to the window manager.
+    // Whether it is maximized by _NET_WM_STATE, beneath full screen too; and
+    // until when one that is to be so, as it was mapped or got a decoration,
+    // may still lose that to the window manager.
+    bool maximized;
     uint64_t maximizesUntilNs;
+    // Until when the program hears nothing of a window in full screen, or 0:
+    // it got another size there, which Mutter gives it as it takes maximized
+    // away beneath; or it was sent out of full screen for that and back
+    // (refillSent). What the program asks of its mode waits. Whether
+    // _NET_WM_STATE was heard to have it out of full screen, and then back;
+    // and the last place and size that the X server told meanwhile.
+    uint64_t refillsUntilNs;
+    bool refillSent;
+    bool refillLeft;
+    bool refilled;
+    bool refillMoves;
+    xcb_configure_notify_event_t refillPlace;
     // Whether the X server has it mapped, as Mutter keeps a minimized one
     // too: that one does not show.
     bool mapped;
@@ -185,6 +200,20 @@ typedef struct mwinX11Window
     // Whether it is in a window manager's frame, as far as the X server told:
     // leaving it moves the window.
     bool framed;
+    // Until when a mode waits for the frame that the window was given the
+    // decoration for, or 0.
+    uint64_t frameUntilNs;
+    // Whether its decoration changed and its own size is not sure since, until
+    // when that is so of a windowed one, and the height it was last given its
+    // own in place of.
+    bool redecorated;
+    uint64_t redecoratedUntilNs;
+    uint32_t mendedHeight;
+    // Whether the program asked it back to windowed since, which it is to be
+    // in its own size and place.
+    bool givesOwn;
+    // How high the frame was that it may have been taken out of.
+    uint64_t frameHeight;
     // Whether it was hidden in a mode, or while one may have been on its way.
     bool hiddenInMode;
     // Whether the size bounds are lifted, as fullscreen needs.
@@ -354,6 +383,11 @@ struct mwinX11Platform
     xcb_atom_t atoms[MWIN_X11_ATOMS];
     // A window manager that follows EWMH runs.
     bool windowManager;
+    // Whether it let the time pass in which it was to put a window into a
+    // frame, and whether it takes maximized away as a window fills the screen:
+    // neither is waited for or mended again.
+    bool framesNone;
+    bool fillsAlone;
     // Logical units per pixel from Xft.dpi, 1 where it is not set.
     float scale;
     // RandR's first event code, 0 without RandR 1.5, and XInput's major

@@ -14,6 +14,7 @@
 
 #include "test_harness.h"
 #include "x11_display.h"
+#include "x11_set_monitor.h"
 
 #include "maul-window/event.h"
 #include "maul-window/monitor.h"
@@ -22,11 +23,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/uio.h>
 #include <time.h>
 #include <xcb/randr.h>
 #include <xcb/xcb.h>
-#include <xcb/xcbext.h>
 
 #define DEADLINE_NS 5000000000ull
 #define NAME        "MAUL-TEST-FULL"
@@ -78,35 +77,6 @@ static uint64_t NowNs(void)
     struct timespec now;
     (void)clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec;
-}
-
-// Sets the test's monitor, not tied to any output, as xrandr
-// --setmonitor does; built here as test_x11_monitor.c says why.
-static void SetMonitor(Program* program, int16_t x, uint16_t width, uint16_t height)
-{
-    static const xcb_protocol_request_t request = {2, &xcb_randr_id, XCB_RANDR_SET_MONITOR, 1};
-    struct
-    {
-        uint8_t major;
-        uint8_t minor;
-        uint16_t length;
-        xcb_window_t window;
-    } head = {0, 0, 0, program->root};
-    xcb_randr_monitor_info_t info = {
-        .name = program->name,
-        .x = x,
-        .y = 0,
-        .width = width,
-        .height = height,
-        .width_in_millimeters = 100,
-        .height_in_millimeters = 60,
-    };
-    struct iovec parts[4] = {
-        [2] = {&head, sizeof(head)},
-        [3] = {&info, sizeof(info)},
-    };
-    (void)xcb_send_request(program->connection, 0, parts + 2, &request);
-    xcb_flush(program->connection);
 }
 
 static bool Same(mwinMonitorId a, mwinMonitorId b)
@@ -225,7 +195,7 @@ static void Advance(Program* program, mwinContext* context)
     switch (program->phase)
     {
     case phaseCreate:
-        SetMonitor(program, program->width, 400, 300);
+        SetMonitor(program->connection, program->root, program->name, program->width, 400, 300);
         break;
     case phaseAdded:
         (void)FindMonitors(program, context);

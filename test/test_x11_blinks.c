@@ -8,9 +8,10 @@
 // any two of them.
 // In each of the four modes, one after another, or in the one asked for.
 // Arguments: blinks=N how often in each mode, "all" for more than is the
-// rule; mode=N only the one; "running" for the window manager that runs, in
-// place of x11_manager.h's, which goes through both of its ways to let go.
-// Skipped (exit status 77) without Xvfb.
+// rule; mode=N only the one; "least" for a window that gets no smaller than it
+// is, "ratio" for one that keeps its width to height; "running" for the window manager that runs,
+// in place of x11_manager.h's, which goes through both of its ways to let go. Skipped (exit status
+// 77) without Xvfb.
 
 #include "test_harness.h"
 #include "x11_manager.h"
@@ -38,6 +39,8 @@ typedef struct Program
     mwinWindowMode mode;
     // The mode asked for, or -1 for each.
     int only;
+    bool least;
+    bool ratio;
     int all;
     // What the program heard since the last hide.
     char heard[256];
@@ -60,6 +63,16 @@ static mwinResult Init(mwinContext* context, void* user)
     program->stepNs = NowNs();
     def.mode = program->mode;
     mwinResult made = mwinCreateWindow(context, &def, &program->window, nullptr);
+    if (made == mwin_success && program->least)
+    {
+        made = mwinWindow_RequestSizeLimits(context, program->window, def.size, (mwinSize){0},
+                                            nullptr);
+    }
+    if (made == mwin_success && program->ratio)
+    {
+        made = mwinWindow_RequestAspectRatio(context, program->window, (uint32_t)WIDTH,
+                                             (uint32_t)HEIGHT, nullptr);
+    }
     if (made != mwin_success || program->mode != mwin_modeWindowed)
     {
         return made;
@@ -200,6 +213,8 @@ int main(int argc, char** argv)
         {
             program.blinks = 10 * MOST_FRAMES;
         }
+        program.least = program.least || strcmp(argv[i], "least") == 0;
+        program.ratio = program.ratio || strcmp(argv[i], "ratio") == 0;
         if (strncmp(argv[i], "mode=", 5) == 0)
         {
             program.only = (int)strtol(argv[i] + 5, nullptr, 10);

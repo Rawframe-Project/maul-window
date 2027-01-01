@@ -468,10 +468,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # x11_hidden_mode and x11_asks under the window managers people run, every
-  # night. The tests have a small window manager of their own on every
-  # request; these differ in when they take a window and let go of it, and in
-  # what order. The CI image has none, so this job installs them.
+  # x11_hidden_mode, x11_asks and x11_place under the window managers people
+  # run, every night. The tests have a small window manager of their own on
+  # every request; these differ in when they take a window and let go of it,
+  # and in what order. The CI image has none, so this job installs them.
   x11-managers:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -492,9 +492,9 @@ jobs:
       - name: Build
         run: |
           cmake --preset linux-clang-20
-          cmake --build --preset linux-clang-20 --target test_x11_hidden_mode test_x11_asks
+          cmake --build --preset linux-clang-20 --target test_x11_hidden_mode test_x11_asks test_x11_place
       - name: The tests under each
-        run: tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks}
+        run: tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks,place}
 
   # Requests in any order of two windows against a server that is late, every
   # night with other rounds than any night before: the run's number is where

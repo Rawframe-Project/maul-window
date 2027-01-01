@@ -402,7 +402,8 @@ int mwinX11RequestVisible(mwinX11Platform* platform, mwinX11Window* window, uint
     return done ? mwin_outcomeDone : -1;
 }
 
-// Whether the window is as large as its monitor, which is not its own size.
+// Whether the window is as large as its monitor and has not been so for long:
+// it may have a mode nobody has heard of, and that is not its own size.
 MWIN_NODISCARD static bool FillsMonitor(const mwinX11Platform* platform,
                                         const mwinX11Window* window)
 {
@@ -413,39 +414,55 @@ MWIN_NODISCARD static bool FillsMonitor(const mwinX11Platform* platform,
         return false;
     }
     mwinPixelRect bounds = context->monitors[window->monitor].info.bounds;
-    return window->width >= (uint32_t)bounds.width && window->height >= (uint32_t)bounds.height;
+    return window->width >= (uint32_t)bounds.width && window->height >= (uint32_t)bounds.height &&
+           mwinMonotonicNow() - window->seenNs < DEADLINE_NS;
 }
 
-void mwinX11KeepOwnSize(const mwinX11Platform* platform, mwinX11Window* window)
+void mwinX11KeepOwn(const mwinX11Platform* platform, mwinX11Window* window)
 {
+    uint64_t now = mwinMonotonicNow();
+    bool sameSize = window->width == window->seenWidth && window->height == window->seenHeight;
+    bool samePlace = window->x == window->seenX && window->y == window->seenY;
+    window->seenNs = sameSize && samePlace ? window->seenNs : now;
     mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
     bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0;
-    bool asked = Waits(window, mwin_x11AskSize) || mwinMonotonicNow() < window->sizeUntilNs;
-    bool same = window->width == window->seenWidth && window->height == window->seenHeight;
-    if (settled && mode == mwin_modeWindowed && same && !asked && !FillsMonitor(platform, window))
+    if (settled && mode == mwin_modeWindowed && !FillsMonitor(platform, window))
     {
-        window->ownWidth = window->width;
-        window->ownHeight = window->height;
+        if (sameSize && !Waits(window, mwin_x11AskSize) && now >= window->sizeUntilNs)
+        {
+            window->ownWidth = window->width;
+            window->ownHeight = window->height;
+        }
+        if (samePlace && !Waits(window, mwin_x11AskPlace) && now >= window->placeUntilNs)
+        {
+            window->ownPlace[0] = (uint32_t)window->x;
+            window->ownPlace[1] = (uint32_t)window->y;
+            window->ownPlaced = true;
+        }
     }
+    window->seenX = window->x;
+    window->seenY = window->y;
     window->seenWidth = window->width;
     window->seenHeight = window->height;
 }
 
 static void Map(mwinX11Platform* platform, mwinX11Window* window)
 {
-    if (!IsPopup(platform, window->slot))
+    bool popup = IsPopup(platform, window->slot);
+    if (!popup)
     {
         mwinX11SetStates(platform, window);
         window->managed = platform->windowManager;
     }
-    bool filled = !window->restoresSize && (window->filled || FillsMonitor(platform, window));
-    if (filled && window->hiddenMode == mwin_modeWindowed)
+    bool restores = window->restoresSize || window->filled || FillsMonitor(platform, window);
+    if (window->ownPlaced && window->hiddenMode == mwin_modeWindowed && !popup)
     {
+        // Always: metacity lets go of a window at its frame's corner.
         // Fullscreen may be for the monitor it was placed on since.
         platform->api.configureWindow(platform->connection, window->window,
                                       XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, window->ownPlace);
     }
-    if (window->restoresSize || filled)
+    if (restores)
     {
         // One as large as the screen is maximized by some window managers.
         const uint32_t size[2] = {window->ownWidth, window->ownHeight};
@@ -596,6 +613,7 @@ void mwinX11PlaceWindow(mwinX11Platform* platform, mwinX11Window* window, int32_
 {
     window->askedPlace[0] = window->ownPlace[0] = (uint32_t)x;
     window->askedPlace[1] = window->ownPlace[1] = (uint32_t)y;
+    window->ownPlaced = true;
     SendOrWait(platform, window, mwin_x11AskPlace);
 }
 
@@ -684,11 +702,6 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
     window->restoresSize =
         window->unsettled || window->askedMode >= 0 || core->state.mode != mwin_modeWindowed;
     window->filled = false;
-    if (!Waits(window, mwin_x11AskPlace) && mwinMonotonicNow() >= window->placeUntilNs)
-    {
-        window->ownPlace[0] = (uint32_t)window->x;
-        window->ownPlace[1] = (uint32_t)window->y;
-    }
     window->withdrawn = true;
     window->askedMode = -1;
     window->leaving = false;

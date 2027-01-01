@@ -26,6 +26,7 @@ enum
     hintMinimumSize = 1 << 4,
     hintMaximumSize = 1 << 5,
     hintAspect = 1 << 7,
+    hintGravity = 1 << 9,
     HINT_FIELDS = 18,
 };
 
@@ -131,6 +132,10 @@ static void SetNormalHints(const mwinX11Platform* platform, const mwinX11Window*
         hints[11] = hints[13] = window->aspectWidth;
         hints[12] = hints[14] = window->aspectHeight;
     }
+    // A place is the content's, as the program is told it, not the corner of
+    // the window manager's frame.
+    hints[0] |= hintGravity;
+    hints[17] = XCB_GRAVITY_STATIC;
     SetProperty(platform, window->window, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, 32,
                 HINT_FIELDS, hints);
 }
@@ -489,7 +494,7 @@ void mwinX11KeepBounds(mwinX11Platform* platform)
                      window->hiddenMode == mwin_modeBorderlessFullscreen;
         LiftBounds(platform, window,
                    asked || waits || core->state.mode == mwin_modeBorderlessFullscreen);
-        mwinX11KeepOwnSize(platform, window);
+        mwinX11KeepOwn(platform, window);
     }
 }
 
@@ -512,6 +517,10 @@ static void SetVisible(mwinX11Platform* platform, mwinX11Window* window, bool vi
 {
     if (visible)
     {
+        // It may be given the place it had before a mode.
+        SetPlaced(platform, window,
+                  window->withdrawn && window->ownPlaced &&
+                      window->hiddenMode == mwin_modeWindowed);
         mwinX11Show(platform, window);
         return;
     }

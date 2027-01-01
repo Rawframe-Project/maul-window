@@ -24,10 +24,10 @@ void mwinWin32ShowFirst(mwinWin32Window* window);
 MWIN_NODISCARD mwinOutcome mwinWin32SetMode(mwinWin32Window* window, mwinWindowMode mode,
                                             int32_t monitor);
 
-// Has a fullscreen window cover the monitor it is on, whose size may have
-// changed, or which may be another one since: nothing to any other window,
-// or while it is minimized.
-void mwinWin32CoverMonitor(const mwinWin32Window* window);
+// Has a fullscreen window cover its monitor, whose place and size may have
+// changed, or the nearest one when its own is gone: nothing to any other
+// window, or while it is minimized.
+void mwinWin32CoverMonitor(mwinWin32Window* window);
 
 // Shows a window in its mode, or hides it.
 void mwinWin32SetVisible(mwinWin32Window* window, bool visible);

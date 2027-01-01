@@ -98,8 +98,10 @@ struct mwinWin32Window
     // when it was last painted.
     uint32_t background;
     SIZE painted;
-    // Borderless full screen, and the placement to come back to.
+    // Borderless full screen, the monitor it covers then, or nullptr for the
+    // nearest, and the placement to come back to.
     bool fullscreen;
+    HMONITOR fullscreenMonitor;
     WINDOWPLACEMENT restore;
     // Whether a hidden window is to show in another mode than Windows has
     // it in, that mode, and for fullscreen the monitor's slot or -1.

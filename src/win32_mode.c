@@ -49,21 +49,28 @@ static void Show(const mwinWin32Window* window, int show)
     }
 }
 
-static RECT MonitorBounds(HWND hwnd)
+// The bounds of the monitor a window is to cover: the one it covers already,
+// which another that changed may have moved from under it, and the nearest
+// one when that is gone.
+static RECT MonitorBounds(mwinWin32Window* window)
 {
     MONITORINFO info = {.cbSize = sizeof(info)};
-    GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info);
+    if (window->fullscreenMonitor == nullptr || !GetMonitorInfoW(window->fullscreenMonitor, &info))
+    {
+        window->fullscreenMonitor = MonitorFromWindow(window->hwnd, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(window->fullscreenMonitor, &info);
+    }
     return info.rcMonitor;
 }
 
-void mwinWin32CoverMonitor(const mwinWin32Window* window)
+void mwinWin32CoverMonitor(mwinWin32Window* window)
 {
     RECT rect = {0};
     if (!window->fullscreen || IsIconic(window->hwnd) || !GetWindowRect(window->hwnd, &rect))
     {
         return;
     }
-    RECT bounds = MonitorBounds(window->hwnd);
+    RECT bounds = MonitorBounds(window);
     if (!IsRectEmpty(&bounds) && !EqualRect(&rect, &bounds))
     {
         SetWindowPos(window->hwnd, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
@@ -87,6 +94,7 @@ static void EnterFullscreen(mwinWin32Window* window, int32_t monitor)
         GetWindowPlacement(window->hwnd, &window->restore);
     }
     RECT bounds = {0};
+    window->fullscreenMonitor = nullptr;
     if (monitor >= 0)
     {
         mwinPixelRect area = window->platform->context->monitors[monitor].info.bounds;
@@ -94,7 +102,7 @@ static void EnterFullscreen(mwinWin32Window* window, int32_t monitor)
     }
     else
     {
-        bounds = MonitorBounds(window->hwnd);
+        bounds = MonitorBounds(window);
     }
     bool entering = !window->fullscreen;
     window->fullscreen = true;

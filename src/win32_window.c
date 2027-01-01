@@ -100,6 +100,7 @@ static void PostMode(mwinWin32Window* window, mwinWindowMode mode)
 static void PostMonitor(mwinWin32Window* window)
 {
     HMONITOR handle = MonitorFromWindow(window->hwnd, MONITOR_DEFAULTTONEAREST);
+    window->fullscreenMonitor = handle;
     int32_t monitor = mwinWin32MonitorOf(window->platform, handle);
     if (monitor < 0 || monitor == window->monitor)
     {

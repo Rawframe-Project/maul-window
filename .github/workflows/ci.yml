@@ -475,7 +475,7 @@ jobs:
   x11-managers:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     container:
       image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
       options: --init
@@ -495,9 +495,11 @@ jobs:
           cmake --build --preset linux-clang-20 --target test_x11_hidden_mode test_x11_asks test_x11_blinks test_x11_place test_x11_table
       - name: The tests under each
         run: tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks,blinks,place,table}
-      # x11_asks still finds faults under these two.
-      - name: Those that pass under what most desktops run
-        run: MANAGERS="mutter kwin_x11" tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,blinks,place,table}
+      - name: The same under GNOME's
+        run: MANAGERS=mutter tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks,blinks,place,table}
+      # x11_asks still finds faults under this one.
+      - name: Those that pass under KDE's
+        run: MANAGERS=kwin_x11 tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,blinks,place,table}
 
   # The same under a newer Mutter than the image's Ubuntu has: Debian 13's.
   # Ubuntu 24.04's takes a mode away as it puts a window into its frame, this
@@ -524,9 +526,9 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B out/debian -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DMAUL_WINDOW_BUILD_TESTS=ON
-          cmake --build out/debian --target test_x11_hidden_mode test_x11_blinks test_x11_place test_x11_table
+          cmake --build out/debian --target test_x11_hidden_mode test_x11_asks test_x11_blinks test_x11_place test_x11_table
       - name: The tests under it
-        run: MANAGERS=mutter tools/run_x11_managers.sh out/debian/test_x11_{hidden_mode,blinks,place,table}
+        run: MANAGERS=mutter tools/run_x11_managers.sh out/debian/test_x11_{hidden_mode,asks,blinks,place,table}
 
   # Requests in any order of two windows against a server that is late, every
   # night with other rounds than any night before: the run's number is where

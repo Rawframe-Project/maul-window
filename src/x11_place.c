@@ -152,12 +152,13 @@ MWIN_NODISCARD static uint64_t FrameHeight(const mwinX11Platform* platform,
     return (uint64_t)extents[2] + extents[3];
 }
 
+bool mwinX11JustFramed(const mwinX11Window* window)
+{
+    return window->framed && mwinMonotonicNow() - window->framedNs < FRAMED_NS;
+}
+
 bool mwinX11LostFrame(const mwinX11Platform* platform, const mwinX11Window* window)
 {
-    if (window->framed && mwinMonotonicNow() - window->framedNs < FRAMED_NS)
-    {
-        return true;
-    }
     return window->width == window->ownWidth && window->height < window->ownHeight &&
            window->ownHeight - window->height <= FrameHeight(platform, window);
 }

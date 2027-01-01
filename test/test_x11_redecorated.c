@@ -5,6 +5,8 @@
 // the test doing what Mutter does then:
 // - left higher by the frame it lost, or lower by the one it got, it has its
 //   own size again;
+// - never maximized, it keeps any other size that it is given with the frame,
+//   as by one that tiles;
 // - a mode asked for with the decoration waits until it is in its frame;
 // - maximized that was asked for just before it, or that is beneath full screen
 //   then, is asked for again where the window manager takes it away, and of
@@ -47,6 +49,7 @@ typedef enum Kind
 {
     kindOff,
     kindOn,
+    kindTiled,
     kindWaits,
     kindFirst,
     kindSmaller,
@@ -63,6 +66,7 @@ typedef enum Kind
 
 static const char* const s_kinds[kindCount] = {"turned off",
                                                "turned on",
+                                               "tiled as it is framed",
                                                "waits for the frame",
                                                "asked before it",
                                                "left smaller than its own",
@@ -259,8 +263,10 @@ static void GoOn(mwinContext* context, Program* program, const mwinWindowState* 
         else if (program->kind != kindWaits && !IsBeneath(program))
         {
             bool smaller = program->kind == kindSmaller;
-            SizeTo(program, window, smaller ? WIDTH - 17 : WIDTH,
-                   smaller ? HEIGHT - 11 : (on ? HEIGHT - TITLE : HEIGHT + TITLE));
+            bool tiled = program->kind == kindTiled;
+            uint32_t height = on ? HEIGHT - TITLE : HEIGHT + TITLE;
+            SizeTo(program, window, tiled ? LARGE_W : (smaller ? WIDTH - 17 : WIDTH),
+                   tiled ? LARGE_H : (smaller ? HEIGHT - 11 : height));
         }
         if (IsBeneath(program) && program->kind != kindAlone && program->kind != kindAgain)
         {
@@ -316,8 +322,9 @@ static bool EndsRight(mwinContext* context, Program* program, const mwinWindowSt
         return false;
     }
     bool stays = program->kind == kindUserBack;
-    bool sized = state->size.width == (stays ? (float)LARGE_W : (float)WIDTH) &&
-                 state->size.height == (stays ? (float)LARGE_H : (float)HEIGHT);
+    bool large = stays || program->kind == kindTiled;
+    bool sized = state->size.width == (large ? (float)LARGE_W : (float)WIDTH) &&
+                 state->size.height == (large ? (float)LARGE_H : (float)HEIGHT);
     bool placed = state->position.x == (stays ? 0.0f : PLACE_X) &&
                   state->position.y == (stays ? (float)TITLE : PLACE_Y);
     return state->mode == mwin_modeWindowed && sized && placed;

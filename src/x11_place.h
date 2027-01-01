@@ -36,10 +36,14 @@ MWIN_NODISCARD bool mwinX11TakesOwnPlace(const mwinX11Platform* platform,
 MWIN_NODISCARD bool mwinX11TakesOwnSize(const mwinX11Platform* platform,
                                         const mwinX11Window* window);
 
-// Whether a window that is windowed lost maximized to the window manager as it
-// was put into its frame: that was just now, sooner than a user can act; or it
-// has its own width and is lower than its own size by no more than the frame is
-// high, which a user or an extension that sizes it does not leave it at.
+// Whether a window was put into its frame just now, sooner than a user can act
+// on it: a mode that it loses then is the window manager's doing, whatever size
+// it comes out in.
+MWIN_NODISCARD bool mwinX11JustFramed(const mwinX11Window* window);
+
+// Whether a window has its own width and is lower than its own size by no more
+// than the window manager's frame is high: what Mutter leaves of one as it
+// puts it into the frame, and a user or an extension that sizes it does not.
 MWIN_NODISCARD bool mwinX11LostFrame(const mwinX11Platform* platform, const mwinX11Window* window);
 
 // Takes note that a window is to have a window manager's decoration, or no

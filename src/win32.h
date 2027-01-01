@@ -84,8 +84,10 @@ struct mwinWin32Window
     uint32_t height;
     int32_t x;
     int32_t y;
-    // Dots per inch of the monitor the window is on.
+    // Dots per inch of the monitor the window is on, and whether they
+    // changed while it was minimized, its size not told since.
     uint32_t dpi;
+    bool rescaled;
     // The monitor slot it is on, or -1.
     int32_t monitor;
     // The size bounds of the client area in logical units, 0 for none,

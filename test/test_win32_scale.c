@@ -3,7 +3,9 @@
 //
 // A new scale that leaves a window its pixels, as a fullscreen or maximized
 // one has them: its size and place in logical units follow the scale, each
-// told once, also of one that is minimized and comes back. The test sends
+// told once, also of one that is minimized and comes back. One minimized
+// that does not fill its screen keeps the size it was told until it is back,
+// since it may come back with other pixels. The test sends
 // WM_DPICHANGED as Windows would, with the window's own rectangle, since a
 // display of another scale cannot be had here.
 
@@ -33,6 +35,8 @@ static const Case s_cases[] = {
     {mwin_modeMaximized, false, "maximized"},
     {mwin_modeBorderlessFullscreen, false, "fullscreen"},
     {mwin_modeBorderlessFullscreen, true, "fullscreen and minimized"},
+    {mwin_modeWindowed, true, "windowed and minimized"},
+    {mwin_modeMaximized, true, "maximized and minimized"},
 };
 #define CASE_COUNT (sizeof(s_cases) / sizeof(s_cases[0]))
 
@@ -98,8 +102,20 @@ static void Scale(Program* program, HWND hwnd)
     (void)SendMessageW(hwnd, WM_DPICHANGED, MAKEWPARAM(program->dpi, program->dpi), (LPARAM)&own);
 }
 
+// Whether the window is told its new size only as it comes back.
+static bool Waits(const Case* now)
+{
+    return now->minimized && now->mode != mwin_modeBorderlessFullscreen;
+}
+
 static void CheckScaled(const Program* program, const mwinWindowState* state, HWND hwnd)
 {
+    CHECK(program->scales == 1 && state->scale == (float)program->dpi / 96.0f, "the new scale");
+    if (Waits(&s_cases[program->at]))
+    {
+        CHECK(program->sizes == 0 && program->places == 0, "the size left out while minimized");
+        return;
+    }
     bool fills = s_cases[program->at].mode != mwin_modeWindowed;
     bool agrees = Agrees(state, hwnd);
     if (!agrees || program->sizes != 1 || program->places > 1)
@@ -111,7 +127,6 @@ static void CheckScaled(const Program* program, const mwinWindowState* state, HW
                      (double)state->position.y, state->pixelSize.width, state->pixelSize.height,
                      (double)state->scale, program->sizes, program->places);
     }
-    CHECK(program->scales == 1 && state->scale == (float)program->dpi / 96.0f, "the new scale");
     CHECK(agrees, "the size and the place in logical units follow it");
     CHECK(program->sizes == 1 && program->places <= 1, "each told once");
     CHECK(!fills || (program->scale.suggestedSize.width == state->size.width &&
@@ -149,7 +164,7 @@ static bool Advance(mwinContext* context, Program* program, const mwinWindowStat
         }
         break;
     default:
-        CHECK(Agrees(state, hwnd), "and it stays so");
+        CHECK(Agrees(state, hwnd) && program->sizes == 1, "and so it is at the end, told once");
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "closed");
         program->at += 1;
         return program->at == CASE_COUNT || Create(context, program) != mwin_success;

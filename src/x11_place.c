@@ -7,6 +7,9 @@
 #include "core.h"
 #include "monotonic.h"
 #include "x11_ask.h"
+#include "x11_reply.h"
+
+#include <string.h>
 
 // How long a window manager may take to say that it gave a window a mode, once
 // it sized it.
@@ -48,7 +51,8 @@ void mwinX11KeepOwn(const mwinX11Platform* platform, mwinX11Window* window)
     bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0;
     if (settled && mode == mwin_modeWindowed && !FillsMonitor(platform, window))
     {
-        if (sameSize && !Waits(window, mwin_x11AskSize) && now >= window->sizeUntilNs)
+        if (sameSize && !Waits(window, mwin_x11AskSize) && now >= window->sizeUntilNs &&
+            window->maximizesUntilNs == 0)
         {
             window->ownWidth = window->width;
             window->ownHeight = window->height;
@@ -119,6 +123,29 @@ bool mwinX11TakesOwnSize(const mwinX11Platform* platform, const mwinX11Window* w
     bool left = window->left && window->width == window->leftSize[0] &&
                 window->height == window->leftSize[1];
     return !IsPopup(platform, window->slot) && (left || window->heldStill || window->framed);
+}
+
+bool mwinX11LostFrame(const mwinX11Platform* platform, const mwinX11Window* window)
+{
+    if (window->width != window->ownWidth || window->height >= window->ownHeight)
+    {
+        return false;
+    }
+    const mwinX11Api* api = &platform->api;
+    xcb_get_property_reply_t* reply = mwinX11CheckProperty(
+        api, api->getPropertyReply(platform->connection,
+                                   api->getProperty(platform->connection, 0, window->window,
+                                                    platform->atoms[mwin_atomNetFrameExtents],
+                                                    XCB_ATOM_CARDINAL, 0, 4),
+                                   nullptr));
+    // Left, right, top and bottom.
+    uint32_t extents[4] = {0};
+    if (reply != nullptr && mwinX11PropertyBytes(reply) == sizeof(extents))
+    {
+        memcpy(extents, api->getPropertyValue(reply), sizeof(extents));
+    }
+    mwinReleaseSystemMemory(reply);
+    return window->ownHeight - window->height <= (uint64_t)extents[2] + extents[3];
 }
 
 void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed)

@@ -72,8 +72,8 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot);
 
 // Asks once more for a window to be maximized that was mapped to show so and
 // lost it a moment after: Mutter may drop it as it puts the window into its
-// frame, and then leaves the window in a size that is not its own, as a user
-// who made it windowed would not.
+// frame. Told by the size it is left in, which is read after the mode; one
+// that a user or an extension made windowed stays so.
 void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window);
 
 // Takes note that a window manager put a window into its frame: what it was

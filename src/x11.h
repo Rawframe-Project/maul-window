@@ -44,6 +44,7 @@ enum
     mwin_atomNetWmWindowOpacity,
     mwin_atomNetWmIcon,
     mwin_atomNetActiveWindow,
+    mwin_atomNetFrameExtents,
     mwin_atomNetSupportingWmCheck,
     mwin_atomMotifWmHints,
     mwin_atomClipboard,

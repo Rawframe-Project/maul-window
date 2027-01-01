@@ -211,11 +211,13 @@ MWIN_NODISCARD static bool ChoosePlaceOn(const mwinX11Platform* platform, mwinX1
     return true;
 }
 
-// Reports whether the window shows, when that changed.
+// Reports whether the window shows, when that changed. One that was hidden
+// before it came to show never does, whatever maps it meanwhile.
 static void KeepVisible(mwinX11Platform* platform, const mwinX11Window* window)
 {
     const mwinWindowState* state = &platform->context->windows[window->slot].state;
-    bool shows = window->mapped && state->mode != mwin_modeMinimized;
+    bool shows = window->mapped && state->mode != mwin_modeMinimized &&
+                 (state->visible || !window->withdrawn);
     if (state->visible != shows)
     {
         mwinEvent event = {.kind = shows ? mwin_eventShown : mwin_eventHidden,
@@ -733,17 +735,20 @@ void mwinX11OnState(mwinX11Platform* platform, uint32_t slot)
 void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window)
 {
     mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
-    bool own = window->width == window->ownWidth && window->height == window->ownHeight;
-    if (window->maximizesUntilNs == 0 || own || mode != mwin_modeWindowed || window->withdrawn ||
+    if (window->maximizesUntilNs == 0 || mode != mwin_modeWindowed || window->withdrawn ||
         window->unsettled || window->askedMode >= 0 || window->modeRequest >= 0)
     {
         return;
     }
-    if (mwinMonotonicNow() < window->maximizesUntilNs)
+    if (mwinMonotonicNow() >= window->maximizesUntilNs)
     {
+        window->maximizesUntilNs = 0;
+    }
+    else if (mwinX11LostFrame(platform, window))
+    {
+        window->maximizesUntilNs = 0;
         Ask(platform, window, mwin_modeMaximized);
     }
-    window->maximizesUntilNs = 0;
 }
 
 // Ends a wait, the one way there is: the window manager took the window, let

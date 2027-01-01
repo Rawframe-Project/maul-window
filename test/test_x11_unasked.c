@@ -8,7 +8,10 @@
 // - one given any other size with that, as by a user or an extension that
 //   tiles, stays windowed in it. Its size comes a turn after its mode;
 // - a minimized one that is asked to be windowed and hidden in one frame
-//   never says that it shows, where the window manager keeps it mapped.
+//   never says that it shows, where the window manager keeps it mapped;
+// - one made maximized and minimized in one frame, which the window manager
+//   took maximized away from, is maximized as the user brings it back, however
+//   long after.
 // Skipped (exit status 77) without Xvfb.
 
 #include "test_harness.h"
@@ -41,15 +44,21 @@ static const Case s_cases[] = {
     {"its own size", {WIDTH, HEIGHT}, mwin_modeWindowed},
 };
 #define CASE_COUNT ((int)(sizeof(s_cases) / sizeof(s_cases[0])))
+// The cases after those: the window that is hidden, and the one that the user
+// brings back.
+#define CASE_HIDDEN CASE_COUNT
+#define CASE_BACK   (CASE_COUNT + 1)
 
 typedef enum Step
 {
     stepShows,
     stepLost,
     stepSized,
-    // Of the last case, the window that is hidden.
+    // Of the window that is hidden.
     stepMinimizes,
     stepHides,
+    // Of the one that the user brings back.
+    stepBack,
 } Step;
 
 typedef struct Program
@@ -75,10 +84,13 @@ static mwinResult Create(mwinContext* context, Program* program)
 {
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){(float)WIDTH, (float)HEIGHT};
-    def.mode = program->at < CASE_COUNT ? mwin_modeMaximized : mwin_modeWindowed;
-    program->manager.likeMutter = program->at == CASE_COUNT;
+    def.mode = program->at == CASE_HIDDEN ? mwin_modeWindowed : mwin_modeMaximized;
+    program->manager.likeMutter = program->at >= CASE_COUNT;
     Begin(program, stepShows);
-    return mwinCreateWindow(context, &def, &program->window, nullptr);
+    mwinResult made = mwinCreateWindow(context, &def, &program->window, nullptr);
+    return made != mwin_success || program->at != CASE_BACK
+               ? made
+               : mwinWindow_RequestMode(context, program->window, mwin_modeMinimized, nullptr);
 }
 
 static mwinResult Init(mwinContext* context, void* user)
@@ -98,6 +110,18 @@ static void Lose(const Program* program, xcb_window_t window)
     xcb_flush(manager->connection);
 }
 
+// The user brings the window back, which is as Mutter left it.
+static void BringBackLower(Program* program, xcb_window_t window)
+{
+    Manager* manager = &program->manager;
+    const uint32_t size[2] = {WIDTH, HEIGHT - TITLE};
+    Lose(program, window);
+    xcb_configure_window(manager->connection, window,
+                         XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, size);
+    BringBack(manager, window);
+    xcb_flush(manager->connection);
+}
+
 // Whether the step is over, and the next one begun; the last ends the case.
 static bool Advance(mwinContext* context, Program* program, const mwinWindowState* state)
 {
@@ -107,7 +131,16 @@ static bool Advance(mwinContext* context, Program* program, const mwinWindowStat
     switch (program->step)
     {
     case stepShows:
-        if (program->at == CASE_COUNT && state->visible)
+        if (program->at == CASE_BACK)
+        {
+            if (state->mode == mwin_modeMinimized && !state->visible && sinceNs > STAYS_NS)
+            {
+                CHECK(!Has(manager, window, atomVertical), "maximized taken away");
+                BringBackLower(program, window);
+                Begin(program, stepBack);
+            }
+        }
+        else if (program->at == CASE_HIDDEN && state->visible)
         {
             CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeMinimized, nullptr) ==
                       mwin_success,
@@ -153,6 +186,15 @@ static bool Advance(mwinContext* context, Program* program, const mwinWindowStat
             Begin(program, stepHides);
         }
         return false;
+    case stepBack:
+        if (sinceNs < STAYS_NS)
+        {
+            return false;
+        }
+        CHECK(state->mode == mwin_modeMaximized && state->visible &&
+                  Given(manager, window, mwin_modeMaximized),
+              "maximized as the user brings it back");
+        return true;
     default:
         if (sinceNs < STAYS_NS)
         {
@@ -185,7 +227,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     {
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "closed");
         program->at += 1;
-        if (program->at > CASE_COUNT)
+        if (program->at > CASE_BACK)
         {
             return mwin_frameStop;
         }
@@ -206,7 +248,7 @@ int main(void)
     def.init = Init;
     def.frame = Frame;
     def.user = &program;
-    CHECK(mwinRun(&def) == mwin_success && program.at == CASE_COUNT + 1, "every case");
+    CHECK(mwinRun(&def) == mwin_success && program.at == CASE_BACK + 1, "every case");
     ManagerStop(&program.manager);
     return s_failures == 0 ? 0 : 1;
 }

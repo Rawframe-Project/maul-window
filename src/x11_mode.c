@@ -514,8 +514,11 @@ static void Focus(const mwinX11Platform* platform, mwinX11Window* window)
     {
         if (platform->context->windows[window->slot].state.mode == mwin_modeMinimized)
         {
-            // EWMH has it brought back.
-            AwaitBack(window, ReadMode(platform, window, true));
+            // EWMH has it brought back. One that may have lost maximized is to
+            // have it again.
+            mwinWindowMode mode = ReadMode(platform, window, true);
+            bool lost = mode == mwin_modeWindowed && window->maximizesUntilNs != 0;
+            AwaitBack(window, lost ? mwin_modeMaximized : mode);
         }
         const uint32_t data[5] = {1, XCB_CURRENT_TIME, 0, 0, 0};
         mwinX11SendToRoot(platform, window->window, platform->atoms[mwin_atomNetActiveWindow],
@@ -632,8 +635,11 @@ int mwinX11RequestMode(mwinX11Platform* platform, mwinX11Window* window, uint32_
     // frame may still lose what it wants.
     bool maximizes =
         mode == mwin_modeMaximized || (mode == mwin_modeBorderlessFullscreen && window->maximized);
-    window->maximizesUntilNs =
-        window->redecorated && maximizes ? mwinMonotonicNow() + DEADLINE_NS : 0;
+    if (mode != mwin_modeMinimized)
+    {
+        window->maximizesUntilNs =
+            window->redecorated && maximizes ? mwinMonotonicNow() + DEADLINE_NS : 0;
+    }
     window->givesOwn = window->redecorated && mode == mwin_modeWindowed &&
                        (window->givesOwn || window->askedMode >= 0 ||
                         platform->context->windows[window->slot].state.mode != mode);
@@ -676,6 +682,7 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
     window->withdrawn = true;
     window->frameUntilNs = 0;
     window->refillsUntilNs = 0;
+    window->maximizesUntilNs = 0;
     window->redecorated = false;
     window->givesOwn = false;
     window->heldStill = window->managed;
@@ -748,6 +755,12 @@ void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window
 {
     mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
     bool fullscreen = mode == mwin_modeBorderlessFullscreen;
+    if (window->maximizesUntilNs != 0 && mode == mwin_modeMinimized)
+    {
+        // What it lost beneath shows only once it is back.
+        window->maximizesUntilNs = mwinMonotonicNow() + DEADLINE_NS;
+        return;
+    }
     if (window->maximizesUntilNs == 0 || (mode != mwin_modeWindowed && !fullscreen) ||
         window->withdrawn || window->unsettled || window->askedMode >= 0 ||
         window->modeRequest >= 0 || (window->refillsUntilNs != 0 && window->refillSent))
@@ -791,9 +804,13 @@ static void EndWait(mwinX11Platform* platform, mwinX11Window* window, bool late)
         bool denied = late && window->iconic && window->hiddenMode != mwin_modeMinimized;
         window->askedMode = denied ? (int32_t)window->hiddenMode : -1;
         window->modeDeadlineNs = denied ? window->waitDeadlineNs : 0;
-        bool maximizes =
-            !late && window->hiddenMode == mwin_modeMaximized && window->modeRequest < 0;
-        window->maximizesUntilNs = maximizes ? mwinMonotonicNow() + DEADLINE_NS : 0;
+        bool minimizes = window->modeRequest >= 0 && platform->context->windows[window->slot]
+                                                             .requests[window->modeRequest]
+                                                             .value.mode.kind == mwin_modeMinimized;
+        bool shows = !late && window->hiddenMode == mwin_modeMaximized;
+        bool maximizes = shows && window->modeRequest < 0;
+        window->maximizesUntilNs =
+            maximizes || (shows && minimizes) ? mwinMonotonicNow() + DEADLINE_NS : 0;
         mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
         if (maximizes && mode == mwin_modeWindowed)
         {

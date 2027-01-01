@@ -9,8 +9,9 @@
 // every request is done or superseded. Asked of a window that shows, in each
 // mode, of one that is hidden, and in the frame that makes it, visible or
 // hidden and in each mode. Some again with a frame after the asking that
-// takes longer than a window manager is given, and some of a minimized
-// window that the window manager does not bring back.
+// takes longer than a window manager is given, some of a minimized window
+// that the window manager does not bring back, and those of a window made
+// maximized where it shows windowed first, as under Mutter.
 // Last the window manager quits: a window hidden and shown waits for it
 // once and no more.
 // The window manager is x11_manager.h's, or the one that runs with the
@@ -121,6 +122,7 @@ static const Start s_starts[] = {
 };
 #define START_COUNT   (int)(sizeof(s_starts) / sizeof(s_starts[0]))
 #define MINIMIZED_ONE 3
+#define MAXIMIZED_NEW 8
 
 // Two asks of a window in one frame, or one asked alone when they are the
 // same.
@@ -135,6 +137,8 @@ typedef struct Round
     bool deaf;
     // It says that it took a window only once it is mapped.
     bool mapsFirst;
+    // It takes maximized away as it takes the window.
+    bool likeMutter;
 } Round;
 
 #define MAX_ROUNDS 4000
@@ -253,6 +257,17 @@ static void ListRounds(Program* program, bool all)
             Add(program, round);
         }
     }
+    for (int i = 0; i < count * count && !program->manager.runs; i++)
+    {
+        Ask first = asks[i / count];
+        Ask second = asks[i % count];
+        if (all || first == askMinimized || second == askMinimized)
+        {
+            Add(program,
+                (Round){
+                    .start = MAXIMIZED_NEW, .first = first, .second = second, .likeMutter = true});
+        }
+    }
     CHECK(program->roundCount <= MAX_ROUNDS, "room for the rounds");
 }
 
@@ -363,6 +378,7 @@ static void Create(mwinContext* context, Program* program)
 {
     const Start* start = &s_starts[RoundOf(program)->start];
     program->manager.mapsFirst = RoundOf(program)->mapsFirst;
+    program->manager.likeMutter = RoundOf(program)->likeMutter;
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){(float)WIDTH, (float)HEIGHT};
     def.mode = start->mode;
@@ -504,10 +520,11 @@ static void Report(mwinContext* context, const Program* program)
                  "fullscreen %d, hidden %d, above %d, asked for the keyboard %d\n",
                  start->made ? "made" : "one", start->visible ? "" : "hidden ", modes[start->mode],
                  s_asks[round->first], s_asks[round->second],
-                 round->slow        ? " (slow frame)"
-                 : round->deaf      ? " (not brought back)"
-                 : round->mapsFirst ? " (mapped first)"
-                                    : "",
+                 round->slow         ? " (slow frame)"
+                 : round->deaf       ? " (not brought back)"
+                 : round->mapsFirst  ? " (mapped first)"
+                 : round->likeMutter ? " (shown windowed first)"
+                                     : "",
                  phases[program->phase], (int)state.mode, state.visible, (int)state.position.x,
                  (int)state.position.y, (int)state.size.width, program->denied, program->answered,
                  program->asked, (unsigned)StateOf(manager, window),

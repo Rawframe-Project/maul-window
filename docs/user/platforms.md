@@ -65,7 +65,7 @@ The application:
 
 `test/android/AndroidManifest.xml` is a whole manifest, and `tools/build_android_app.sh` builds an application without Gradle.
 
-Android gives a window that never showed a frame no touches (Android 14 and later), so a program draws before it expects input. Back, the key or the gesture, is the window's close request.
+Android gives a window that never showed a frame no touches (Android 14 and later), so a program draws before it expects input. Back, the key or the gesture, is the window's close request, except while the program shows the on-screen keyboard: Back closes that first, and the program hears nothing of it. A gamepad whose Select button sends Android's Back key closes the keyboard with it too, and the button is not told then.
 
 ## The web
 

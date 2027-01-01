@@ -12,7 +12,9 @@
 // close once, on its release, and tapped, asking again, the activity
 // staying in front; and a Back whose release Android cancels (a back
 // gesture pulled away), injected into the test's own window from a
-// thread of the test's, asking nothing (where Android lets an
+// thread of the test's, asking nothing; and one pressed while the
+// keyboard shows, which the input method takes, and let go once the
+// program hid it, asking nothing either (both where Android lets an
 // application inject into its own window: Android 11 does, Android 15
 // asks for INJECT_EVENTS).
 
@@ -21,6 +23,7 @@
 
 #include "maul-window/context.h"
 #include "maul-window/event.h"
+#include "maul-window/input.h"
 #include "maul-window/native.h"
 #include "maul-window/system.h"
 #include "maul-window/window.h"
@@ -39,13 +42,22 @@
 #define DEADLINE_NS 20000000000ull
 #define FILES       "/data/data/" MWIN_TEST_PACKAGE "/files/"
 #define OUT_PATH    FILES "out"
-#define LAST_PHASE  6
+#define LAST_PHASE  10
+// Frames until the keyboard, or what a key asked, has settled.
+#define SETTLED 60
 
 // KeyEvent's codes and flags.
 #define KEYCODE_BACK  4
 #define ACTION_DOWN   0
 #define ACTION_UP     1
 #define FLAG_CANCELED 0x20
+
+// A Back to inject: pressed or let go, and KeyEvent's flags.
+typedef struct Press
+{
+    jint action;
+    jint flags;
+} Press;
 
 typedef struct Program
 {
@@ -64,6 +76,8 @@ typedef struct Program
     uint64_t askedNs;
     ANativeActivity* activity;
     pthread_t injector;
+    Press presses[2];
+    int pressCount;
     atomic_bool injected;
     atomic_bool refused;
 } Program;
@@ -118,10 +132,10 @@ static void Paint(const Program* program, mwinContext* context)
     }
 }
 
-// Injects Back, pressed and its release cancelled, into the test's own
-// window: Instrumentation waits for each to be handled, which the main
-// thread does, so it runs here.
-static void* InjectCancelledBack(void* user)
+// Injects what the program set of Back into the test's own window:
+// Instrumentation waits for each to be handled, which the main thread
+// does, so it runs here.
+static void* InjectBack(void* user)
 {
     Program* program = user;
     JavaVM* vm = program->activity->vm;
@@ -139,16 +153,13 @@ static void* InjectCancelledBack(void* user)
     jclass keys = (*env)->FindClass(env, "android/view/KeyEvent");
     jmethodID make = (*env)->GetMethodID(env, keys, "<init>", "(JJIIIIIII)V");
     jlong now = (jlong)(NowNs() / 1000000u);
-    jobject down =
-        (*env)->NewObject(env, keys, make, now, now, ACTION_DOWN, KEYCODE_BACK, 0, 0, -1, 0, 0);
-    jobject up = (*env)->NewObject(env, keys, make, now, now + 50, ACTION_UP, KEYCODE_BACK, 0, 0,
-                                   -1, 0, FLAG_CANCELED);
-    (*env)->CallVoidMethod(env, instrument, send, down);
-    bool refused = (*env)->ExceptionCheck(env);
-    (*env)->ExceptionClear(env);
-    if (!refused)
+    bool refused = false;
+    for (int i = 0; i < program->pressCount && !refused; i++)
     {
-        (*env)->CallVoidMethod(env, instrument, send, up);
+        jobject event =
+            (*env)->NewObject(env, keys, make, now, now + 50 * i, program->presses[i].action,
+                              KEYCODE_BACK, 0, 0, -1, 0, program->presses[i].flags);
+        (*env)->CallVoidMethod(env, instrument, send, event);
         refused = (*env)->ExceptionCheck(env);
         (*env)->ExceptionClear(env);
     }
@@ -156,6 +167,26 @@ static void* InjectCancelledBack(void* user)
     (*vm)->DetachCurrentThread(vm);
     atomic_store(&program->injected, true);
     return nullptr;
+}
+
+static void Inject(Program* program, int count, Press first, Press second)
+{
+    program->presses[0] = first;
+    program->presses[1] = second;
+    program->pressCount = count;
+    atomic_store(&program->injected, false);
+    CHECK(program->activity != nullptr &&
+              pthread_create(&program->injector, nullptr, InjectBack, program) == 0,
+          "the injector started");
+    program->framesAfterClose = 0;
+}
+
+static void AskKeyboard(Program* program, mwinContext* context, bool shown)
+{
+    CHECK(mwinWindow_RequestVirtualKeyboard(context, program->window, shown, mwin_purposeText,
+                                            nullptr) == mwin_success,
+          "the keyboard asked for, or asked to hide");
+    program->framesAfterClose = 0;
 }
 
 // Whether the power manager holds the device unplugged, asked of it each
@@ -212,9 +243,16 @@ static bool Ready(Program* program, mwinContext* context)
         program->framesAfterClose += 1;
         return program->framesAfterClose > 30;
     case 6:
-        // Frames after the cancelled Back, for anything it asked.
+    case 8:
+    case 10:
+        // Frames after what was injected, for anything it asked.
         program->framesAfterClose += atomic_load(&program->injected) ? 1 : 0;
-        return program->framesAfterClose > 60;
+        return program->framesAfterClose > (program->phase == 8 ? 0 : SETTLED);
+    case 7:
+    case 9:
+        program->framesAfterClose +=
+            (state.virtualKeyboard.height > 0.0f) == (program->phase == 7) ? 1 : 0;
+        return program->framesAfterClose > SETTLED;
     default:
         return true;
     }
@@ -284,18 +322,32 @@ static void Advance(Program* program, mwinContext* context)
             (void)mwinWindow_GetNativeHandles(context, program->window, &handles);
             program->activity = handles.handles.android.activity;
         }
-        CHECK(program->activity != nullptr &&
-                  pthread_create(&program->injector, nullptr, InjectCancelledBack, program) == 0,
-              "the injector started");
-        program->framesAfterClose = 0;
+        Inject(program, 2, (Press){ACTION_DOWN, 0}, (Press){ACTION_UP, FLAG_CANCELED});
         break;
     case 6:
         (void)pthread_join(program->injector, nullptr);
         if (atomic_load(&program->refused))
         {
-            printf("a cancelled Back not injected: Android refuses injection here\n");
+            printf("no Back injected: Android refuses injection here\n");
+            program->phase = LAST_PHASE;
+            break;
         }
         CHECK(program->closeRequests == 2, "a cancelled Back asks nothing");
+        AskKeyboard(program, context, true);
+        break;
+    case 7:
+        Inject(program, 1, (Press){ACTION_DOWN, 0}, (Press){0});
+        break;
+    case 8:
+        (void)pthread_join(program->injector, nullptr);
+        AskKeyboard(program, context, false);
+        break;
+    case 9:
+        Inject(program, 1, (Press){ACTION_UP, 0}, (Press){0});
+        break;
+    case 10:
+        (void)pthread_join(program->injector, nullptr);
+        CHECK(program->closeRequests == 2, "nor does one whose press the input method took");
         break;
     default:
         break;

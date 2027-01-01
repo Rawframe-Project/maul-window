@@ -18,6 +18,7 @@ static void BeginRound(Order* order, const Round* round)
     manager->movesLast = (round->way & 4) != 0;
     // Nothing of the round before is left.
     manager->focused = 0;
+    manager->leaving = 0;
     memset(manager->kept, 0, sizeof(manager->kept));
     manager->keptNext = 0;
 }

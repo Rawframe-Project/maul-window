@@ -39,6 +39,7 @@ typedef enum Step
     stepPlaced,
     stepHidden,
     stepShown,
+    stepBlinked,
     stepFullscreen,
     stepHiddenLeaving,
     stepShownAfterLeaving,
@@ -66,6 +67,7 @@ static const char* const s_steps[] = {"made",
                                       "placed",
                                       "hidden",
                                       "shown where it was hidden",
+                                      "hidden and shown in one frame",
                                       "fullscreen",
                                       "hidden as it leaves fullscreen",
                                       "shown where it was before fullscreen",
@@ -205,6 +207,9 @@ static bool Ask(mwinContext* context, Program* program, Step next)
     case stepFullscreen:
         return mwinWindow_RequestMode(context, window, mwin_modeBorderlessFullscreen, nullptr) ==
                mwin_success;
+    case stepBlinked:
+        return mwinWindow_RequestVisible(context, window, false, nullptr) == mwin_success &&
+               mwinWindow_RequestVisible(context, window, true, nullptr) == mwin_success;
     case stepHiddenLeaving:
         return mwinWindow_RequestMode(context, window, mwin_modeWindowed, nullptr) ==
                    mwin_success &&

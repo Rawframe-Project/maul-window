@@ -105,9 +105,11 @@ typedef struct Manager
     // Whether it maps a minimized window that comes back a step after it says
     // so, and the one it is to map.
     bool mapsLater;
-    // It takes a window out of its frame only once it said that it let go.
-    bool movesLast;
     xcb_window_t back;
+    // It takes a window out of its frame only once it said that it let go, in
+    // a turn of its own, and the one it has yet to.
+    bool movesLast;
+    xcb_window_t leaving;
     Before kept[MANAGER_KEPT];
     int keptNext;
 } Manager;
@@ -332,22 +334,47 @@ static inline void MoveByFrame(const Manager* manager, xcb_window_t window, int3
     free(now);
 }
 
-// Takes a window out of its frame as Mutter does, which moves it, and tells
-// the program so.
-static inline void LeaveFrame(const Manager* manager, xcb_window_t window)
+// Tells the program that its window is in a frame now, as the X server does
+// where there is one.
+static inline void TellFramed(const Manager* manager, xcb_window_t window)
 {
-    xcb_get_geometry_reply_t* now = xcb_get_geometry_reply(
-        manager->connection, xcb_get_geometry(manager->connection, window), nullptr);
+    union
+    {
+        xcb_reparent_notify_event_t event;
+        char bytes[32];
+    } framed = {0};
+    framed.event.response_type = XCB_REPARENT_NOTIFY;
+    framed.event.event = window;
+    framed.event.window = window;
+    framed.event.parent = manager->check;
+    xcb_send_event(manager->connection, 0, window, XCB_EVENT_MASK_STRUCTURE_NOTIFY, framed.bytes);
+}
+
+// Takes the window that is leaving out of its frame as Mutter does, which
+// moves it, and of which the X server tells the program.
+static inline void LeaveFrame(Manager* manager)
+{
+    xcb_get_geometry_reply_t* now =
+        manager->leaving == 0
+            ? nullptr
+            : xcb_get_geometry_reply(manager->connection,
+                                     xcb_get_geometry(manager->connection, manager->leaving),
+                                     nullptr);
     if (now != nullptr)
     {
-        xcb_reparent_window(manager->connection, window, manager->root,
+        xcb_reparent_window(manager->connection, manager->leaving, manager->root,
                             (int16_t)(now->x - FRAME_LEFT), (int16_t)(now->y - FRAME_TOP));
     }
     free(now);
+    manager->leaving = 0;
 }
 
 static inline void OnMapRequest(Manager* manager, xcb_window_t window)
 {
+    if (manager->movesLast)
+    {
+        TellFramed(manager, window);
+    }
     if (StateOf(manager, window) != stateWithdrawn)
     {
         BringBack(manager, window);
@@ -469,7 +496,8 @@ static inline int ManageSome(Manager* manager, int most)
     {
         return 0;
     }
-    int count = (manager->taken != 0) + (manager->back != 0);
+    int count = (manager->taken != 0) + (manager->back != 0) + (manager->leaving != 0);
+    LeaveFrame(manager);
     MapTaken(manager);
     MapBack(manager);
     xcb_generic_event_t* got = nullptr;
@@ -514,7 +542,8 @@ static inline int ManageSome(Manager* manager, int most)
                 xcb_delete_property(manager->connection, unmap->window, manager->atoms[atomState]);
                 if (manager->movesLast)
                 {
-                    LeaveFrame(manager, unmap->window);
+                    LeaveFrame(manager);
+                    manager->leaving = unmap->window;
                 }
             }
             break;

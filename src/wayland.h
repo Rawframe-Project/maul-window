@@ -145,6 +145,8 @@ typedef struct mwinWaylandWindow
     // asked for.
     int32_t bounds[2];
     int32_t sizeBounds[2];
+    // The least size the program gave it, 0 for none.
+    mwinSize leastSize;
     uint32_t scale120;
     int32_t bufferScale;
     // The first configure made the window (mwin_eventWindowCreated).

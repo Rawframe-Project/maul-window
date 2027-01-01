@@ -185,6 +185,20 @@ typedef struct mwinX11Window
     // Whether it is in a window manager's frame, as far as the X server told:
     // leaving it moves the window.
     bool framed;
+    // Until when a mode waits for the frame that the window was given the
+    // decoration for, or 0.
+    uint64_t frameUntilNs;
+    // Whether its decoration changed and its own size is not sure since, until
+    // when that is so of a windowed one, and the height it was last given its
+    // own in place of.
+    bool redecorated;
+    uint64_t redecoratedUntilNs;
+    uint32_t mendedHeight;
+    // Whether the program asked it back to windowed since, which it is to be
+    // in its own size and place.
+    bool givesOwn;
+    // How high the frame was that it may have been taken out of.
+    uint64_t frameHeight;
     // Whether it was hidden in a mode, or while one may have been on its way.
     bool hiddenInMode;
     // Whether the size bounds are lifted, as fullscreen needs.

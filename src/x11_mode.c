@@ -149,8 +149,10 @@ MWIN_NODISCARD static bool IsHeard(const mwinX11Window* window, mwinX11Ask ask)
         // The X server places a window that no window manager holds.
         return !IsBetween(window);
     case mwin_x11AskAbove:
-    case mwin_x11AskMode:
         return !window->withdrawn && !window->unsettled;
+    case mwin_x11AskMode:
+        // Mutter forgets a mode as it puts the window into a frame.
+        return !window->withdrawn && !window->unsettled && window->frameUntilNs == 0;
     case mwin_x11AskFocus:
         // Minimized after it, the window would come back.
         return !window->withdrawn && !window->unsettled && window->askedMode < 0 &&
@@ -653,6 +655,9 @@ int mwinX11RequestMode(mwinX11Platform* platform, mwinX11Window* window, uint32_
     }
     // From here on windowed may be what the program wants.
     window->maximizesUntilNs = 0;
+    window->givesOwn =
+        window->redecorated && mode == mwin_modeWindowed &&
+        (window->givesOwn || platform->context->windows[window->slot].state.mode != mode);
     window->modeRequest = (int32_t)index;
     window->modeMonitor = monitor;
     if (window->askedMode < 0)
@@ -690,6 +695,9 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
     window->hiddenInMode =
         window->unsettled || window->askedMode >= 0 || core->state.mode != mwin_modeWindowed;
     window->withdrawn = true;
+    window->frameUntilNs = 0;
+    window->redecorated = false;
+    window->givesOwn = false;
     window->heldStill = window->managed;
     if (!window->managed)
     {
@@ -929,6 +937,11 @@ void mwinX11CheckDeadlines(mwinX11Platform* platform, uint64_t now)
         if (window->window == 0)
         {
             continue;
+        }
+        if (IsLate(window->frameUntilNs, now))
+        {
+            // A window manager without frames.
+            window->frameUntilNs = 0;
         }
         if (IsBetween(window) && IsLate(window->waitDeadlineNs, now))
         {

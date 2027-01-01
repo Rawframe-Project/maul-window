@@ -12,7 +12,7 @@
 #include <string.h>
 
 // How long a window manager may take to say that it gave a window a mode, once
-// it sized it.
+// it sized it, and to change its frame.
 #define DEADLINE_NS 500000000u
 
 MWIN_NODISCARD static bool IsPopup(const mwinX11Platform* platform, uint32_t slot)
@@ -49,10 +49,12 @@ void mwinX11KeepOwn(const mwinX11Platform* platform, mwinX11Window* window)
     window->seenNs = sameSize && samePlace ? window->seenNs : now;
     mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
     bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0;
-    if (settled && mode == mwin_modeWindowed && !FillsMonitor(platform, window))
+    // Mutter takes a mode away for a moment as it changes the frame, and
+    // leaves the window elsewhere in another size.
+    bool changes = window->maximizesUntilNs != 0 || window->redecorated;
+    if (settled && !changes && mode == mwin_modeWindowed && !FillsMonitor(platform, window))
     {
-        if (sameSize && !Waits(window, mwin_x11AskSize) && now >= window->sizeUntilNs &&
-            window->maximizesUntilNs == 0)
+        if (sameSize && !Waits(window, mwin_x11AskSize) && now >= window->sizeUntilNs)
         {
             window->ownWidth = window->width;
             window->ownHeight = window->height;
@@ -125,12 +127,10 @@ bool mwinX11TakesOwnSize(const mwinX11Platform* platform, const mwinX11Window* w
     return !IsPopup(platform, window->slot) && (left || window->heldStill || window->framed);
 }
 
-bool mwinX11LostFrame(const mwinX11Platform* platform, const mwinX11Window* window)
+// How high a window manager's frame is above and below the window's content.
+MWIN_NODISCARD static uint64_t FrameHeight(const mwinX11Platform* platform,
+                                           const mwinX11Window* window)
 {
-    if (window->width != window->ownWidth || window->height >= window->ownHeight)
-    {
-        return false;
-    }
     const mwinX11Api* api = &platform->api;
     xcb_get_property_reply_t* reply = mwinX11CheckProperty(
         api, api->getPropertyReply(platform->connection,
@@ -145,13 +145,92 @@ bool mwinX11LostFrame(const mwinX11Platform* platform, const mwinX11Window* wind
         memcpy(extents, api->getPropertyValue(reply), sizeof(extents));
     }
     mwinReleaseSystemMemory(reply);
-    return window->ownHeight - window->height <= (uint64_t)extents[2] + extents[3];
+    return (uint64_t)extents[2] + extents[3];
+}
+
+bool mwinX11LostFrame(const mwinX11Platform* platform, const mwinX11Window* window)
+{
+    return window->width == window->ownWidth && window->height < window->ownHeight &&
+           window->ownHeight - window->height <= FrameHeight(platform, window);
+}
+
+void mwinX11OnRedecorated(mwinX11Platform* platform, mwinX11Window* window, bool decorated)
+{
+    if (!platform->windowManager || window->withdrawn || IsPopup(platform, window->slot))
+    {
+        return;
+    }
+    uint64_t untilNs = mwinMonotonicNow() + DEADLINE_NS;
+    // One that is in a frame without decoration stays in it.
+    window->frameUntilNs = decorated && !window->framed ? untilNs : 0;
+    window->redecorated = true;
+    window->redecoratedUntilNs = untilNs;
+    window->mendedHeight = 0;
+    window->frameHeight = FrameHeight(platform, window);
+    mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
+    if (mode == mwin_modeMaximized && window->askedMode < 0 && window->modeRequest < 0)
+    {
+        window->maximizesUntilNs = untilNs;
+    }
+}
+
+// Whether the window is further from its own place than a frame moves its
+// content.
+MWIN_NODISCARD static bool IsAway(const mwinX11Platform* platform, const mwinX11Window* window)
+{
+    int64_t frame = (int64_t)FrameHeight(platform, window);
+    frame = frame > (int64_t)window->frameHeight ? frame : (int64_t)window->frameHeight;
+    int64_t across = (int64_t)window->x - (int32_t)window->ownPlace[0];
+    int64_t down = (int64_t)window->y - (int32_t)window->ownPlace[1];
+    return window->ownPlaced &&
+           (across > frame || across < -frame || down > frame || down < -frame);
+}
+
+bool mwinX11LostOwn(const mwinX11Platform* platform, mwinX11Window* window)
+{
+    uint64_t now = mwinMonotonicNow();
+    mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
+    bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0 &&
+                   window->modeRequest < 0;
+    if (!window->redecorated || !settled || mode != mwin_modeWindowed)
+    {
+        // In a mode it has the mode's size, and its own only after that.
+        window->redecoratedUntilNs = now + DEADLINE_NS;
+        return false;
+    }
+    window->redecorated = now < window->redecoratedUntilNs;
+    window->givesOwn = window->givesOwn && window->redecorated;
+    if (!window->redecorated || Waits(window, mwin_x11AskSize))
+    {
+        return false;
+    }
+    // Higher by the frame it was in, or lower by the one it is in now.
+    bool higher = window->width == window->ownWidth && window->height > window->ownHeight &&
+                  window->height - window->ownHeight <= window->frameHeight;
+    bool other =
+        window->givesOwn && (window->width != window->ownWidth ||
+                             window->height != window->ownHeight || IsAway(platform, window));
+    bool framed =
+        window->height != window->mendedHeight && (higher || mwinX11LostFrame(platform, window));
+    if (!framed && !other)
+    {
+        return false;
+    }
+    window->mendedHeight = window->height;
+    return true;
 }
 
 void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed)
 {
     mwinX11Window* window = &platform->windows[slot];
     window->framed = framed;
+    if (window->frameUntilNs != 0 && framed)
+    {
+        window->frameUntilNs = 0;
+        uint64_t untilNs = mwinMonotonicNow() + DEADLINE_NS;
+        window->redecoratedUntilNs = untilNs;
+        window->maximizesUntilNs = window->maximizesUntilNs != 0 ? untilNs : 0;
+    }
     if (!framed && window->withdrawn && !window->heldStill)
     {
         // Mutter does it once WM_STATE is gone. What a window that shows

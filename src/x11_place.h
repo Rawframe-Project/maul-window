@@ -41,6 +41,17 @@ MWIN_NODISCARD bool mwinX11TakesOwnSize(const mwinX11Platform* platform,
 // puts it into the frame, and a user or an extension that sizes it does not.
 MWIN_NODISCARD bool mwinX11LostFrame(const mwinX11Platform* platform, const mwinX11Window* window);
 
+// Takes note that a window is to have a window manager's decoration, or no
+// longer. Mutter puts it into a frame, or takes it out of one, some time after
+// that, and gives it another size and no mode with it.
+void mwinX11OnRedecorated(mwinX11Platform* platform, mwinX11Window* window, bool decorated);
+
+// Whether a windowed window lost its own size or place since its decoration
+// changed: it is higher or lower by a frame, or the program asked it back from
+// a mode and it came back in another size or elsewhere, as Mutter takes those
+// of the mode for the window's. It is to have its own again.
+MWIN_NODISCARD bool mwinX11LostOwn(const mwinX11Platform* platform, mwinX11Window* window);
+
 // Takes note that a window was put into another: a window manager's frame, or
 // the root window again, which moves it.
 void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed);

@@ -369,8 +369,12 @@ static void SetOpacity(const mwinX11Platform* platform, const mwinX11Window* win
 
 static void SetStyle(mwinX11Platform* platform, mwinX11Window* window, mwinWindowStyle style)
 {
-    SetDecorated(platform, window->window, IsDecorated(style));
     const mwinWindowState* state = &platform->context->windows[window->slot].state;
+    if (IsDecorated(style) != IsDecorated(state->style))
+    {
+        mwinX11OnRedecorated(platform, window, IsDecorated(style));
+    }
+    SetDecorated(platform, window->window, IsDecorated(style));
     if ((state->style & mwin_styleResizable) != 0 && state->mode == mwin_modeWindowed)
     {
         // One that stops resizing keeps the size it has.
@@ -496,6 +500,16 @@ void mwinX11KeepBounds(mwinX11Platform* platform)
         LiftBounds(platform, window,
                    asked || waits || core->state.mode == mwin_modeBorderlessFullscreen);
         mwinX11KeepMaximized(platform, window);
+        if (mwinX11LostOwn(platform, window))
+        {
+            mwinX11SizeWindow(platform, window, window->ownWidth, window->ownHeight);
+            if (window->givesOwn && window->ownPlaced)
+            {
+                mwinX11PlaceWindow(platform, window, (int32_t)window->ownPlace[0],
+                                   (int32_t)window->ownPlace[1]);
+            }
+            window->givesOwn = false;
+        }
         mwinX11KeepOwn(platform, window);
     }
 }

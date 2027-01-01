@@ -5,7 +5,8 @@
 // decorated and not: eight by eight, each once, in one walk of one window.
 // After each step it has the mode by its state and by the window manager,
 // shows unless it is minimized, and is as large as the mode has it: windowed
-// in its own size, fullscreen the screen, maximized most of it.
+// in its own size and near the place it had first, fullscreen the screen,
+// maximized most of it.
 // The window manager is x11_manager.h's, or the one that runs with the
 // argument "running".
 // Skipped (exit status 77) without Xvfb.
@@ -15,11 +16,15 @@
 
 #include "maul-window/event.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <time.h>
 
 #define WIDTH  320.0f
 #define HEIGHT 200.0f
+// How far a frame may move the window's content, across and down.
+#define ACROSS 20.0f
+#define DOWN   60.0f
 // A mode and whether it is decorated, as one number.
 #define KINDS 8
 #define STEPS (KINDS * KINDS)
@@ -36,6 +41,9 @@ typedef struct Program
     int before;
     int step;
     int wrong;
+    // Where it first showed.
+    mwinPosition first;
+    bool placed;
     uint64_t stepNs;
     // Since when it is as it is to be, or 0.
     uint64_t rightNs;
@@ -88,7 +96,9 @@ static bool IsRight(mwinContext* context, const Program* program, mwinWindowStat
     switch (mode)
     {
     case mwin_modeWindowed:
-        return state->size.width == WIDTH && state->size.height == HEIGHT;
+        return state->size.width == WIDTH && state->size.height == HEIGHT &&
+               (!program->placed || (fabsf(state->position.x - program->first.x) <= ACROSS &&
+                                     fabsf(state->position.y - program->first.y) <= DOWN));
     case mwin_modeBorderlessFullscreen:
         return state->size.width == (float)SCREEN_WIDTH &&
                state->size.height == (float)SCREEN_HEIGHT;
@@ -138,6 +148,11 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     {
         Report(program, &state);
         program->wrong += 1;
+    }
+    if (!program->placed)
+    {
+        program->first = state.position;
+        program->placed = true;
     }
     int next = NextOf(program);
     if (next < 0)

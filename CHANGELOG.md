@@ -7,13 +7,70 @@ may change the API, the ABI and the behavior.
 
 ## [0.19.3](https://github.com/Rawframe-Project/maul-window/compare/v0.19.2...v0.19.3) (2027-01-01)
 
+On Windows a program in full screen, or in a window without decoration, can
+be minimized from outside, as by Windows + M. Under GNOME on X11 a
+maximized window stays so in the last cases known in which it did not, and
+on Wayland a window back from full screen fits the monitor it is on. A
+program needs no change, and the other systems are as they were.
+
+Known: up to GTK 4.18.3, under Mutter on X11, a maximized window that is in
+full screen as its decoration changes can leave full screen for a moment,
+which its program is not told
+([#759](https://github.com/Rawframe-Project/maul-window/issues/759)). A
+window made windowed by a program or an extension within a tenth of a
+second after it was put into its frame is maximized once more, and so is
+one that the user makes windowed within half a second, as wide as its own
+size and lower by its title bar or less. Under KWin on X11 a window made
+minimized ignores another mode asked for in the same frame
+([#745](https://github.com/Rawframe-Project/maul-window/issues/745)). On
+X11 a keyboard request that waits can bring back a window the user
+minimized meanwhile
+([#738](https://github.com/Rawframe-Project/maul-window/issues/738)). On
+Wayland another size that the compositor gives a windowed window in the
+half second after the program asked for one is not taken, unless the window
+is tiled or the user resizes it. A pen that the system takes away, as for a
+palm, is told as lifted
+([#752](https://github.com/Rawframe-Project/maul-window/issues/752)). On
+iOS a window keeps the focus while the app is not active
+([#748](https://github.com/Rawframe-Project/maul-window/issues/748)). On
+Windows a new window's state has no place until the window first moves
+([#734](https://github.com/Rawframe-Project/maul-window/issues/734)). On
+Android 16 a program that targets API 36 gets no back key unless its
+manifest sets `android:enableOnBackInvokedCallback` to `false`
+([#732](https://github.com/Rawframe-Project/maul-window/issues/732)). On
+Android a keyboard the user closed can come back when they look at the
+notifications just after
+([#743](https://github.com/Rawframe-Project/maul-window/issues/743)).
+
+Not tried: a GNOME desktop of a person's. Mutter ran on a virtual screen,
+46 and 48 on X11 and 46 on Wayland
+([#712](https://github.com/Rawframe-Project/maul-window/issues/712)). On
+Windows the shell was asked to minimize the windows, on Windows Server
+2025; the keys themselves, Windows + D, the taskbar's button and Windows 11
+were not tried by hand. Nor were a window snapped to half the screen and
+full screen on a second monitor as the decoration changes
+([#758](https://github.com/Rawframe-Project/maul-window/issues/758)), and
+two monitors on Wayland.
 
 ### Fixed
 
-* **wayland:** fit a window back from full screen to its monitor ([#764](https://github.com/Rawframe-Project/maul-window/issues/764)) ([b2c0c7a](https://github.com/Rawframe-Project/maul-window/commit/b2c0c7abb1fd31d76084d3c226fd65e1be5ccb04)), refs [#762](https://github.com/Rawframe-Project/maul-window/issues/762)
-* **win32:** let the shell minimize full screen and borderless windows ([#769](https://github.com/Rawframe-Project/maul-window/issues/769)) ([ab10878](https://github.com/Rawframe-Project/maul-window/commit/ab1087857076706779a1f74beca57474aa8fc68e)), refs [#767](https://github.com/Rawframe-Project/maul-window/issues/767)
-* **x11:** keep maximized beneath a window that is minimized at once ([#768](https://github.com/Rawframe-Project/maul-window/issues/768)) ([9bb5500](https://github.com/Rawframe-Project/maul-window/commit/9bb55007239659e8b653dcc7df87536a10fe3da4)), refs [#753](https://github.com/Rawframe-Project/maul-window/issues/753)
-* **x11:** tell a lost maximized by the time since the frame ([#766](https://github.com/Rawframe-Project/maul-window/issues/766)) ([839d6f1](https://github.com/Rawframe-Project/maul-window/commit/839d6f1beba9537f1a0093ec7a5ec95e282f8442)), refs [#756](https://github.com/Rawframe-Project/maul-window/issues/756)
+- Windows: the shell minimizes a window in full screen and one without
+  decoration, as it does for Windows + M, and it comes back in its mode,
+  size and place. Before, the shell left both where they were. A window
+  without decoration now opens its system menu on Alt + Space and shows it
+  in the taskbar
+  ([#769](https://github.com/Rawframe-Project/maul-window/pull/769)).
+- X11, under Mutter: a window with a least size, or a fixed ratio of width
+  to height, stays maximized when it is hidden and shown again at once.
+  Before, it could rarely come back windowed
+  ([#766](https://github.com/Rawframe-Project/maul-window/pull/766)).
+- X11, under Mutter: a window made maximized that is minimized at once
+  comes back maximized. Before, it came back windowed
+  ([#768](https://github.com/Rawframe-Project/maul-window/pull/768)).
+- Wayland: a window back from full screen on a smaller monitor is no larger
+  than that, where the compositor tells how much room there is. Before, it
+  could keep a size asked for on the larger one
+  ([#764](https://github.com/Rawframe-Project/maul-window/pull/764)).
 
 ## [0.19.2](https://github.com/Rawframe-Project/maul-window/compare/v0.19.1...v0.19.2) (2027-01-01)
 

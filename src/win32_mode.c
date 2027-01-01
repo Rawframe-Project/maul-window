@@ -131,6 +131,15 @@ static void SetHiddenMode(mwinWin32Window* window, mwinWindowMode mode, int32_t 
 {
     bool iconic = IsIconic(window->hwnd) != 0;
     window->hiddenAsked = false;
+    if (mode == mwin_modeMinimized && iconic)
+    {
+        // It shows as it is, and comes back in the mode it had.
+        if (CoreOf(window)->state.mode != mode)
+        {
+            PostMode(window, mode);
+        }
+        return;
+    }
     if (IsZoomed(window->hwnd))
     {
         WINDOWPLACEMENT placement = {.length = sizeof(placement)};

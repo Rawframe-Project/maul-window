@@ -148,7 +148,7 @@ static void Next(mwinContext* context, Program* program, HWND hwnd)
         Ask(mwinWindow_RequestVisible(context, id, true, request), program);
         break;
     case phaseAsked:
-        if (Asked(program) == mwin_modeMinimized && !IsHiddenCase(program))
+        if (Asked(program) == mwin_modeMinimized)
         {
             PostMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
             break;

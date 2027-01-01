@@ -590,6 +590,11 @@ static inline void BecomeManager(Manager* manager, const xcb_screen_t* screen)
         xcb_change_property(manager->connection, XCB_PROP_MODE_REPLACE, named[i],
                             manager->atoms[atomCheck], XCB_ATOM_WINDOW, 32, 1, &check);
     }
+    // It says that it puts windows into frames.
+    const xcb_atom_t supported[1] = {Intern(manager->connection, "_NET_FRAME_EXTENTS")};
+    xcb_change_property(manager->connection, XCB_PROP_MODE_REPLACE, manager->root,
+                        Intern(manager->connection, "_NET_SUPPORTED"), XCB_ATOM_ATOM, 32, 1,
+                        supported);
     const uint32_t mask = XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY;
     xcb_change_window_attributes(manager->connection, manager->root, XCB_CW_EVENT_MASK, &mask);
     xcb_flush(manager->connection);

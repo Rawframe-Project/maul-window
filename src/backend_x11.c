@@ -17,6 +17,7 @@
 #include "x11_clipboard.h"
 #include "x11_cursor.h"
 #include "x11_drop.h"
+#include "x11_found.h"
 #include "x11_input.h"
 #include "x11_mode.h"
 #include "x11_output.h"
@@ -46,6 +47,7 @@ static const char* const s_atomNames[MWIN_X11_ATOMS] = {
     "_NET_ACTIVE_WINDOW",
     "_NET_FRAME_EXTENTS",
     "_NET_SUPPORTING_WM_CHECK",
+    "_NET_SUPPORTED",
     "_MOTIF_WM_HINTS",
     "CLIPBOARD",
     "TARGETS",

@@ -46,6 +46,7 @@ enum
     mwin_atomNetActiveWindow,
     mwin_atomNetFrameExtents,
     mwin_atomNetSupportingWmCheck,
+    mwin_atomNetSupported,
     mwin_atomMotifWmHints,
     mwin_atomClipboard,
     mwin_atomTargets,
@@ -140,8 +141,10 @@ typedef struct mwinX11Window
     // it yet; and what WM_STATE said since the window was last mapped: that
     // it is held, and minimized.
     bool managed;
-    // Until when a window that was mapped to show maximized may still lose
-    // that to the window manager.
+    // Whether it is maximized by _NET_WM_STATE, beneath full screen too; and
+    // until when one that is to be so, as it was mapped or got a decoration,
+    // may still lose that to the window manager.
+    bool maximized;
     uint64_t maximizesUntilNs;
     // Whether the X server has it mapped, as Mutter keeps a minimized one
     // too: that one does not show.
@@ -368,6 +371,8 @@ struct mwinX11Platform
     xcb_atom_t atoms[MWIN_X11_ATOMS];
     // A window manager that follows EWMH runs.
     bool windowManager;
+    // Whether it puts windows into frames, as far as it says and has done.
+    bool framesWindows;
     // Logical units per pixel from Xft.dpi, 1 where it is not set.
     float scale;
     // RandR's first event code, 0 without RandR 1.5, and XInput's major

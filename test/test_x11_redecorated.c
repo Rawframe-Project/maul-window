@@ -6,6 +6,8 @@
 // - left higher by the frame it lost, or lower by the one it got, it has its
 //   own size again;
 // - a mode asked for with the decoration waits until it is in its frame;
+// - maximized that was asked for just before it, or that is beneath full screen
+//   then, is asked for again where the window manager takes it away;
 // - asked back from maximized by the program, in a size and place that are not
 //   its own, it has its own of both again;
 // - brought back from maximized by the user, it stays as it is.
@@ -38,18 +40,22 @@ typedef enum Kind
     kindOff,
     kindOn,
     kindWaits,
+    kindFirst,
+    kindBeneath,
     kindAskedBack,
     kindUserBack,
     kindCount,
 } Kind;
 
-static const char* const s_kinds[kindCount] = {"turned off", "turned on", "waits for the frame",
-                                               "asked back", "brought back by the user"};
+static const char* const s_kinds[kindCount] = {
+    "turned off",          "turned on",  "waits for the frame",     "asked before it",
+    "beneath full screen", "asked back", "brought back by the user"};
 
 typedef enum Step
 {
     stepShows,
     stepMaximized,
+    stepFilled,
     stepChanged,
     stepEnds,
 } Step;
@@ -108,6 +114,12 @@ static void Redecorate(mwinContext* context, Program* program, xcb_window_t wind
 {
     const Manager* manager = &program->manager;
     bool on = program->kind != kindOff;
+    if (program->kind == kindFirst)
+    {
+        CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeMaximized, nullptr) ==
+                  mwin_success,
+              "maximized asked for before it");
+    }
     Frames(program, window, on ? 0 : TITLE);
     // Read back, so that the X server has it before the program asks: it takes
     // the requests of two connections in any order.
@@ -130,7 +142,8 @@ static void GoOn(mwinContext* context, Program* program, const mwinWindowState* 
 {
     const Manager* manager = &program->manager;
     xcb_window_t window = Handle(context, program->window);
-    bool modes = program->kind == kindAskedBack || program->kind == kindUserBack;
+    bool modes = program->kind == kindAskedBack || program->kind == kindUserBack ||
+                 program->kind == kindBeneath;
     bool on = program->kind != kindOff;
     if (program->step == stepShows && state->visible && state->position.x == PLACE_X &&
         state->position.y == PLACE_Y && NowNs() - program->stepNs > WAITS_NS)
@@ -146,7 +159,16 @@ static void GoOn(mwinContext* context, Program* program, const mwinWindowState* 
         Redecorate(context, program, window);
         Begin(program, stepChanged);
     }
-    else if (program->step == stepMaximized && state->mode == mwin_modeMaximized)
+    else if (program->step == stepMaximized && state->mode == mwin_modeMaximized &&
+             program->kind == kindBeneath)
+    {
+        CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeBorderlessFullscreen,
+                                     nullptr) == mwin_success,
+              "full screen");
+        Begin(program, stepFilled);
+    }
+    else if ((program->step == stepMaximized && state->mode == mwin_modeMaximized) ||
+             (program->step == stepFilled && state->mode == mwin_modeBorderlessFullscreen))
     {
         Redecorate(context, program, window);
         Begin(program, stepChanged);
@@ -160,18 +182,20 @@ static void GoOn(mwinContext* context, Program* program, const mwinWindowState* 
         {
             TellFramed(manager, window);
         }
-        if (modes)
+        bool takes = program->kind == kindFirst || program->kind == kindBeneath ||
+                     program->kind == kindUserBack;
+        if (modes && program->kind != kindBeneath)
         {
             const uint32_t corner[2] = {0, TITLE};
             xcb_configure_window(manager->connection, window,
                                  XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, corner);
             SizeTo(program, window, LARGE_W, LARGE_H);
         }
-        else if (program->kind != kindWaits)
+        else if (program->kind != kindWaits && program->kind != kindBeneath)
         {
             SizeTo(program, window, WIDTH, on ? HEIGHT - TITLE : HEIGHT + TITLE);
         }
-        if (program->kind == kindUserBack)
+        if (takes)
         {
             Change(manager, window, manager->atoms[atomVertical], false);
             Change(manager, window, manager->atoms[atomHorizontal], false);
@@ -186,8 +210,17 @@ static void GoOn(mwinContext* context, Program* program, const mwinWindowState* 
 }
 
 // Whether the window ended as it is to.
-static bool EndsRight(const Program* program, const mwinWindowState* state)
+static bool EndsRight(mwinContext* context, const Program* program, const mwinWindowState* state)
 {
+    bool maximized = Has(&program->manager, Handle(context, program->window), atomVertical);
+    if (program->kind == kindFirst)
+    {
+        return state->mode == mwin_modeMaximized && maximized;
+    }
+    if (program->kind == kindBeneath)
+    {
+        return state->mode == mwin_modeBorderlessFullscreen && maximized;
+    }
     if (program->kind == kindWaits)
     {
         return state->mode == mwin_modeMaximized;
@@ -215,7 +248,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     bool late = NowNs() - program->stepNs > STEP_NS;
     if (ended || late)
     {
-        bool right = ended && EndsRight(program, &state);
+        bool right = ended && EndsRight(context, program, &state);
         if (!right)
         {
             (void)printf("WRONG: %s, step %d: mode %d, at %.0f %.0f, %.0f by %.0f\n",

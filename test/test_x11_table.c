@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Sirac Ozmen
 //
 // An X11 window taken from every mode, decorated and not, to every mode,
-// decorated and not: eight by eight, each once, in one walk of one window.
+// decorated and not: eight by eight, each once, in one walk of one window, and
+// in a second walk the other way about: first it asks for the decoration and
+// then for the mode, each time both, then for the mode and then for the
+// decoration, and only for what changes.
 // After each step it has the mode by its state and by the window manager,
 // shows unless it is minimized, and is as large as the mode has it: windowed
 // in its own size and near the place it had first, fullscreen the screen,
@@ -27,7 +30,8 @@
 #define DOWN   60.0f
 // A mode and whether it is decorated, as one number.
 #define KINDS 8
-#define STEPS (KINDS * KINDS)
+#define WALKS 2
+#define STEPS (WALKS * KINDS * KINDS)
 // How long it has to stay as it is to be before the next step.
 #define STAYS_NS 60000000ull
 
@@ -37,6 +41,7 @@ typedef struct Program
     mwinWindowId window;
     // The walk goes along every pair once.
     bool taken[KINDS][KINDS];
+    int walk;
     int at;
     int before;
     int step;
@@ -114,11 +119,36 @@ static bool IsRight(mwinContext* context, const Program* program, mwinWindowStat
 static void Report(const Program* program, const mwinWindowState* state)
 {
     static const char* const modes[] = {"windowed", "fullscreen", "minimized", "maximized"};
-    (void)printf("WRONG: %s%s to %s%s: mode %d, visible %d, at %.0f %.0f, %.0f by %.0f\n",
-                 modes[program->before / 2], program->before % 2 != 0 ? " decorated" : "",
-                 modes[program->at / 2], program->at % 2 != 0 ? " decorated" : "", (int)state->mode,
-                 state->visible, (double)state->position.x, (double)state->position.y,
-                 (double)state->size.width, (double)state->size.height);
+    (void)printf("WRONG: %s%s%s to %s%s: mode %d, visible %d, at %.0f %.0f, %.0f by %.0f\n",
+                 program->walk == 0 ? "" : "the mode first, ", modes[program->before / 2],
+                 program->before % 2 != 0 ? " decorated" : "", modes[program->at / 2],
+                 program->at % 2 != 0 ? " decorated" : "", (int)state->mode, state->visible,
+                 (double)state->position.x, (double)state->position.y, (double)state->size.width,
+                 (double)state->size.height);
+}
+
+// Asks for the step, in the order of the walk.
+static void Ask(mwinContext* context, const Program* program)
+{
+    bool all = program->walk == 0;
+    bool mode = all || ModeOf(program->at) != ModeOf(program->before);
+    bool style = all || StyleOf(program->at) != StyleOf(program->before);
+    for (int i = 0; i < 2; i++)
+    {
+        bool styles = all ? i == 0 : i == 1;
+        if (styles && style)
+        {
+            CHECK(mwinWindow_RequestStyle(context, program->window, StyleOf(program->at),
+                                          nullptr) == mwin_success,
+                  "the decoration asked for");
+        }
+        if (!styles && mode)
+        {
+            CHECK(mwinWindow_RequestMode(context, program->window, ModeOf(program->at), nullptr) ==
+                      mwin_success,
+                  "the mode asked for");
+        }
+    }
 }
 
 static mwinFrameResult Frame(mwinContext* context, void* user)
@@ -155,6 +185,13 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         program->placed = true;
     }
     int next = NextOf(program);
+    if (next < 0 && program->walk + 1 < WALKS)
+    {
+        // The walk ended where it began.
+        program->walk += 1;
+        memset(program->taken, 0, sizeof(program->taken));
+        next = NextOf(program);
+    }
     if (next < 0)
     {
         return mwin_frameStop;
@@ -165,10 +202,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     program->step += 1;
     program->stepNs = now;
     program->rightNs = 0;
-    CHECK(
-        mwinWindow_RequestStyle(context, program->window, StyleOf(next), nullptr) == mwin_success &&
-            mwinWindow_RequestMode(context, program->window, ModeOf(next), nullptr) == mwin_success,
-        "asked for");
+    Ask(context, program);
     return mwin_frameContinue;
 }
 

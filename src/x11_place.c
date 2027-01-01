@@ -162,16 +162,25 @@ void mwinX11OnRedecorated(mwinX11Platform* platform, mwinX11Window* window, bool
     }
     uint64_t untilNs = mwinMonotonicNow() + DEADLINE_NS;
     // One that is in a frame without decoration stays in it.
-    window->frameUntilNs = decorated && !window->framed ? untilNs : 0;
+    bool waits = decorated && !window->framed && platform->framesWindows;
+    window->frameUntilNs = waits ? untilNs : 0;
     window->redecorated = true;
     window->redecoratedUntilNs = untilNs;
     window->mendedHeight = 0;
     window->frameHeight = FrameHeight(platform, window);
-    mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
-    if (mode == mwin_modeMaximized && window->askedMode < 0 && window->modeRequest < 0)
+    // The mode it is to have: what was asked for last, or has.
+    const mwinWindow* core = &platform->context->windows[window->slot];
+    mwinWindowMode mode = window->modeRequest >= 0
+                              ? core->requests[window->modeRequest].value.mode.kind
+                          : window->askedMode >= 0 ? (mwinWindowMode)window->askedMode
+                                                   : core->state.mode;
+    if (mode == mwin_modeMaximized || (mode == mwin_modeBorderlessFullscreen && window->maximized))
     {
         window->maximizesUntilNs = untilNs;
     }
+    // Asked back just before it.
+    window->givesOwn =
+        window->givesOwn || (mode == mwin_modeWindowed && core->state.mode != mwin_modeWindowed);
 }
 
 // Whether the window is further from its own place than a frame moves its
@@ -224,6 +233,7 @@ void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed)
 {
     mwinX11Window* window = &platform->windows[slot];
     window->framed = framed;
+    platform->framesWindows = platform->framesWindows || framed;
     if (window->frameUntilNs != 0 && framed)
     {
         window->frameUntilNs = 0;

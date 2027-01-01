@@ -58,11 +58,6 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window);
 MWIN_NODISCARD int mwinX11RequestVisible(mwinX11Platform* platform, mwinX11Window* window,
                                          uint32_t index);
 
-// Looks whether an EWMH window manager runs: the root names its check
-// window, which names itself. A window manager that quit leaves the root's
-// property behind, naming a window gone.
-void mwinX11FindManager(mwinX11Platform* platform);
-
 // Takes note that a window's _NET_WM_STATE changed.
 void mwinX11OnState(mwinX11Platform* platform, uint32_t slot);
 

@@ -928,6 +928,9 @@ if(MAUL_WINDOW_BUILD_TESTS)
         # A dialog whose owner is minimized and comes back.
         maul_add_test(win32_owner_minimized)
         target_link_libraries(test_win32_owner_minimized PRIVATE user32)
+        # A window the user minimizes from each mode, and each it is asked for.
+        maul_add_test(win32_minimized)
+        target_link_libraries(test_win32_minimized PRIVATE user32)
         # A program's own Raw Input registrations, given back.
         maul_add_test(win32_raw_input)
         target_link_libraries(test_win32_raw_input PRIVATE user32)
@@ -945,13 +948,14 @@ if(MAUL_WINDOW_BUILD_TESTS)
                              win32_chrome win32_touch_keyboard win32_message_box
                              win32_window_props win32_size_move win32_dialog_prompt
                              win32_hidden_mode win32_owner_minimized win32_raw_input
+                             win32_minimized
                              PROPERTIES RESOURCE_LOCK desktop)
         mwin_integration_tests(win32 win32_background win32_input win32_pointer win32_ime win32_system
                                win32_clipboard win32_services win32_dialog win32_owned
                                win32_chrome win32_message_box win32_window_props win32_icon
                                win32_class_icon win32_accessibility win32_size_move
                                win32_dialog_prompt win32_hidden_mode win32_owner_minimized
-                               win32_raw_input)
+                               win32_raw_input win32_minimized)
     endif()
     maul_add_header_tests()
     # The program defines mwinAndroidMain; the library only declares it.

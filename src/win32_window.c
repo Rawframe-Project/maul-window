@@ -118,9 +118,10 @@ static const mwinWindow* CoreOf(const mwinWin32Window* window)
 
 static void OnSize(mwinWin32Window* window, WPARAM kind, LPARAM size)
 {
-    mwinWindowMode mode = window->fullscreen       ? mwin_modeBorderlessFullscreen
+    // A fullscreen window that is minimized stays one for when it is back.
+    mwinWindowMode mode = kind == SIZE_MINIMIZED   ? mwin_modeMinimized
+                          : window->fullscreen     ? mwin_modeBorderlessFullscreen
                           : kind == SIZE_MAXIMIZED ? mwin_modeMaximized
-                          : kind == SIZE_MINIMIZED ? mwin_modeMinimized
                           : window->hiddenAsked    ? window->hiddenMode
                                                    : mwin_modeWindowed;
     if (mode != CoreOf(window)->state.mode)

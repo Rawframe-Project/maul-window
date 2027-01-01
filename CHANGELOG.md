@@ -5,6 +5,13 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.19.1](https://github.com/Rawframe-Project/maul-window/compare/v0.19.0...v0.19.1) (2027-01-01)
+
+
+### Fixed
+
+* **x11:** keep a window's mode, size and place under GNOME's Mutter ([#754](https://github.com/Rawframe-Project/maul-window/issues/754)) ([e47f760](https://github.com/Rawframe-Project/maul-window/commit/e47f7606e921bd7e1b9da3ef020e1dbafbfa4a8c)), refs [#740](https://github.com/Rawframe-Project/maul-window/issues/740) [#741](https://github.com/Rawframe-Project/maul-window/issues/741) [#749](https://github.com/Rawframe-Project/maul-window/issues/749) [#750](https://github.com/Rawframe-Project/maul-window/issues/750)
+
 ## [0.19.0](https://github.com/Rawframe-Project/maul-window/compare/v0.18.6...v0.19.0) (2027-01-01)
 
 On X11 a position asked for is now that of the window's content: a program

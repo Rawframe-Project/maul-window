@@ -139,6 +139,12 @@ typedef struct mwinX11Window
     // it yet; and what WM_STATE said since the window was last mapped: that
     // it is held, and minimized.
     bool managed;
+    // Until when a window that was mapped to show maximized may still lose
+    // that to the window manager.
+    uint64_t maximizesUntilNs;
+    // Whether the X server has it mapped, as Mutter keeps a minimized one
+    // too: that one does not show.
+    bool mapped;
     bool held;
     bool iconic;
     // What waits for the window manager to take the window or to let go of
@@ -175,6 +181,9 @@ typedef struct mwinX11Window
     uint32_t leftSize[2];
     bool left;
     bool heldStill;
+    // Whether it is in a window manager's frame, as far as the X server told:
+    // leaving it moves the window.
+    bool framed;
     // Whether it was hidden in a mode, or while one may have been on its way.
     bool hiddenInMode;
     // Whether the size bounds are lifted, as fullscreen needs.

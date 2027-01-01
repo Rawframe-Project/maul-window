@@ -27,6 +27,7 @@ set(MWIN_X11_SOURCES
     src/x11_mode.c
     src/x11_input.c
     src/x11_output.c
+    src/x11_place.c
     src/x11_pen.c
     src/x11_reply.c
     src/x11_resources.c

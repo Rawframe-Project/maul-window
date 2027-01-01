@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Sirac Ozmen
+
+#include "x11_place.h"
+
+#include "allocator.h"
+#include "core.h"
+#include "monotonic.h"
+#include "x11_ask.h"
+
+// How long a window manager may take to say that it gave a window a mode, once
+// it sized it.
+#define DEADLINE_NS 500000000u
+
+MWIN_NODISCARD static bool IsPopup(const mwinX11Platform* platform, uint32_t slot)
+{
+    return platform->context->windows[slot].def.kind != mwin_windowNormal;
+}
+
+MWIN_NODISCARD static bool Waits(const mwinX11Window* window, mwinX11Ask ask)
+{
+    return (window->waits & (1u << ask)) != 0;
+}
+
+// Whether the window is as large as its monitor and has not been so for long:
+// it may have a mode nobody has heard of yet, and that is not its own size.
+MWIN_NODISCARD static bool FillsMonitor(const mwinX11Platform* platform,
+                                        const mwinX11Window* window)
+{
+    const mwinContext* context = platform->context;
+    bool own = window->width == window->ownWidth && window->height == window->ownHeight;
+    if (own || window->monitor < 0 || context->monitors[window->monitor].status != mwin_slotLive)
+    {
+        return false;
+    }
+    mwinPixelRect bounds = context->monitors[window->monitor].info.bounds;
+    return window->width >= (uint32_t)bounds.width && window->height >= (uint32_t)bounds.height &&
+           mwinMonotonicNow() - window->seenNs < DEADLINE_NS;
+}
+
+void mwinX11KeepOwn(const mwinX11Platform* platform, mwinX11Window* window)
+{
+    uint64_t now = mwinMonotonicNow();
+    bool sameSize = window->width == window->seenWidth && window->height == window->seenHeight;
+    bool samePlace = window->x == window->seenX && window->y == window->seenY;
+    window->seenNs = sameSize && samePlace ? window->seenNs : now;
+    mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
+    bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0;
+    if (settled && mode == mwin_modeWindowed && !FillsMonitor(platform, window))
+    {
+        if (sameSize && !Waits(window, mwin_x11AskSize) && now >= window->sizeUntilNs)
+        {
+            window->ownWidth = window->width;
+            window->ownHeight = window->height;
+        }
+        if (samePlace && !Waits(window, mwin_x11AskPlace) && now >= window->placeUntilNs)
+        {
+            window->ownPlace[0] = (uint32_t)window->x;
+            window->ownPlace[1] = (uint32_t)window->y;
+            window->ownPlaced = true;
+        }
+    }
+    window->seenX = window->x;
+    window->seenY = window->y;
+    window->seenWidth = window->width;
+    window->seenHeight = window->height;
+}
+
+bool mwinX11FindPlace(const mwinX11Platform* platform, const mwinX11Window* window,
+                      int32_t place[2])
+{
+    const mwinX11Api* api = &platform->api;
+    xcb_translate_coordinates_reply_t* reply = api->translateCoordinatesReply(
+        platform->connection,
+        api->translateCoordinates(platform->connection, window->window, platform->screen->root, 0,
+                                  0),
+        nullptr);
+    if (reply == nullptr)
+    {
+        return false;
+    }
+    place[0] = reply->dst_x;
+    place[1] = reply->dst_y;
+    mwinReleaseSystemMemory(reply);
+    return true;
+}
+
+void mwinX11NoteLeft(const mwinX11Platform* platform, mwinX11Window* window)
+{
+    window->left = mwinX11FindPlace(platform, window, window->leftPlace);
+    window->leftSize[0] = window->width;
+    window->leftSize[1] = window->height;
+    window->heldStill = false;
+}
+
+bool mwinX11TakesOwnPlace(const mwinX11Platform* platform, const mwinX11Window* window)
+{
+    int32_t now[2];
+    if (!window->ownPlaced || IsPopup(platform, window->slot) ||
+        !mwinX11FindPlace(platform, window, now))
+    {
+        return false;
+    }
+    bool left = window->left && now[0] == window->leftPlace[0] && now[1] == window->leftPlace[1];
+    bool asked =
+        now[0] == (int32_t)window->askedPlace[0] && now[1] == (int32_t)window->askedPlace[1];
+    if (window->hiddenMode == mwin_modeWindowed || window->hiddenMode == mwin_modeMinimized)
+    {
+        // Fullscreen may be for the monitor it was placed on since.
+        return left || asked || window->heldStill || window->framed;
+    }
+    // One that is to fill a monitor fills the one it is on: where it was
+    // placed for that, or where it was hidden in such a mode.
+    return left && !window->hiddenInMode;
+}
+
+bool mwinX11TakesOwnSize(const mwinX11Platform* platform, const mwinX11Window* window)
+{
+    bool left = window->left && window->width == window->leftSize[0] &&
+                window->height == window->leftSize[1];
+    return !IsPopup(platform, window->slot) && (left || window->heldStill || window->framed);
+}
+
+void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed)
+{
+    mwinX11Window* window = &platform->windows[slot];
+    window->framed = framed;
+    if (!framed && window->withdrawn && !window->heldStill)
+    {
+        // Mutter does it once WM_STATE is gone. What a window that shows
+        // already was given comes after it: the window manager carries that
+        // out, in order.
+        mwinX11NoteLeft(platform, window);
+    }
+}

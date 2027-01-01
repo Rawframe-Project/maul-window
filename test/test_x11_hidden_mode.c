@@ -18,6 +18,8 @@
 //   fullscreen.
 // The window manager is x11_manager.h's, or the one that runs with the
 // argument "running".
+// The test's own window manager takes every case twice, the second time with
+// what Mutter does otherwise.
 // Skipped (exit status 77) without Xvfb.
 
 #include "test_harness.h"
@@ -302,6 +304,12 @@ static void Advance(mwinContext* context, Program* program)
     {
         asked = mwinDestroyWindow(context, program->window);
         program->at += 1;
+        if (program->at == CASE_COUNT && !program->manager.runs && !program->manager.likeMutter)
+        {
+            // All of them again.
+            program->manager.likeMutter = true;
+            program->at = 0;
+        }
         if (asked == mwin_success && program->at < CASE_COUNT)
         {
             asked = Create(context, program);

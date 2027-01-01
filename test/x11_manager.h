@@ -110,6 +110,9 @@ typedef struct Manager
     // a turn of its own, and the one it has yet to.
     bool movesLast;
     xcb_window_t leaving;
+    // As Mutter, it keeps a minimized window mapped, so that mapping one does
+    // not bring it back, and shows one made maximized windowed.
+    bool likeMutter;
     Before kept[MANAGER_KEPT];
     int keptNext;
 } Manager;
@@ -252,8 +255,15 @@ static inline bool Mapped(const Manager* manager, xcb_window_t window)
 static inline void Iconify(Manager* manager, xcb_window_t window)
 {
     manager->focused = manager->focused == window ? 0 : manager->focused;
-    KeptOf(manager, window)->unmaps += Mapped(manager, window);
-    xcb_unmap_window(manager->connection, window);
+    if (manager->likeMutter)
+    {
+        xcb_map_window(manager->connection, window);
+    }
+    else
+    {
+        KeptOf(manager, window)->unmaps += Mapped(manager, window);
+        xcb_unmap_window(manager->connection, window);
+    }
     Put(manager, window, stateIconic);
     Change(manager, window, manager->atoms[atomHidden], true);
 }
@@ -270,6 +280,11 @@ static inline void MapTaken(Manager* manager)
     xcb_change_property(manager->connection, XCB_PROP_MODE_REPLACE, window,
                         manager->atoms[atomNetState], XCB_ATOM_ATOM, 32,
                         (uint32_t)manager->askedCount, manager->asked);
+    if (manager->likeMutter)
+    {
+        Change(manager, window, manager->atoms[atomVertical], false);
+        Change(manager, window, manager->atoms[atomHorizontal], false);
+    }
     if (Has(manager, window, atomFullscreen))
     {
         Fill(manager, window, true);
@@ -334,6 +349,22 @@ static inline void MoveByFrame(const Manager* manager, xcb_window_t window, int3
     free(now);
 }
 
+// Tells the program that its window is in a frame now, as the X server does
+// where there is one.
+static inline void TellFramed(const Manager* manager, xcb_window_t window)
+{
+    union
+    {
+        xcb_reparent_notify_event_t event;
+        char bytes[32];
+    } framed = {0};
+    framed.event.response_type = XCB_REPARENT_NOTIFY;
+    framed.event.event = window;
+    framed.event.window = window;
+    framed.event.parent = manager->check;
+    xcb_send_event(manager->connection, 0, window, XCB_EVENT_MASK_STRUCTURE_NOTIFY, framed.bytes);
+}
+
 // Takes the window that is leaving out of its frame as Mutter does, which
 // moves it, and of which the X server tells the program.
 static inline void LeaveFrame(Manager* manager)
@@ -359,6 +390,10 @@ static inline void OnMapRequest(Manager* manager, xcb_window_t window)
     {
         BringBack(manager, window);
         return;
+    }
+    if (manager->movesLast)
+    {
+        TellFramed(manager, window);
     }
     uint32_t hints[9] = {0};
     (void)Values(manager, window, XCB_ATOM_WM_HINTS, hints, 9);
@@ -585,15 +620,17 @@ static inline bool IsManager(const Manager* manager, const char* name)
     return manager->runs && strncmp(manager->name, name, strlen(name)) == 0;
 }
 
-// Waits for the window manager that runs: until it has taken a window of the
-// test's, since one that is starting names itself before it hears of
-// windows. False when none does, as one that did not start.
+// Waits for the window manager that runs: until it has taken some windows of
+// the test's for two seconds on end, each at once, since one that is starting
+// names itself before it hears of windows, and then may stop for a while. False
+// when none does, as one that did not start.
 static inline bool ManagerRuns(const Manager* manager, const xcb_screen_t* screen)
 {
     uint64_t startNs = NowNs();
-    bool taken = false;
-    while (!taken && NowNs() - startNs < 5 * STEP_NS)
+    uint64_t quickNs = startNs;
+    while (NowNs() - quickNs < 2000000000ull && NowNs() - startNs < 5 * STEP_NS)
     {
+        bool taken = false;
         xcb_window_t window = xcb_generate_id(manager->connection);
         xcb_create_window(manager->connection, XCB_COPY_FROM_PARENT, window, manager->root, 0, 0,
                           50, 50, 0, XCB_WINDOW_CLASS_INPUT_OUTPUT, screen->root_visual, 0,
@@ -607,10 +644,11 @@ static inline bool ManagerRuns(const Manager* manager, const xcb_screen_t* scree
             (void)nanosleep(&pause, nullptr);
             taken = StateOf(manager, window) == stateNormal;
         }
+        quickNs = taken && NowNs() - mappedNs < 100000000ull ? quickNs : NowNs();
         xcb_destroy_window(manager->connection, window);
         xcb_flush(manager->connection);
     }
-    return taken;
+    return NowNs() - quickNs >= 2000000000ull;
 }
 
 // Reads from an X server that starts, within its time.

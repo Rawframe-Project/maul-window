@@ -492,12 +492,14 @@ jobs:
       - name: Build
         run: |
           cmake --preset linux-clang-20
-          cmake --build --preset linux-clang-20 --target test_x11_hidden_mode test_x11_asks test_x11_place
+          cmake --build --preset linux-clang-20 --target test_x11_hidden_mode test_x11_asks test_x11_blinks test_x11_place test_x11_table
       - name: The tests under each
-        run: tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks,place}
-      # The other two find faults of their own under Mutter.
-      - name: Where windows are, under what most desktops run
-        run: MANAGERS="mutter kwin_x11" tools/run_x11_managers.sh out/linux-clang-20/test_x11_place
+        run: tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks,blinks,place,table}
+      # x11_asks still finds faults under these two, and x11_table under Mutter.
+      - name: Those that pass under what most desktops run
+        run: |
+          MANAGERS="mutter kwin_x11" tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,blinks,place}
+          MANAGERS=kwin_x11 tools/run_x11_managers.sh out/linux-clang-20/test_x11_table
 
   # Requests in any order of two windows against a server that is late, every
   # night with other rounds than any night before: the run's number is where

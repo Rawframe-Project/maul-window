@@ -757,8 +757,11 @@ void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window
     bool fullscreen = mode == mwin_modeBorderlessFullscreen;
     if (window->maximizesUntilNs != 0 && mode == mwin_modeMinimized)
     {
-        // What it lost beneath shows only once it is back.
-        window->maximizesUntilNs = mwinMonotonicNow() + DEADLINE_NS;
+        // What it lost beneath is mended once it is back. Where nothing was
+        // lost in time, what becomes of it is the user's.
+        uint64_t now = mwinMonotonicNow();
+        uint64_t kept = now < window->maximizesUntilNs ? window->maximizesUntilNs : 0;
+        window->maximizesUntilNs = window->maximized ? kept : now + DEADLINE_NS;
         return;
     }
     if (window->maximizesUntilNs == 0 || (mode != mwin_modeWindowed && !fullscreen) ||
@@ -797,8 +800,9 @@ static void EndWait(mwinX11Platform* platform, mwinX11Window* window, bool late)
         mwinWindowMode kept = platform->context->windows[window->slot].state.mode;
         bool minimized = window->iconic &&
                          (window->hiddenMode == mwin_modeMinimized || kept == mwin_modeMinimized);
-        KeepMode(platform, window,
-                 minimized ? mwin_modeMinimized : ReadMode(platform, window, false));
+        // Read also for a minimized one: whether it is maximized beneath.
+        mwinWindowMode read = ReadMode(platform, window, false);
+        KeepMode(platform, window, minimized ? mwin_modeMinimized : read);
         // One that was not brought back in time was not given the mode it was
         // to come back in.
         bool denied = late && window->iconic && window->hiddenMode != mwin_modeMinimized;

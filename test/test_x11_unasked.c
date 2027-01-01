@@ -11,7 +11,9 @@
 //   never says that it shows, where the window manager keeps it mapped;
 // - one made maximized and minimized in one frame, which the window manager
 //   took maximized away from, is maximized as the user brings it back, however
-//   long after.
+//   long after;
+// - where it was not taken away, and the user does that while the window is
+//   minimized, it is windowed as the program gives it the keyboard.
 // Skipped (exit status 77) without Xvfb.
 
 #include "test_harness.h"
@@ -44,10 +46,11 @@ static const Case s_cases[] = {
     {"its own size", {WIDTH, HEIGHT}, mwin_modeWindowed},
 };
 #define CASE_COUNT ((int)(sizeof(s_cases) / sizeof(s_cases[0])))
-// The cases after those: the window that is hidden, and the one that the user
-// brings back.
+// The cases after those: the window that is hidden, the one that the user
+// brings back, and the one that the user has windowed.
 #define CASE_HIDDEN CASE_COUNT
 #define CASE_BACK   (CASE_COUNT + 1)
+#define CASE_USER   (CASE_COUNT + 2)
 
 typedef enum Step
 {
@@ -59,6 +62,9 @@ typedef enum Step
     stepHides,
     // Of the one that the user brings back.
     stepBack,
+    // Of the one that the user has windowed, and as it was given the keyboard.
+    stepUser,
+    stepFocused,
 } Step;
 
 typedef struct Program
@@ -85,10 +91,10 @@ static mwinResult Create(mwinContext* context, Program* program)
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){(float)WIDTH, (float)HEIGHT};
     def.mode = program->at == CASE_HIDDEN ? mwin_modeWindowed : mwin_modeMaximized;
-    program->manager.likeMutter = program->at >= CASE_COUNT;
+    program->manager.likeMutter = program->at == CASE_HIDDEN || program->at == CASE_BACK;
     Begin(program, stepShows);
     mwinResult made = mwinCreateWindow(context, &def, &program->window, nullptr);
-    return made != mwin_success || program->at != CASE_BACK
+    return made != mwin_success || program->at < CASE_BACK
                ? made
                : mwinWindow_RequestMode(context, program->window, mwin_modeMinimized, nullptr);
 }
@@ -131,13 +137,21 @@ static bool Advance(mwinContext* context, Program* program, const mwinWindowStat
     switch (program->step)
     {
     case stepShows:
-        if (program->at == CASE_BACK)
+        if (program->at >= CASE_BACK)
         {
             if (state->mode == mwin_modeMinimized && !state->visible && sinceNs > STAYS_NS)
             {
-                CHECK(!Has(manager, window, atomVertical), "maximized taken away");
-                BringBackLower(program, window);
-                Begin(program, stepBack);
+                bool lost = program->at == CASE_BACK;
+                CHECK(Has(manager, window, atomVertical) != lost, "maximized beneath or not");
+                if (lost)
+                {
+                    BringBackLower(program, window);
+                }
+                else
+                {
+                    Lose(program, window);
+                }
+                Begin(program, lost ? stepBack : stepUser);
             }
         }
         else if (program->at == CASE_HIDDEN && state->visible)
@@ -195,6 +209,25 @@ static bool Advance(mwinContext* context, Program* program, const mwinWindowStat
                   Given(manager, window, mwin_modeMaximized),
               "maximized as the user brings it back");
         return true;
+    case stepUser:
+        if (sinceNs < STAYS_NS)
+        {
+            return false;
+        }
+        CHECK(state->mode == mwin_modeMinimized &&
+                  mwinWindow_RequestFocus(context, program->window, nullptr) == mwin_success,
+              "the keyboard asked for");
+        Begin(program, stepFocused);
+        return false;
+    case stepFocused:
+        if (sinceNs < STAYS_NS)
+        {
+            return false;
+        }
+        CHECK(state->mode == mwin_modeWindowed && state->visible &&
+                  Given(manager, window, mwin_modeWindowed),
+              "windowed as the user had it");
+        return true;
     default:
         if (sinceNs < STAYS_NS)
         {
@@ -227,7 +260,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     {
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "closed");
         program->at += 1;
-        if (program->at > CASE_BACK)
+        if (program->at > CASE_USER)
         {
             return mwin_frameStop;
         }
@@ -248,7 +281,7 @@ int main(void)
     def.init = Init;
     def.frame = Frame;
     def.user = &program;
-    CHECK(mwinRun(&def) == mwin_success && program.at == CASE_BACK + 1, "every case");
+    CHECK(mwinRun(&def) == mwin_success && program.at == CASE_USER + 1, "every case");
     ManagerStop(&program.manager);
     return s_failures == 0 ? 0 : 1;
 }

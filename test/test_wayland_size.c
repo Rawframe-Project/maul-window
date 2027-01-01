@@ -58,7 +58,14 @@ typedef struct Step
 } Step;
 
 static const Step s_steps[] = {
-    {whenNothing, {0}, false, {640, 400}, ACTIVE, {640.0f, 400.0f}, 1, "a size of its own accord"},
+    {whenNothing,
+     {0.0f, 0.0f},
+     false,
+     {640, 400},
+     ACTIVE,
+     {640.0f, 400.0f},
+     1,
+     "a size of its own accord"},
     {whenUnread,
      {500.0f, 300.0f},
      false,
@@ -133,14 +140,21 @@ static const Step s_steps[] = {
      "its own in whole units"},
     {whenUnread, {510.0f, 305.0f}, false, {0, 0}, ACTIVE, {510.0f, 305.0f}, 1, "left to it"},
     {whenNothing,
-     {0},
+     {0.0f, 0.0f},
      false,
      {1280, 800},
      MAXIMIZE | ACTIVE,
      {1280.0f, 800.0f},
      1,
      "the screen's, maximized"},
-    {whenNothing, {0}, false, {510, 305}, ACTIVE, {510.0f, 305.0f}, 1, "and back from there"},
+    {whenNothing,
+     {0.0f, 0.0f},
+     false,
+     {510, 305},
+     ACTIVE,
+     {510.0f, 305.0f},
+     1,
+     "and back from there"},
 };
 
 #define STEPS ((int)(sizeof(s_steps) / sizeof(s_steps[0])))

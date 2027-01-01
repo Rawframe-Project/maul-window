@@ -7,10 +7,68 @@ may change the API, the ABI and the behavior.
 
 ## [0.19.1](https://github.com/Rawframe-Project/maul-window/compare/v0.19.0...v0.19.1) (2027-01-01)
 
+On X11 under Mutter, GNOME's window manager, a window keeps its mode, its
+size and its place: a maximized one fills the screen when it goes full
+screen and shows maximized when it is made so, and a minimized one comes
+back when asked. A program needs no change, and the other systems are as
+they were.
+
+Known: under Mutter a window whose decoration is turned on or off can come
+out windowed when it is to be maximized, small in full screen, or its
+title bar's height larger or smaller
+([#751](https://github.com/Rawframe-Project/maul-window/issues/751)), and
+one made maximized that is minimized and given the keyboard in the same
+frame comes back windowed
+([#753](https://github.com/Rawframe-Project/maul-window/issues/753)). A
+window shown maximized that the user makes windowed within half a second,
+as wide as its own size and lower by its title bar or less, is maximized
+once more. Under KWin a window made minimized ignores another mode asked
+for in the same frame
+([#745](https://github.com/Rawframe-Project/maul-window/issues/745)). On
+X11 a keyboard request that waits can bring back a window the user
+minimized meanwhile
+([#738](https://github.com/Rawframe-Project/maul-window/issues/738)). On
+Wayland a size asked for can still be undone by one the compositor had
+sent before
+([#715](https://github.com/Rawframe-Project/maul-window/issues/715)). On
+iOS a window keeps the focus while the app is not active
+([#748](https://github.com/Rawframe-Project/maul-window/issues/748)). On
+Windows a new window's state has no place until the window first moves
+([#734](https://github.com/Rawframe-Project/maul-window/issues/734)). On
+Android 16 a program that targets API 36 gets no back key unless its
+manifest sets `android:enableOnBackInvokedCallback` to `false`
+([#732](https://github.com/Rawframe-Project/maul-window/issues/732)). On
+Android a keyboard the user closed can come back when they look at the
+notifications just after
+([#743](https://github.com/Rawframe-Project/maul-window/issues/743)).
+
+Not tried: a GNOME desktop of a person's. Mutter 46 ran on a virtual
+screen, as the other window managers did
+([#712](https://github.com/Rawframe-Project/maul-window/issues/712)).
 
 ### Fixed
 
-* **x11:** keep a window's mode, size and place under GNOME's Mutter ([#754](https://github.com/Rawframe-Project/maul-window/issues/754)) ([e47f760](https://github.com/Rawframe-Project/maul-window/commit/e47f7606e921bd7e1b9da3ef020e1dbafbfa4a8c)), refs [#740](https://github.com/Rawframe-Project/maul-window/issues/740) [#741](https://github.com/Rawframe-Project/maul-window/issues/741) [#749](https://github.com/Rawframe-Project/maul-window/issues/749) [#750](https://github.com/Rawframe-Project/maul-window/issues/750)
+- X11, under Mutter: a maximized window without decoration fills the
+  screen when it goes full screen, and has its own size when it is windowed
+  after that. Before, it stayed as small as it was windowed
+  ([#754](https://github.com/Rawframe-Project/maul-window/pull/754)).
+- X11, under Mutter: a window made maximized, or maximized while it is
+  hidden, shows maximized, also when it is hidden and shown again at once.
+  Before, it could show windowed
+  ([#754](https://github.com/Rawframe-Project/maul-window/pull/754)).
+- X11, under Mutter: a minimized window is reported hidden, and comes back
+  when a mode is asked for. Before, it was reported visible and stayed
+  minimized. It gets the keyboard as it comes back
+  ([#754](https://github.com/Rawframe-Project/maul-window/pull/754)).
+- X11, under Mutter: a window shown a moment after it was hidden is where
+  it was. Before, it could stand a title bar too high
+  ([#754](https://github.com/Rawframe-Project/maul-window/pull/754)).
+- X11, under Mutter: a window made minimized is hidden when asked to be.
+  Before, the request could be lost
+  ([#754](https://github.com/Rawframe-Project/maul-window/pull/754)).
+- X11: a window that is full screen over maximized is maximized, not
+  windowed, when the user takes it out of full screen
+  ([#754](https://github.com/Rawframe-Project/maul-window/pull/754)).
 
 ## [0.19.0](https://github.com/Rawframe-Project/maul-window/compare/v0.18.6...v0.19.0) (2027-01-01)
 

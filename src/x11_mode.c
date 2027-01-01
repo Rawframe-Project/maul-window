@@ -247,6 +247,7 @@ static void Ask(const mwinX11Platform* platform, mwinX11Window* window, mwinWind
 {
     window->askedMode = (int32_t)mode;
     window->modeDeadlineNs = 0;
+    window->leaving = false;
     SendMode(platform, window, mode);
 }
 
@@ -269,6 +270,37 @@ static void Raise(const mwinX11Platform* platform, mwinX11Window* window, mwinWi
     platform->api.mapWindow(platform->connection, window->window);
 }
 
+// Whether the window manager may have yet to read a request to minimize the
+// window that was answered already.
+MWIN_NODISCARD static bool IsMinimizeSent(const mwinX11Window* window)
+{
+    return mwinMonotonicNow() < window->minimizesUntilNs;
+}
+
+// Whether a window that is not said to be minimized may be about to: it is
+// unmapped, for that or as it is on another desktop, which some window
+// managers unmap it for; or one was asked to minimize it before.
+MWIN_NODISCARD static bool MayBeMinimizing(const mwinX11Platform* platform,
+                                           const mwinX11Window* window)
+{
+    const mwinWindowState* state = &platform->context->windows[window->slot].state;
+    return state->mode != mwin_modeMinimized && (!state->visible || IsMinimizeSent(window));
+}
+
+// Asks for a mode the window has as far as is known: the user may have given
+// it another since, and the window manager says nothing to one it has.
+static void AskAnew(const mwinX11Platform* platform, mwinX11Window* window, mwinWindowMode mode)
+{
+    SendMode(platform, window, mode);
+    if (mode == mwin_modeMinimized)
+    {
+        window->minimizesUntilNs = mwinMonotonicNow() + DEADLINE_NS;
+        return;
+    }
+    // Nothing to one that is mapped, and one minimized since comes back.
+    platform->api.mapWindow(platform->connection, window->window);
+}
+
 // Goes on with the mode asked for last, once the window manager showed the
 // one it was asked for or is late with it: done, denied, or asked for now.
 static void AskNext(mwinX11Platform* platform, mwinX11Window* window, bool late)
@@ -279,11 +311,19 @@ static void AskNext(mwinX11Platform* platform, mwinX11Window* window, bool late)
     // Minimized is so once WM_STATE says it too: before, a window manager is
     // still at it, and would minimize the window whatever it is asked.
     bool shown = (int32_t)mode == asked && (mode != mwin_modeMinimized || window->iconic);
-    if (asked >= 0 && !late && !shown)
+    bool halfway = MayBeMinimizing(platform, window);
+    if (window->leaving && mode == mwin_modeMinimized && window->iconic)
+    {
+        // It was to be minimized before it was asked for: it is to come back.
+        asked = -1;
+        window->minimizesUntilNs = 0;
+    }
+    else if (asked >= 0 && !late && (!shown || (window->leaving && halfway)))
     {
         return;
     }
     window->askedMode = -1;
+    window->leaving = false;
     if (window->modeRequest < 0)
     {
         return;
@@ -302,13 +342,18 @@ static void AskNext(mwinX11Platform* platform, mwinX11Window* window, bool late)
     if (!over)
     {
         Ask(platform, window, wanted);
+        window->leaving = wanted != mwin_modeMinimized && IsMinimizeSent(window);
         return;
     }
     if (done && (int32_t)wanted != asked)
     {
-        // The window has the mode as far as is known: the user may have given
-        // it another since, and the window manager says nothing to one it has.
-        SendMode(platform, window, wanted);
+        if (halfway && !late)
+        {
+            Ask(platform, window, wanted);
+            window->leaving = true;
+            return;
+        }
+        AskAnew(platform, window, wanted);
     }
     window->modeRequest = -1;
     mwinComplete(platform->context, window->slot, request,
@@ -601,6 +646,7 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
         window->unsettled || window->askedMode >= 0 || core->state.mode != mwin_modeWindowed;
     window->withdrawn = true;
     window->askedMode = -1;
+    window->leaving = false;
     int32_t request = window->modeRequest;
     if (request >= 0)
     {

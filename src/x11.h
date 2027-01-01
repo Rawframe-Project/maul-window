@@ -123,6 +123,12 @@ typedef struct mwinX11Window
     int32_t modeMonitor;
     int32_t askedMode;
     uint64_t modeDeadlineNs;
+    // The mode was asked for as the window may be about to be minimized all
+    // the same, which is heard of next: it was unmapped already, or the window
+    // manager may have yet to read that it is to minimize one that was
+    // minimized, which counts until this time.
+    bool leaving;
+    uint64_t minimizesUntilNs;
     // Whether the program keeps it hidden, ICCCM's withdrawn, and the mode
     // it then shows in, which it keeps until the window manager took the
     // window (unsettled) and says itself.

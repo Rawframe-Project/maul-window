@@ -34,10 +34,10 @@ static int Serve(Order* order, int most)
 static const char* WrongPlace(Manager* manager, const Wanted* wanted, xcb_window_t window,
                               const mwinWindowState* state)
 {
-    // One the user fills the screen with in the moment the program hides it
-    // comes back as large, which nobody told the program of.
-    bool unknown = wanted->used && wanted->anyMode;
-    if (!unknown && state->mode == mwin_modeWindowed && state->size.width >= (float)SCREEN_WIDTH)
+    // One filled as it was being hidden comes back as large, which nobody
+    // told the program of.
+    if (!wanted->filled && state->mode == mwin_modeWindowed &&
+        state->size.width >= (float)SCREEN_WIDTH)
     {
         return "a windowed window fills the screen";
     }

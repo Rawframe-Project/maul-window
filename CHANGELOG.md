@@ -5,6 +5,88 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.19.0](https://github.com/Rawframe-Project/maul-window/compare/v0.18.6...v0.19.0) (2027-01-01)
+
+On X11 a position asked for is now that of the window's content: a program
+that made up for the title bar itself has to stop. On Windows a full
+screen window keeps to its screen: when the resolution changes, when the
+scale does, and when the user minimizes it. On Android the back key closes
+the program's on-screen keyboard first, and on Android 16 the keyboard
+comes when it is asked for.
+
+Known: under Mutter, which is GNOME's, on X11 a window made maximized
+shows windowed
+([#740](https://github.com/Rawframe-Project/maul-window/issues/740)), and
+a minimized one says that it is visible and may not come back when asked
+([#741](https://github.com/Rawframe-Project/maul-window/issues/741)). Under
+KWin a window made minimized ignores another mode asked for in the same
+frame
+([#745](https://github.com/Rawframe-Project/maul-window/issues/745)). On
+X11 a keyboard request that waits can bring back a window the user
+minimized meanwhile
+([#738](https://github.com/Rawframe-Project/maul-window/issues/738)). On
+Wayland a size asked for can still be undone by one the compositor had
+sent before
+([#715](https://github.com/Rawframe-Project/maul-window/issues/715)). On
+Windows a new window's state has no place until the window first moves
+([#734](https://github.com/Rawframe-Project/maul-window/issues/734)). On
+Android 16 a program that targets API 36 gets no back key unless its
+manifest sets `android:enableOnBackInvokedCallback` to `false`
+([#732](https://github.com/Rawframe-Project/maul-window/issues/732)).
+
+Not tried: a full screen window whose screen is unplugged or that lands on
+another screen, a real screen of another scale, a real Android device, and
+an X11 desktop of a person's: the window managers ran on a virtual screen
+([#712](https://github.com/Rawframe-Project/maul-window/issues/712)).
+
+### Changed
+
+- **Breaking, X11:** a position asked for with `mwinWindow_RequestPosition`
+  is that of the window's content, as the position the window reports
+  always was, and no longer that of its frame. A decorated window lands
+  higher and further left than before by its title bar and border: 20 to
+  37 pixels higher under openbox, xfwm4, metacity, icewm and Mutter.
+  Before, one put back at the place it had reported moved down each time.
+  A program
+  that took the frame off the position leaves that out now, and one that
+  asks for 0, 0 puts the title bar above the screen's edge where the
+  window manager lets it
+  ([#737](https://github.com/Rawframe-Project/maul-window/pull/737)).
+
+### Fixed
+
+- X11: a window the user makes full screen or maximizes just as the
+  program hides it has its own size and place again when it is shown.
+  Before, it could come back as large as the screen. One hidden while the
+  user still drags or resizes it comes back as it was before that
+  ([#737](https://github.com/Rawframe-Project/maul-window/pull/737)).
+- Windows: a full screen window covers its screen again when the
+  resolution changes, when it lands on another screen, when it comes back
+  from minimized, and when full screen is asked for again. Before, it kept
+  its old size
+  ([#729](https://github.com/Rawframe-Project/maul-window/pull/729)).
+- Windows: a full screen window the user minimizes is reported minimized,
+  and comes back full screen. Before, its mode stayed full screen, and one
+  asked for minimized came back windowed
+  ([#726](https://github.com/Rawframe-Project/maul-window/pull/726)).
+- Windows: a maximized window that was minimized becomes windowed when
+  asked to. Before, it came back maximized
+  ([#726](https://github.com/Rawframe-Project/maul-window/pull/726)).
+- Windows: a window's size and place in logical units follow a new scale
+  also where its pixels stay the same, as full screen. Before, they kept
+  the old scale's values. One minimized from windowed or maximized is told
+  them as it comes back
+  ([#733](https://github.com/Rawframe-Project/maul-window/pull/733)).
+- Android 16: a keyboard asked for as the window gains the focus shows.
+  Before, it did not about every second time, since Android dropped the
+  request without a word
+  ([#742](https://github.com/Rawframe-Project/maul-window/pull/742)).
+- Android: the back key closes the on-screen keyboard the program asked
+  for, also while the window accepts no text. Before, the program was
+  asked to close and the keyboard stayed. A back key whose press the
+  keyboard took asks nothing when it is let go
+  ([#731](https://github.com/Rawframe-Project/maul-window/pull/731)).
+
 ## [0.18.6](https://github.com/Rawframe-Project/maul-window/compare/v0.18.5...v0.18.6) (2027-01-01)
 
 An on-screen keyboard on Android stays when the user turns the phone. On

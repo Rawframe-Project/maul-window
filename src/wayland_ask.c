@@ -5,6 +5,8 @@
 
 #include "wayland_ask.h"
 
+#include <math.h>
+
 struct wl_callback* mwinWaylandAwaitRead(mwinWaylandWindow* window,
                                          const struct wl_callback_listener* listener)
 {
@@ -48,5 +50,114 @@ void mwinWaylandMinimize(mwinWaylandWindow* window)
         event.timeNs = mwinMonotonicNow();
         event.data.mode = mwin_modeMinimized;
         mwinPost(context, window->slot, &event);
+    }
+}
+
+// How long the renderer may take to show a size.
+#define SHOWN_NS 500000000u
+
+static void OnSizeRead(void* data, struct wl_callback* callback, uint32_t serial);
+static void OnSizeShown(void* data, struct wl_callback* callback, uint32_t time);
+
+static const struct wl_callback_listener s_sizeReadListener = {OnSizeRead};
+static const struct wl_callback_listener s_sizeShownListener = {OnSizeShown};
+
+static void AwaitShown(mwinWaylandWindow* window)
+{
+    const mwinWaylandApi* api = &window->platform->api;
+    window->sizeShown =
+        mwinWlRequest(api, window->surface, WL_SURFACE_FRAME, &wl_callback_interface, 0);
+    mwinWlListen(api, window->sizeShown, &s_sizeShownListener, window);
+}
+
+static void OnSizeRead(void* data, struct wl_callback* callback, uint32_t serial)
+{
+    (void)callback;
+    (void)serial;
+    mwinWaylandWindow* window = data;
+    window->platform->api.proxyDestroy((struct wl_proxy*)window->sizeRead);
+    window->sizeRead =
+        window->sizeReadAnew ? mwinWaylandAwaitRead(window, &s_sizeReadListener) : nullptr;
+    window->sizeReadAnew = false;
+    window->sizeUntilNs = mwinMonotonicNow() + SHOWN_NS;
+}
+
+static void OnSizeShown(void* data, struct wl_callback* callback, uint32_t time)
+{
+    (void)callback;
+    (void)time;
+    mwinWaylandWindow* window = data;
+    window->platform->api.proxyDestroy((struct wl_proxy*)window->sizeShown);
+    window->sizeShown = nullptr;
+    if (window->sizeShownAnew)
+    {
+        window->sizeShownAnew = false;
+        AwaitShown(window);
+    }
+}
+
+void mwinWaylandAskSize(mwinWaylandWindow* window)
+{
+    window->sizeDoubted = true;
+    window->sizeCrossesMode = window->sizeCrossesMode || window->modeRequest >= 0;
+    // One of each is under way at a time, as the program may ask each frame.
+    if (window->sizeRead != nullptr)
+    {
+        window->sizeReadAnew = true;
+    }
+    else
+    {
+        window->sizeRead = mwinWaylandAwaitRead(window, &s_sizeReadListener);
+    }
+    if (window->sizeShown != nullptr)
+    {
+        window->sizeShownAnew = true;
+    }
+    else
+    {
+        AwaitShown(window);
+    }
+}
+
+// Whether the compositor may have sent the proposal without knowing the size
+// asked for last: before it had read the request, or before the renderer's
+// next picture, from which the size counts, or as it was still at a mode that
+// was asked for before the size. Until then it repeats the size before with
+// whatever it tells, and nothing says which request it answers.
+MWIN_NODISCARD static bool IsStale(const mwinWaylandWindow* window)
+{
+    bool unread = window->sizeRead != nullptr;
+    bool unshown = window->sizeShown != nullptr && mwinMonotonicNow() < window->sizeUntilNs;
+    bool crosses = window->sizeCrossesMode && window->modeRequest >= 0;
+    return window->sizeDoubted && !window->proposedSized && (unread || unshown || crosses);
+}
+
+mwinSize mwinWaylandNamedSize(mwinWaylandWindow* window, mwinSize named)
+{
+    bool same = named.width == roundf(window->ownSize.width) &&
+                named.height == roundf(window->ownSize.height);
+    bool stale = !same && IsStale(window);
+    if (stale)
+    {
+        return window->ownSize;
+    }
+    window->sizeDoubted = false;
+    // The compositor knows whole units only.
+    window->ownSize = same ? window->ownSize : named;
+    return window->ownSize;
+}
+
+void mwinWaylandForgetSize(mwinWaylandWindow* window)
+{
+    const mwinWaylandApi* api = &window->platform->api;
+    if (window->sizeRead != nullptr)
+    {
+        api->proxyDestroy((struct wl_proxy*)window->sizeRead);
+        window->sizeRead = nullptr;
+    }
+    if (window->sizeShown != nullptr)
+    {
+        api->proxyDestroy((struct wl_proxy*)window->sizeShown);
+        window->sizeShown = nullptr;
     }
 }

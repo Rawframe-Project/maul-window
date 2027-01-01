@@ -52,7 +52,7 @@ typedef struct Step
 typedef struct Round
 {
     uint64_t seed;
-    // The server's way, from 0 to 7, for its own use.
+    // The server's way, from 0 to 15, for its own use.
     int way;
     int count;
     Step steps[ORDER_STEPS];
@@ -98,6 +98,8 @@ static inline Round RoundFrom(uint64_t seed, int most, int pauses)
         bool waits = Pick(&state, 100) < (uint32_t)pauses;
         round.steps[i].pauseMs = waits ? 1 + (int)Pick(&state, 2000) : 0;
     }
+    // Last, so that a seed's steps stay what they were.
+    round.way += 8 * (int)Pick(&state, 2);
     return round;
 }
 

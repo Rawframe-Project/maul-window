@@ -44,6 +44,8 @@
 #define ORDER_STALL_NS 150000000ull
 // Without anything happening for this long, a round will not come right.
 #define ORDER_QUIET_NS 1200000000ull
+// The frames in which something happens after which one never comes to rest.
+#define ORDER_BUSY_FRAMES 2000
 // The frames without anything happening after which one is over.
 #define ORDER_QUIET_FRAMES 6
 
@@ -159,6 +161,7 @@ struct Order
     uint64_t frameNs;
     uint64_t quietNs;
     int quiet;
+    int busy;
     bool stalled;
     int done;
     int unjudged;
@@ -521,6 +524,7 @@ static inline void Begin(Order* order, const Round* round)
     order->quiet = 0;
     order->frameNs = 0;
     order->quietNs = OrderNow();
+    order->busy = 0;
     order->stepNs = order->quietNs;
     order->server->begin(order, round);
 }
@@ -658,11 +662,12 @@ static inline void Clear(Order* order, mwinContext* context)
 // The server has done all it was given, or will not come right any more.
 static inline void Judge(Order* order, mwinContext* context)
 {
-    const char* wrong = WhatIsWrong(order, context);
+    bool busy = order->busy > ORDER_BUSY_FRAMES;
+    const char* wrong = busy ? "it never comes to rest" : WhatIsWrong(order, context);
     uint64_t now = OrderNow();
-    if (order->quiet < ORDER_QUIET_FRAMES ||
-        (wrong != nullptr && order->wrongAnswer[0] == '\0' && !order->stalled &&
-         now - order->quietNs < ORDER_QUIET_NS))
+    if (!busy && (order->quiet < ORDER_QUIET_FRAMES ||
+                  (wrong != nullptr && order->wrongAnswer[0] == '\0' && !order->stalled &&
+                   now - order->quietNs < ORDER_QUIET_NS)))
     {
         return;
     }
@@ -743,6 +748,7 @@ static inline mwinFrameResult OrderFrame(mwinContext* context, void* user)
         happened += order->server->serve(order, ORDER_ALL);
         order->quiet = happened > 0 ? 0 : order->quiet + 1;
         order->quietNs = happened > 0 ? now : order->quietNs;
+        order->busy += happened > 0;
         (order->phase == orderClear ? Clear : Judge)(order, context);
     }
     while (order->phase == orderSteps && !order->over)

@@ -77,6 +77,8 @@ typedef struct SurfaceState
 } SurfaceState;
 
 #define SERVER_SURFACES 32
+// The frame callbacks kept, the latest.
+#define SERVER_FRAMES 16
 
 // The text input state the client last committed.
 typedef struct TextState
@@ -181,6 +183,9 @@ typedef struct Server
     // replaces, and a test's hook on every surface commit, or null.
     struct wl_global* shellGlobal;
     void (*commit)(struct wl_resource* surface);
+    // The frame callbacks asked for that are not done.
+    struct wl_resource* frames[SERVER_FRAMES];
+    int frameCount;
 } Server;
 
 static inline void ServerDestroyResource(struct wl_client* client, struct wl_resource* resource)
@@ -357,10 +362,54 @@ static inline void ServerCommit(struct wl_client* client, struct wl_resource* re
     ServerFirstConfigure(server, false);
 }
 
+// Forgets a frame callback that is done or whose client is gone.
+static inline void ServerFrameGone(struct wl_resource* frame)
+{
+    Server* server = wl_resource_get_user_data(frame);
+    int kept = 0;
+    for (int i = 0; i < server->frameCount; i++)
+    {
+        if (server->frames[i] != frame)
+        {
+            server->frames[kept++] = server->frames[i];
+        }
+    }
+    server->frameCount = kept;
+}
+
+// A frame callback waits until the test shows the surface: the programs of
+// these tests draw nothing.
+static inline void ServerFrame(struct wl_client* client, struct wl_resource* resource, uint32_t id)
+{
+    Server* server = wl_resource_get_user_data(resource);
+    if (server->frameCount == SERVER_FRAMES)
+    {
+        wl_resource_destroy(server->frames[0]);
+    }
+    struct wl_resource* frame = wl_resource_create(client, &wl_callback_interface, 1, id);
+    wl_resource_set_implementation(frame, nullptr, server, ServerFrameGone);
+    server->frames[server->frameCount++] = frame;
+}
+
+// Shows what a renderer would have drawn by now: every frame is done. The
+// caller holds the lock.
+static inline int ServerShowFrames(Server* server)
+{
+    int shown = 0;
+    while (server->frameCount > 0)
+    {
+        wl_callback_send_done(server->frames[0], 0);
+        wl_resource_destroy(server->frames[0]);
+        shown += 1;
+    }
+    return shown;
+}
+
 static const struct wl_surface_interface s_serverSurface = {
     .destroy = ServerDestroyResource,
     .attach = ServerAttach,
     .damage = ServerNoRect,
+    .frame = ServerFrame,
     .commit = ServerCommit,
     .set_buffer_transform = ServerNoInt,
     .set_buffer_scale = ServerSetBufferScale,
@@ -1553,12 +1602,10 @@ static inline bool ServerForget(Server* server)
     return false;
 }
 
-// Configures the toplevel again, as a compositor that resizes it or
-// changes its states does: a size of 0 leaves it to the client.
-static inline void ServerConfigure(Server* server, int32_t width, int32_t height,
-                                   const uint32_t* states, int count)
+// Sends the window a configure. The caller holds the lock.
+static inline void ServerSendConfigure(Server* server, int32_t width, int32_t height,
+                                       const uint32_t* states, int count)
 {
-    pthread_mutex_lock(&server->lock);
     struct wl_array array;
     wl_array_init(&array);
     for (int i = 0; i < count; i++)
@@ -1569,6 +1616,15 @@ static inline void ServerConfigure(Server* server, int32_t width, int32_t height
     wl_array_release(&array);
     xdg_surface_send_configure(server->xdgSurface, ++server->serial);
     wl_display_flush_clients(server->display);
+}
+
+// Configures the toplevel again, as a compositor that resizes it or
+// changes its states does: a size of 0 leaves it to the client.
+static inline void ServerConfigure(Server* server, int32_t width, int32_t height,
+                                   const uint32_t* states, int count)
+{
+    pthread_mutex_lock(&server->lock);
+    ServerSendConfigure(server, width, height, states, count);
     pthread_mutex_unlock(&server->lock);
 }
 

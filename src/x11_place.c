@@ -16,6 +16,9 @@
 // it sized it, and to change its frame.
 #define DEADLINE_NS 500000000u
 
+// How long after a window was put into its frame nobody has acted on it yet.
+#define FRAMED_NS 100000000u
+
 MWIN_NODISCARD static bool IsPopup(const mwinX11Platform* platform, uint32_t slot)
 {
     return platform->context->windows[slot].def.kind != mwin_windowNormal;
@@ -151,6 +154,10 @@ MWIN_NODISCARD static uint64_t FrameHeight(const mwinX11Platform* platform,
 
 bool mwinX11LostFrame(const mwinX11Platform* platform, const mwinX11Window* window)
 {
+    if (window->framed && mwinMonotonicNow() - window->framedNs < FRAMED_NS)
+    {
+        return true;
+    }
     return window->width == window->ownWidth && window->height < window->ownHeight &&
            window->ownHeight - window->height <= FrameHeight(platform, window);
 }
@@ -236,6 +243,7 @@ void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed)
 {
     mwinX11Window* window = &platform->windows[slot];
     window->framed = framed;
+    window->framedNs = mwinMonotonicNow();
     platform->framesNone = platform->framesNone && !framed;
     if (window->frameUntilNs != 0 && framed)
     {

@@ -9,6 +9,7 @@
 // - maximized that was asked for just before it, or that is beneath full screen
 //   then, is asked for again where the window manager takes it away, and of
 //   the way out of full screen and back the program hears nothing;
+// - so it is where it is lost right after the frame, in whatever size;
 // - of two modes asked for on that way the last is what it gets, and is
 //   answered once it has it;
 // - that way stays on the monitor which the window fills. Where maximized is
@@ -48,6 +49,7 @@ typedef enum Kind
     kindOn,
     kindWaits,
     kindFirst,
+    kindSmaller,
     kindBeneath,
     kindLeaves,
     kindSecond,
@@ -63,6 +65,7 @@ static const char* const s_kinds[kindCount] = {"turned off",
                                                "turned on",
                                                "waits for the frame",
                                                "asked before it",
+                                               "left smaller than its own",
                                                "beneath full screen",
                                                "asked for on the way",
                                                "on a second monitor",
@@ -79,6 +82,7 @@ typedef enum Step
     stepFilled,
     stepMoved,
     stepChanged,
+    stepFramed,
     stepEnds,
 } Step;
 
@@ -154,7 +158,7 @@ static void Redecorate(mwinContext* context, Program* program, xcb_window_t wind
 {
     const Manager* manager = &program->manager;
     bool on = program->kind != kindOff;
-    if (program->kind == kindFirst)
+    if (program->kind == kindFirst || program->kind == kindSmaller)
     {
         CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeMaximized, nullptr) ==
                   mwin_success,
@@ -223,17 +227,28 @@ static void GoOn(mwinContext* context, Program* program, const mwinWindowState* 
         Redecorate(context, program, window);
         Begin(program, stepChanged);
     }
-    else if (program->step == stepChanged && NowNs() - program->stepNs > WAITS_NS)
+    else if ((program->step == stepChanged || program->step == stepFramed) &&
+             NowNs() - program->stepNs > WAITS_NS)
     {
         CHECK(program->kind != kindWaits || !Has(manager, window, atomVertical),
               "no mode before the frame");
-        Frames(program, window, on ? TITLE : 0);
-        if (on)
+        if (program->step == stepChanged)
         {
-            TellFramed(manager, window);
+            Frames(program, window, on ? TITLE : 0);
+            if (on)
+            {
+                TellFramed(manager, window);
+            }
         }
-        bool takes =
-            program->kind == kindFirst || IsBeneath(program) || program->kind == kindUserBack;
+        if (program->step == stepChanged && program->kind == kindUserBack)
+        {
+            // A user sees the frame first.
+            xcb_flush(manager->connection);
+            Begin(program, stepFramed);
+            return;
+        }
+        bool takes = program->kind == kindFirst || program->kind == kindSmaller ||
+                     IsBeneath(program) || program->kind == kindUserBack;
         if (modes && !IsBeneath(program))
         {
             const uint32_t corner[2] = {0, TITLE};
@@ -243,7 +258,9 @@ static void GoOn(mwinContext* context, Program* program, const mwinWindowState* 
         }
         else if (program->kind != kindWaits && !IsBeneath(program))
         {
-            SizeTo(program, window, WIDTH, on ? HEIGHT - TITLE : HEIGHT + TITLE);
+            bool smaller = program->kind == kindSmaller;
+            SizeTo(program, window, smaller ? WIDTH - 17 : WIDTH,
+                   smaller ? HEIGHT - 11 : (on ? HEIGHT - TITLE : HEIGHT + TITLE));
         }
         if (IsBeneath(program) && program->kind != kindAlone && program->kind != kindAgain)
         {
@@ -275,7 +292,7 @@ static int OutsOf(int kind)
 static bool EndsRight(mwinContext* context, Program* program, const mwinWindowState* state)
 {
     bool maximized = Has(&program->manager, Handle(context, program->window), atomVertical);
-    if (program->kind == kindFirst)
+    if (program->kind == kindFirst || program->kind == kindSmaller)
     {
         return state->mode == mwin_modeMaximized && maximized;
     }

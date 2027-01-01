@@ -140,6 +140,13 @@ typedef struct mwinWaylandWindow
     // The window filled the screen before the compositor knew the size, which
     // then has the one before for when it is windowed again.
     bool sizeMissed;
+    // How large the compositor says that a window can be where it is, in the
+    // window geometry, 0 where it does not say; and as it said as the size was
+    // asked for.
+    int32_t bounds[2];
+    int32_t sizeBounds[2];
+    // The least size the program gave it, 0 for none.
+    mwinSize leastSize;
     uint32_t scale120;
     int32_t bufferScale;
     // The first configure made the window (mwin_eventWindowCreated).

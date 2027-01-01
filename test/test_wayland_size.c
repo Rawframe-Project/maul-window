@@ -12,6 +12,9 @@
 //   is;
 // - one that names the window's own size ends none of this: the window may
 //   have gone to another size and back, and the other is still to come;
+// - one that the compositor never knew, as the window filled the screen first,
+//   is what the window comes back to, each side cut where there is less room
+//   for it than before, and not below the least size;
 // - a size taken back is told once.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
@@ -36,7 +39,10 @@
 // When the compositor sends its configure: with nothing asked, before it reads
 // the request, once it has, once the size was shown too, or half a second
 // later with nothing shown; or once it has read two, of which the first is the
-// size it names and the second the one before, which it named unread.
+// size it names and the second the one before, which it named unread. Or with
+// nothing asked as well, and how large a window can be from then on: as large
+// as the screen, lower by a panel, or as another smaller screen, the last also
+// with a least size that does not fit there.
 typedef enum When
 {
     whenNothing,
@@ -45,6 +51,10 @@ typedef enum When
     whenShown,
     whenHidden,
     whenBack,
+    whenLarge,
+    whenPanel,
+    whenSmall,
+    whenLeast,
 } When;
 
 typedef struct Step
@@ -159,7 +169,7 @@ static const Step s_steps[] = {
      {1280.0f, 800.0f},
      1,
      "the screen's, maximized"},
-    {whenNothing,
+    {whenLarge,
      {0.0f, 0.0f},
      false,
      {510, 305},
@@ -167,6 +177,87 @@ static const Step s_steps[] = {
      {510.0f, 305.0f},
      1,
      "and back from there"},
+    {whenUnread,
+     {1000.0f, 700.0f},
+     false,
+     {1280, 800},
+     MAXIMIZE | ACTIVE,
+     {1280.0f, 800.0f},
+     2,
+     "maximized before it knew the size"},
+    {whenNothing,
+     {0.0f, 0.0f},
+     false,
+     {510, 305},
+     ACTIVE,
+     {1000.0f, 700.0f},
+     1,
+     "the one before, back from there"},
+    {whenUnread,
+     {1100.0f, 750.0f},
+     false,
+     {1280, 800},
+     MAXIMIZE | ACTIVE,
+     {1280.0f, 800.0f},
+     2,
+     "maximized before it knew another"},
+    {whenSmall,
+     {0.0f, 0.0f},
+     false,
+     {790, 590},
+     ACTIVE,
+     {800.0f, 600.0f},
+     1,
+     "back on a smaller monitor"},
+    {whenLarge, {0.0f, 0.0f}, false, {800, 600}, ACTIVE, {800.0f, 600.0f}, 0, "more room alone"},
+    {whenUnread,
+     {1300.0f, 790.0f},
+     false,
+     {1280, 800},
+     MAXIMIZE | ACTIVE,
+     {1280.0f, 800.0f},
+     2,
+     "maximized before it knew one too wide"},
+    {whenPanel,
+     {0.0f, 0.0f},
+     false,
+     {800, 600},
+     ACTIVE,
+     {1300.0f, 760.0f},
+     1,
+     "back as a panel came"},
+    {whenUnread,
+     {1300.0f, 790.0f},
+     false,
+     {1280, 800},
+     MAXIMIZE | ACTIVE,
+     {1280.0f, 800.0f},
+     2,
+     "maximized again"},
+    {whenLarge,
+     {0.0f, 0.0f},
+     false,
+     {800, 600},
+     ACTIVE,
+     {1300.0f, 790.0f},
+     1,
+     "back as the panel went"},
+    {whenUnread,
+     {1100.0f, 750.0f},
+     false,
+     {1280, 800},
+     MAXIMIZE | ACTIVE,
+     {1280.0f, 800.0f},
+     2,
+     "maximized with the panel gone"},
+    {whenLeast,
+     {0.0f, 0.0f},
+     false,
+     {800, 600},
+     ACTIVE,
+     {900.0f, 600.0f},
+     1,
+     "back with a least size"},
 };
 
 #define STEPS ((int)(sizeof(s_steps) / sizeof(s_steps[0])))
@@ -231,11 +322,17 @@ static void Ask(mwinContext* context, Program* program)
         ServerSendConfigure(program->server, (int32_t)step->asked.width,
                             (int32_t)step->asked.height, nullptr, 0);
     }
-    if (step->when != whenNothing)
+    if (step->when < whenLarge && step->when != whenNothing)
     {
         CHECK(mwinWindow_RequestSize(context, program->window, step->asked, nullptr) ==
                   mwin_success,
               "a size asked for");
+    }
+    if (step->when == whenLeast)
+    {
+        CHECK(mwinWindow_RequestSizeLimits(context, program->window, (mwinSize){900.0f, 500.0f},
+                                           (mwinSize){0.0f, 0.0f}, nullptr) == mwin_success,
+              "a least size");
     }
     if (step->mode)
     {
@@ -280,6 +377,12 @@ static bool Configure(Program* program)
         {
             states[count++] = state;
         }
+    }
+    if (step->when >= whenLarge)
+    {
+        bool small = step->when == whenSmall || step->when == whenLeast;
+        int32_t height = step->when == whenPanel ? 760 : (small ? 600 : 800);
+        xdg_toplevel_send_configure_bounds(program->server->toplevel, small ? 800 : 1280, height);
     }
     ServerSendConfigure(program->server, step->named[0], step->named[1], states, count);
     pthread_mutex_unlock(&program->server->lock);

@@ -100,6 +100,8 @@ void mwinWaylandAskSize(mwinWaylandWindow* window)
 {
     window->sizeDoubted = true;
     window->sizeMissed = false;
+    window->sizeBounds[0] = window->bounds[0];
+    window->sizeBounds[1] = window->bounds[1];
     window->sizeCrossesMode = window->sizeCrossesMode || window->modeRequest >= 0;
     // One of each is under way at a time, as the program may ask each frame.
     if (window->sizeRead != nullptr)

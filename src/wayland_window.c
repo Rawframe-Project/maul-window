@@ -232,10 +232,12 @@ static void OnClose(void* data, struct xdg_toplevel* toplevel)
 static void OnConfigureBounds(void* data, struct xdg_toplevel* toplevel, int32_t width,
                               int32_t height)
 {
-    (void)data;
     (void)toplevel;
-    (void)width;
-    (void)height;
+    mwinWaylandWindow* window = data;
+    bool given = width > 0 && width <= MWIN_WAYLAND_MAX_SIZE && height > 0 &&
+                 height <= MWIN_WAYLAND_MAX_SIZE;
+    window->bounds[0] = given ? width : 0;
+    window->bounds[1] = given ? height : 0;
 }
 
 static void OnCapabilities(void* data, struct xdg_toplevel* toplevel, struct wl_array* list)
@@ -372,6 +374,35 @@ static void Reconfigure(mwinWaylandWindow* window, bool resized)
     AnswerMode(window);
 }
 
+// One side of a window's own size where the room for it is another than as it
+// was asked for: cut where there is less now, and not below the least. Larger
+// than the room was before, the program wanted it so.
+MWIN_NODISCARD static float FitSide(float own, float least, int32_t before, int32_t now,
+                                    int32_t caption)
+{
+    bool less = now > caption && now < before;
+    return less ? fminf(own, fmaxf((float)(now - caption), least)) : own;
+}
+
+// Makes the size that a window comes back to from filling the screen fit where
+// it is now, which may be another monitor than the size was asked for on. What
+// the compositor names then is not taken, as it may not know that size; one
+// that names just that size knows it, and wants it.
+static void FitOwnSize(mwinWaylandWindow* window, mwinSize named)
+{
+    mwinSize own = window->ownSize;
+    bool known = named.width == roundf(own.width) && named.height == roundf(own.height);
+    if (!window->sizeMissed || known)
+    {
+        return;
+    }
+    int32_t caption = mwinWaylandCaptionOf(window->platform, window, mwin_modeWindowed);
+    window->ownSize.width =
+        FitSide(own.width, window->leastSize.width, window->sizeBounds[0], window->bounds[0], 0);
+    window->ownSize.height = FitSide(own.height, window->leastSize.height, window->sizeBounds[1],
+                                     window->bounds[1], caption);
+}
+
 static void OnSurfaceConfigure(void* data, struct xdg_surface* surface, uint32_t serial)
 {
     mwinWaylandWindow* window = data;
@@ -386,6 +417,11 @@ static void OnSurfaceConfigure(void* data, struct xdg_surface* surface, uint32_t
     bool fits = window->proposedWidth > 0 && window->proposedWidth <= MWIN_WAYLAND_MAX_SIZE &&
                 height > 0 && height <= MWIN_WAYLAND_MAX_SIZE;
     bool windowed = window->popup == nullptr && window->proposedMode == mwin_modeWindowed;
+    if (windowed)
+    {
+        FitOwnSize(window, fits ? (mwinSize){(float)window->proposedWidth, (float)height}
+                                : (mwinSize){0.0f, 0.0f});
+    }
     // Left to the window, a windowed one has its own size: some compositors
     // say no more to one that filled the screen.
     mwinSize size = windowed ? window->ownSize : window->size;
@@ -654,6 +690,7 @@ void mwinWaylandDestroyWindow(mwinContext* context, uint32_t slot)
 // bounds the window geometry, which holds a frame's caption.
 static void SetLimits(mwinWaylandWindow* window, mwinSize minimum, mwinSize maximum)
 {
+    window->leastSize = minimum;
     const mwinWaylandApi* api = &window->platform->api;
     struct wl_proxy* toplevel = (struct wl_proxy*)window->toplevel;
     uint32_t version = mwinWlVersion(api, toplevel);

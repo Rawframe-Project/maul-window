@@ -24,7 +24,7 @@ A window has three sizes, each with its own notification:
 - the size in pixels it renders at (`mwin_eventPixelSizeChanged`);
 - the scale between them (`mwin_eventScaleChanged`, with the size the platform suggests for the new scale).
 
-Places and sizes are logical units, measured down and to the right from the top left. Notifications that report state coalesce: a newer size replaces one still waiting, so a program may skip intermediate values. `mwinWindow_GetState` always gives the latest state the stream has delivered: sizes, place, mode, focus, occlusion, visibility, the safe area, the part the on-screen keyboard covers, the style, the opacity and the surface generation.
+Places and sizes are logical units, measured down and to the right from the top left. Notifications that report state coalesce: a newer size replaces one still waiting, so a program may skip intermediate values. `mwinWindow_GetState` always gives the latest state told, also by records that still wait in the stream: sizes, place, mode, focus, occlusion, visibility, the safe area, the part the on-screen keyboard covers, the style, the opacity and the surface generation.
 
 `mwin_eventOccluded` says that nothing of the window can be seen, and `mwin_eventRevealed` that some of it can again: a hint to draw less, which only some platforms give.
 

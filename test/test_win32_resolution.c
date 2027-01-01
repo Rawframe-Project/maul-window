@@ -5,8 +5,9 @@
 // changes, while it shows and while it is minimized, by Windows' reading and
 // by the program's own state. The test changes the resolution, for as long
 // as it runs: Windows sets it back when the process ends.
-// So it runs on GitHub's machines alone, which set GITHUB_ACTIONS, and never
-// changes the display of someone who runs the tests on their own computer.
+// So it runs on GitHub's own machines alone, where RUNNER_ENVIRONMENT is
+// github-hosted, and never changes the display of someone who runs the tests,
+// or a runner of GitHub's, on their own computer.
 // Skipped (exit status 77) elsewhere, and where the display has one
 // resolution only; CI fails a test that is skipped.
 
@@ -164,9 +165,9 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
 // Whether GitHub runs this, on a machine nobody sits at.
 static bool IsOnCi(void)
 {
-    WCHAR value[8] = {0};
-    DWORD length = GetEnvironmentVariableW(L"GITHUB_ACTIONS", value, 8);
-    return length == 4 && lstrcmpW(value, L"true") == 0;
+    WCHAR value[32] = {0};
+    DWORD length = GetEnvironmentVariableW(L"RUNNER_ENVIRONMENT", value, 32);
+    return length > 0 && length < 32 && lstrcmpW(value, L"github-hosted") == 0;
 }
 
 int main(void)

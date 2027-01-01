@@ -165,17 +165,18 @@ typedef struct mwinX11Window
     uint32_t ownPlace[2];
     bool ownPlaced;
     uint64_t placeUntilNs;
-    // Where a hidden window was as the window manager let go of it.
-    int32_t leftPlace[2];
     uint32_t ownWidth;
     uint32_t ownHeight;
     uint64_t sizeUntilNs;
-    // Whether a hidden window is to have them again as it shows: it was
-    // hidden in a mode that sizes it, or while one may have been on its way;
-    // and whether the user gave a windowed one a mode as it was being
-    // hidden, which nobody hears of.
-    bool restoresSize;
-    bool filled;
+    // How a hidden window was as the window manager let go of it, once one
+    // did, and whether it has yet to. It has its own place and size again as
+    // it shows, unless another program changed them since.
+    int32_t leftPlace[2];
+    uint32_t leftSize[2];
+    bool left;
+    bool heldStill;
+    // Whether it was hidden in a mode, or while one may have been on its way.
+    bool hiddenInMode;
     // Whether the size bounds are lifted, as fullscreen needs.
     bool unbounded;
     // Whether the program chose its place, or it was hidden at one, so that

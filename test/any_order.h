@@ -21,14 +21,16 @@
 //
 // Arguments: seed=N the first round's, rounds=N how many, seconds=N after
 // how long to begin no other, steps=N the most
-// a round has, failures=N how many to find before it stops, say=1 to print
+// a round has, pauses=N how many steps in a hundred wait for up to two
+// seconds first, failures=N how many to find before it stops, say=1 to print
 // each step as it is taken and each notification as it comes.
 
 #ifndef MAUL_WINDOW_TEST_ANY_ORDER_H
 #define MAUL_WINDOW_TEST_ANY_ORDER_H
 
+#include "any_order_round.h"
+
 #include "maul-window/event.h"
-#include "maul-window/input.h"
 #include "maul-window/window.h"
 
 #include <stdio.h>
@@ -37,7 +39,6 @@
 #include <time.h>
 
 #define ORDER_WINDOWS  2
-#define ORDER_STEPS    48
 #define ORDER_REQUESTS 128
 // A frame that took longer than this is the machine's doing.
 #define ORDER_STALL_NS 150000000ull
@@ -45,48 +46,6 @@
 #define ORDER_QUIET_NS 1200000000ull
 // The frames without anything happening after which one is over.
 #define ORDER_QUIET_FRAMES 6
-// Everything that has come, for a server's turn.
-#define ORDER_ALL 1000
-
-typedef enum StepKind
-{
-    stepMake,
-    stepClose,
-    stepShow,
-    stepHide,
-    stepMode,
-    stepStyle,
-    stepPlace,
-    stepSize,
-    stepFocus,
-    stepCursor,
-    // Not the program's: the user gives the window a mode, through the
-    // server.
-    stepUser,
-    stepKindCount,
-} StepKind;
-
-// One step: frames in which the server does up to so many things, then what
-// is asked of a window. A step that does not fit, as one of a window that
-// is not there, does nothing.
-typedef struct Step
-{
-    int frames;
-    int turn;
-    StepKind kind;
-    int window;
-    int value;
-    bool visible;
-} Step;
-
-typedef struct Round
-{
-    uint64_t seed;
-    // The server's way, from 0 to 7, for its own use.
-    int way;
-    int count;
-    Step steps[ORDER_STEPS];
-} Round;
 
 // What a window was asked to be, in the end.
 typedef struct Wanted
@@ -174,6 +133,7 @@ struct Order
     int rounds;
     uint64_t endNs;
     int most;
+    int pauses;
     int failures;
     bool says;
     Round round;
@@ -188,6 +148,8 @@ struct Order
     OrderPhase phase;
     int at;
     int waited;
+    // When the last step was taken.
+    uint64_t stepNs;
     mwinWindowId windows[ORDER_WINDOWS];
     Wanted wanted[ORDER_WINDOWS];
     Asked asked[ORDER_REQUESTS];
@@ -208,112 +170,11 @@ static const mwinPosition s_places[] = {{300.0f, 300.0f}, {120.0f, 90.0f}, {500.
 static const mwinSize s_sizes[] = {{400.0f, 260.0f}, {250.0f, 310.0f}, {611.0f, 207.0f}};
 static const mwinSize s_madeSize = {320.0f, 200.0f};
 
-static const char* const s_modeNames[] = {"windowed", "fullscreen", "minimized", "maximized"};
-
 static inline uint64_t OrderNow(void)
 {
     struct timespec now;
     (void)clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec;
-}
-
-// splitmix64.
-static inline uint32_t Pick(uint64_t* state, uint32_t count)
-{
-    *state += 0x9E3779B97F4A7C15u;
-    uint64_t mixed = *state;
-    mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9u;
-    mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EBu;
-    return (uint32_t)((mixed ^ (mixed >> 31)) % count);
-}
-
-static inline Round RoundFrom(uint64_t seed, int most)
-{
-    uint64_t state = seed;
-    Round round = {.seed = seed, .way = (int)Pick(&state, 8)};
-    round.count = 3 + (int)Pick(&state, (uint32_t)most - 2);
-    // More of what changes how a window shows than of the rest.
-    static const StepKind kinds[] = {
-        stepMake, stepClose, stepShow,  stepShow,   stepShow, stepHide, stepHide,  stepHide,
-        stepMode, stepMode,  stepMode,  stepMode,   stepMode, stepMode, stepStyle, stepPlace,
-        stepSize, stepFocus, stepFocus, stepCursor, stepUser, stepUser};
-    static const int turns[] = {0, 0, 1, 2, ORDER_ALL, ORDER_ALL};
-    for (int i = 0; i < round.count; i++)
-    {
-        Step* step = &round.steps[i];
-        step->frames = Pick(&state, 2) != 0 ? (int)Pick(&state, 4) : 0;
-        step->turn = turns[Pick(&state, sizeof(turns) / sizeof(turns[0]))];
-        step->kind = i == 0 ? stepMake : kinds[Pick(&state, sizeof(kinds) / sizeof(kinds[0]))];
-        step->window = i == 0 ? 0 : (int)(Pick(&state, 3) == 0);
-        step->value = (int)Pick(&state, 12);
-        step->visible = Pick(&state, 3) != 0;
-    }
-    return round;
-}
-
-static inline mwinWindowStyle StyleOf(int value)
-{
-    mwinWindowStyle style = mwin_styleResizable;
-    style |= (value & 1) != 0 ? mwin_styleAlwaysOnTop : 0;
-    return style | ((value & 2) != 0 ? mwin_styleDecorated : 0);
-}
-
-static inline mwinCursorMode CursorOf(int value)
-{
-    static const mwinCursorMode modes[] = {mwin_cursorVisible, mwin_cursorCaptured,
-                                           mwin_cursorHidden, mwin_cursorConfined};
-    return modes[value % 4];
-}
-
-static inline void PrintStep(const Step* step)
-{
-    if (step->frames > 0)
-    {
-        (void)printf("    %d frame%s, in each the server does %s\n", step->frames,
-                     step->frames == 1 ? "" : "s",
-                     step->turn == 0           ? "nothing"
-                     : step->turn == ORDER_ALL ? "all"
-                                               : (step->turn == 1 ? "one thing" : "two things"));
-    }
-    (void)printf("  %c: ", 'A' + step->window);
-    switch (step->kind)
-    {
-    case stepMake:
-        (void)printf("make it %s%s\n", step->visible ? "" : "hidden ",
-                     s_modeNames[step->value % 4]);
-        break;
-    case stepClose:
-        (void)printf("destroy it\n");
-        break;
-    case stepShow:
-        (void)printf("show\n");
-        break;
-    case stepHide:
-        (void)printf("hide\n");
-        break;
-    case stepMode:
-        (void)printf("%s\n", s_modeNames[step->value % 4]);
-        break;
-    case stepStyle:
-        (void)printf("style%s%s\n", (step->value & 1) != 0 ? " above" : "",
-                     (step->value & 2) != 0 ? " decorated" : " undecorated");
-        break;
-    case stepPlace:
-        (void)printf("place %d\n", step->value % 3);
-        break;
-    case stepSize:
-        (void)printf("size %d\n", step->value % 3);
-        break;
-    case stepFocus:
-        (void)printf("focus\n");
-        break;
-    case stepUser:
-        (void)printf("the user has it %s\n", s_modeNames[step->value % 4]);
-        break;
-    default:
-        (void)printf("cursor mode %d\n", (int)CursorOf(step->value));
-        break;
-    }
 }
 
 static inline void Remember(Order* order, const Step* step, mwinRequestId id)
@@ -658,6 +519,7 @@ static inline void Begin(Order* order, const Round* round)
     order->quiet = 0;
     order->frameNs = 0;
     order->quietNs = OrderNow();
+    order->stepNs = order->quietNs;
     order->server->begin(order, round);
 }
 
@@ -695,29 +557,6 @@ static inline void TellRound(const Order* order, const Round* round)
     {
         PrintStep(&round->steps[i]);
     }
-}
-
-static inline Round Without(const Round* round, int cut)
-{
-    Round less = *round;
-    if (cut < round->count)
-    {
-        // The frames before it come before the next one then.
-        if (cut + 1 < round->count && less.steps[cut + 1].frames == 0)
-        {
-            less.steps[cut + 1].frames = less.steps[cut].frames;
-            less.steps[cut + 1].turn = less.steps[cut].turn;
-        }
-        less.count -= 1;
-        memmove(&less.steps[cut], &less.steps[cut + 1],
-                (size_t)(less.count - cut) * sizeof(less.steps[0]));
-    }
-    else
-    {
-        // Then without the frames before a step.
-        less.steps[cut - round->count].frames = 0;
-    }
-    return less;
 }
 
 // Ends a round, with what is wrong or null: its windows go, and once nothing
@@ -772,7 +611,8 @@ static inline void NextRound(Order* order)
     {
         order->cut -= 1;
         int step = order->cut - order->failing.count;
-        if (step < 0 || order->failing.steps[step].frames > 0)
+        if (step < 0 || order->failing.steps[step].frames > 0 ||
+            order->failing.steps[step].pauseMs > 0)
         {
             Round less = Without(&order->failing, order->cut);
             Begin(order, &less);
@@ -789,7 +629,7 @@ static inline void NextRound(Order* order)
     order->over = late || order->done >= order->rounds || order->failed >= order->failures;
     if (!order->over)
     {
-        Round next = RoundFrom(order->seed + (uint64_t)order->done, order->most);
+        Round next = RoundFrom(order->seed + (uint64_t)order->done, order->most, order->pauses);
         Begin(order, &next);
     }
 }
@@ -856,7 +696,7 @@ static inline mwinResult OrderInit(mwinContext* context, void* user)
 {
     (void)context;
     Order* order = user;
-    Round first = RoundFrom(order->seed, order->most);
+    Round first = RoundFrom(order->seed, order->most, order->pauses);
     Begin(order, &first);
     return mwin_success;
 }
@@ -906,7 +746,9 @@ static inline mwinFrameResult OrderFrame(mwinContext* context, void* user)
     while (order->phase == orderSteps && !order->over)
     {
         const Step* step = &order->round.steps[order->at];
-        if (order->at < order->round.count && order->waited < step->frames)
+        if (order->at < order->round.count &&
+            (order->waited < step->frames ||
+             now - order->stepNs < (uint64_t)step->pauseMs * 1000000u))
         {
             (void)order->server->serve(order, step->turn);
             for (int i = 0; i < ORDER_WINDOWS && step->turn == ORDER_ALL; i++)
@@ -930,6 +772,7 @@ static inline mwinFrameResult OrderFrame(mwinContext* context, void* user)
         Perform(order, context, step);
         order->at += 1;
         order->waited = 0;
+        order->stepNs = now;
     }
     struct timespec pause = {0, 50000};
     // hygiene: yields between frames; a round ends on a report, within its deadline
@@ -964,6 +807,10 @@ static inline bool RunOrder(Order* order, int argc, char** argv)
         else if (strncmp(argv[i], "steps=", 6) == 0 && number >= 3 && number <= ORDER_STEPS)
         {
             order->most = (int)number;
+        }
+        else if (strncmp(argv[i], "pauses=", 7) == 0)
+        {
+            order->pauses = (int)number;
         }
         else if (strncmp(argv[i], "say=", 4) == 0)
         {

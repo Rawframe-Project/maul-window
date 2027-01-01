@@ -166,14 +166,19 @@ static bool GiveMode(Order* order, mwinContext* context, int index, mwinWindowMo
     return true;
 }
 
-// This window manager does all it is asked.
+// This window manager does all it is asked, but a pause may make it later
+// than one is given: then a request may be denied, and is carried out yet.
 static bool Allows(Order* order, mwinContext* context, const Asked* asked, mwinOutcome outcome)
 {
-    (void)order;
     (void)context;
     (void)asked;
-    (void)outcome;
-    return false;
+    bool late = false;
+    for (int i = 0; i < order->round.count; i++)
+    {
+        const Step* step = &order->round.steps[i];
+        late = late || (step->pauseMs > 400 && step->turn != ORDER_ALL);
+    }
+    return late && outcome == mwin_outcomeDenied;
 }
 
 int main(int argc, char** argv)

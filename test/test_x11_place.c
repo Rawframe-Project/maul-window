@@ -27,10 +27,11 @@
 // Where another program puts it.
 #define MOVED_X 500.0f
 #define MOVED_Y 400.0f
-// How long a window has to stay as it is to be, and longer than a size that
-// fills the screen takes to count as the window's own.
+// How long a window has to stay as it is to be, and longer than a window
+// manager is given, or a size that fills the screen to count as the window's
+// own.
 #define STAYS_NS 200000000ull
-#define OWN_NS   700000000ull
+#define LONG_NS  700000000ull
 
 typedef enum Step
 {
@@ -47,8 +48,12 @@ typedef enum Step
     stepMovedByOther,
     stepShownMoved,
     stepPlacedBack,
-    // With the test's own window manager only: another may have its own way
-    // with a window as large as the screen.
+    // With the test's own window manager only: another is not late when told,
+    // and may have its own way with a window as large as the screen.
+    stepHiddenLate,
+    stepShownAfterLate,
+    stepHiddenFilledLate,
+    stepShownAfterFilledLate,
     stepSizedByOther,
     stepHiddenLarge,
     stepShownLarge,
@@ -68,6 +73,10 @@ static const char* const s_steps[] = {"made",
                                       "moved by another program while it is hidden",
                                       "shown where the other program put it",
                                       "placed back",
+                                      "hidden, and let go of late",
+                                      "shown where it was before that",
+                                      "hidden as the user makes it fullscreen, and let go of late",
+                                      "shown where it was before that and the user",
                                       "made as large as the screen by another program",
                                       "hidden as large as the screen",
                                       "shown as large as it was"};
@@ -97,7 +106,8 @@ static mwinResult Create(mwinContext* context, Program* program)
 static bool IsHiddenStep(Step step)
 {
     return step == stepHidden || step == stepHiddenLeaving || step == stepHiddenFilled ||
-           step == stepHiddenAgain || step == stepHiddenLarge;
+           step == stepHiddenLate || step == stepHiddenFilledLate || step == stepHiddenAgain ||
+           step == stepHiddenLarge;
 }
 
 // Whether the window is where its content was asked to be, in its size, by
@@ -191,6 +201,7 @@ static bool Ask(mwinContext* context, Program* program, Step next)
                    mwin_success &&
                mwinWindow_RequestVisible(context, window, false, nullptr) == mwin_success;
     case stepHiddenFilled:
+    case stepHiddenFilledLate:
         FillByUser(&program->manager, Handle(context, window));
         return mwinWindow_RequestVisible(context, window, false, nullptr) == mwin_success;
     case stepSizedByOther:
@@ -235,7 +246,9 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     while (mwinContext_NextEvent(context, &event) == mwin_success)
     {
     }
-    if (!program->manager.runs)
+    bool idle = (program->step == stepHiddenLate || program->step == stepHiddenFilledLate) &&
+                NowNs() - program->stepNs < LONG_NS;
+    if (!program->manager.runs && !idle)
     {
         (void)Manage(&program->manager);
     }
@@ -247,7 +260,9 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     uint64_t now = NowNs();
     bool right = state.created && IsRight(context, program, &state);
     program->rightNs = !right ? 0 : program->rightNs == 0 ? now : program->rightNs;
-    uint64_t stays = program->step == stepSizedByOther ? OWN_NS : STAYS_NS;
+    // Hidden for long, it is still to come back as it was.
+    bool lasts = program->step == stepSizedByOther || program->step == stepHiddenFilled;
+    uint64_t stays = lasts ? LONG_NS : STAYS_NS;
     bool done = right && now - program->rightNs >= stays;
     bool late = now - program->stepNs > STEP_NS;
     if (!done && !late)

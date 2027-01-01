@@ -403,7 +403,7 @@ int mwinX11RequestVisible(mwinX11Platform* platform, mwinX11Window* window, uint
 }
 
 // Whether the window is as large as its monitor and has not been so for long:
-// it may have a mode nobody has heard of, and that is not its own size.
+// it may have a mode nobody has heard of yet, and that is not its own size.
 MWIN_NODISCARD static bool FillsMonitor(const mwinX11Platform* platform,
                                         const mwinX11Window* window)
 {
@@ -465,10 +465,20 @@ bool mwinX11FindPlace(const mwinX11Platform* platform, const mwinX11Window* wind
     return true;
 }
 
-// Whether a hidden window is to have its own place again as it shows:
-// metacity lets go of one at its frame's corner. Not one that another program
-// moved, which is neither where the window manager let go of it nor where it
-// was asked to be last.
+// Notes how a hidden window is as the window manager lets go of it: by a mode
+// the user gave it that nobody heard of, or at its frame's corner, where
+// metacity leaves one.
+static void NoteLeft(const mwinX11Platform* platform, mwinX11Window* window)
+{
+    window->left = mwinX11FindPlace(platform, window, window->leftPlace);
+    window->leftSize[0] = window->width;
+    window->leftSize[1] = window->height;
+    window->heldStill = false;
+}
+
+// Whether a hidden window is to have its own place again as it shows. Not one
+// that another program moved, which is neither where the window manager let
+// go of it nor where it was asked to be last.
 MWIN_NODISCARD static bool TakesOwnPlace(const mwinX11Platform* platform,
                                          const mwinX11Window* window)
 {
@@ -478,17 +488,27 @@ MWIN_NODISCARD static bool TakesOwnPlace(const mwinX11Platform* platform,
     {
         return false;
     }
-    bool left = now[0] == window->leftPlace[0] && now[1] == window->leftPlace[1];
+    bool left = window->left && now[0] == window->leftPlace[0] && now[1] == window->leftPlace[1];
     bool asked =
         now[0] == (int32_t)window->askedPlace[0] && now[1] == (int32_t)window->askedPlace[1];
     if (window->hiddenMode == mwin_modeWindowed || window->hiddenMode == mwin_modeMinimized)
     {
         // Fullscreen may be for the monitor it was placed on since.
-        return left || asked;
+        return left || asked || window->heldStill;
     }
     // One that is to fill a monitor fills the one it is on: where it was
     // placed for that, or where it was hidden in such a mode.
-    return left && !window->restoresSize;
+    return left && !window->hiddenInMode;
+}
+
+// Whether a hidden window is to have its own size again as it shows, by the
+// same rule.
+MWIN_NODISCARD static bool TakesOwnSize(const mwinX11Platform* platform,
+                                        const mwinX11Window* window)
+{
+    bool left = window->left && window->width == window->leftSize[0] &&
+                window->height == window->leftSize[1];
+    return !IsPopup(platform, window->slot) && (left || window->heldStill);
 }
 
 static void Map(mwinX11Platform* platform, mwinX11Window* window)
@@ -498,20 +518,17 @@ static void Map(mwinX11Platform* platform, mwinX11Window* window)
         mwinX11SetStates(platform, window);
         window->managed = platform->windowManager;
     }
-    bool restores = window->restoresSize || window->filled || FillsMonitor(platform, window);
     if (TakesOwnPlace(platform, window))
     {
         platform->api.configureWindow(platform->connection, window->window,
                                       XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, window->ownPlace);
     }
-    if (restores)
+    if (TakesOwnSize(platform, window))
     {
         // One as large as the screen is maximized by some window managers.
         const uint32_t size[2] = {window->ownWidth, window->ownHeight};
         platform->api.configureWindow(platform->connection, window->window,
                                       XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, size);
-        window->restoresSize = false;
-        window->filled = false;
     }
     window->withdrawn = false;
     window->unsettled = true;
@@ -741,10 +758,14 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
             window->askedMode >= 0 ? (mwinWindowMode)window->askedMode : core->state.mode;
     }
     // A mode in flight may size it still.
-    window->restoresSize =
+    window->hiddenInMode =
         window->unsettled || window->askedMode >= 0 || core->state.mode != mwin_modeWindowed;
-    window->filled = false;
     window->withdrawn = true;
+    window->heldStill = window->managed;
+    if (!window->managed)
+    {
+        NoteLeft(platform, window);
+    }
     window->askedMode = -1;
     window->leaving = false;
     int32_t request = window->modeRequest;
@@ -771,10 +792,7 @@ void mwinX11OnState(mwinX11Platform* platform, uint32_t slot)
     if (window->withdrawn || window->unsettled)
     {
         // The program's own writing, or a window manager at work on it as it
-        // takes the window or lets go. One that has yet to let go may say
-        // that the user gave the window a mode meanwhile, and so its size.
-        window->filled = window->filled || (window->withdrawn && window->managed &&
-                                            ReadMode(platform, window, true) != mwin_modeWindowed);
+        // takes the window or lets go.
         return;
     }
     KeepMode(platform, window, ReadMode(platform, window, false));
@@ -807,8 +825,6 @@ static void EndWait(mwinX11Platform* platform, mwinX11Window* window, bool late)
     else if (!Waits(window, mwin_x11AskHide))
     {
         window->managed = false;
-        // Asked of the X server, which has no event for every move of it.
-        (void)mwinX11FindPlace(platform, window, window->leftPlace);
     }
     window->unsettled = false;
     window->mapping = false;
@@ -880,6 +896,11 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot)
     window->iconic = state == stateIconic;
     if (state == stateWithdrawn)
     {
+        if (window->withdrawn && !Waits(window, mwin_x11AskHide))
+        {
+            // Late or not.
+            NoteLeft(platform, window);
+        }
         if (window->withdrawn && window->managed && !window->unsettled)
         {
             EndWait(platform, window, false);

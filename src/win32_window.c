@@ -100,6 +100,7 @@ static void PostMode(mwinWin32Window* window, mwinWindowMode mode)
 static void PostMonitor(mwinWin32Window* window)
 {
     HMONITOR handle = MonitorFromWindow(window->hwnd, MONITOR_DEFAULTTONEAREST);
+    window->fullscreenMonitor = handle;
     int32_t monitor = mwinWin32MonitorOf(window->platform, handle);
     if (monitor < 0 || monitor == window->monitor)
     {
@@ -109,6 +110,8 @@ static void PostMonitor(mwinWin32Window* window)
     mwinEvent event = {.kind = mwin_eventDisplayChanged};
     event.data.monitor = mwinMonitorIdOf(window->platform->context, (uint32_t)monitor);
     Post(window, event);
+    // Windows moves a window whose monitor is gone, and leaves it its size.
+    mwinWin32CoverMonitor(window);
 }
 
 static const mwinWindow* CoreOf(const mwinWin32Window* window)
@@ -388,6 +391,11 @@ MWIN_NODISCARD static bool HandleWindowMessage(mwinWin32Window* window, UINT mes
         return true;
     case WM_SIZE:
         OnSize(window, wParam, lParam);
+        if (wParam == SIZE_RESTORED)
+        {
+            // The monitor may have changed while it was minimized.
+            mwinWin32CoverMonitor(window);
+        }
         mwinWin32ClipCursor(window, GetFocus() == window->hwnd);
         return true;
     case WM_MOVE:
@@ -512,6 +520,7 @@ LRESULT CALLBACK mwinWin32WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPA
     if (message == WM_DISPLAYCHANGE)
     {
         mwinWin32RefreshMonitors(window->platform);
+        mwinWin32CoverMonitor(window);
     }
     if (mwinWin32IsSystemChange(message, wParam))
     {

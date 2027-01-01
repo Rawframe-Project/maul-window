@@ -18,7 +18,7 @@ A server that is not installed is a platform missing. CMake looks for `Xvfb` and
 
 ## Windows
 
-The Windows tests run on the runner's interactive desktop, driving it through `SendInput`, touch injection and a synthetic pen, and some change the user's settings for a moment and put them back. They run one at a time: any test's window can take the foreground another test's input needs. They also run under Wine for a MinGW build, which injects neither touch nor pen; those tests skip there. Run them with `cmake --preset windows-clang-cl`, `cmake --build --preset windows-clang-cl` and `ctest --preset windows-clang-cl` on a desktop session. CI builds with the `windows-ninja` preset, which takes the `clang-cl` and the Ninja on `PATH`.
+The Windows tests run on the runner's interactive desktop, driving it through `SendInput`, touch injection and a synthetic pen, and some change the user's settings for a moment and put them back. The one that changes the display's resolution (`win32_resolution`) does so on GitHub's machines alone, where `GITHUB_ACTIONS` is set, and is skipped anywhere else; the build job fails a test that is skipped. They run one at a time: any test's window can take the foreground another test's input needs. They also run under Wine for a MinGW build, which injects neither touch nor pen; those tests skip there. Run them with `cmake --preset windows-clang-cl`, `cmake --build --preset windows-clang-cl` and `ctest --preset windows-clang-cl` on a desktop session. CI builds with the `windows-ninja` preset, which takes the `clang-cl` and the Ninja on `PATH`.
 
 ## macOS and iOS
 

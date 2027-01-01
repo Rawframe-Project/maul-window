@@ -1,0 +1,63 @@
+name: probe
+on:
+  push:
+    branches: [probe-order]
+permissions: {}
+jobs:
+  which:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+      options: --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - shell: bash {0}
+        run: |
+          p=linux-clang-20-asan
+          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
+          build() { cmake --preset $p >/dev/null; cmake --build --preset $p --target test_x11_order 2>&1 | grep -E "error|FAILED"; cp out/$p/test_x11_order $1.bin; git diff --stat HEAD -- src | tail -1; echo "built $1"; }
+          back() { git checkout -q HEAD -- src include; }
+          build main
+          git checkout -q v0.19.2 -- src include; build v0192; back
+          
+          git show 9bb55007239659e8b653dcc7df87536a10fe3da4 -- src | git apply -R || echo "NO REVERT 768"; build no768; back
+          git show 839d6f1beba9537f1a0093ec7a5ec95e282f8442 -- src | git apply -R || echo "NO REVERT 766"; build no766; back
+          md5sum *.bin
+          one() { ./$1.bin seed=1869001571 rounds=1 > r-$1-$2.txt 2>&1 && echo "$1 right" || echo "$1 WRONG"; }
+          export -f one
+          for r in 1 2 3 4; do for v in main v0192 no768 no766; do echo "== load $r"; seq 1 200 | sed "s/^/$r./" | xargs -P $((r*4)) -I{} bash -c "one $v {}" | sort | uniq -c; done; done
+          echo "== what a wrong one says"; grep -lE "WRONG" r-*.txt | head -4 | while read f; do echo "-- $f"; cut -c1-500 $f; done
+          grep -hE "WRONG" r-*.txt | cut -d: -f3 | sort | uniq -c
+          echo "== end"
+  rate:
+    strategy: { fail-fast: false, matrix: { k: [0, 1, 2] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+      options: --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - shell: bash {0}
+        run: |
+          p=linux-clang-20-asan
+          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
+          build() { cmake --preset $p >/dev/null; cmake --build --preset $p --target test_x11_order 2>&1 | grep -E "error|FAILED"; cp out/$p/test_x11_order $1.bin; git diff --stat HEAD -- src | tail -1; echo "built $1"; }
+          back() { git checkout -q HEAD -- src include; }
+          build main
+          git checkout -q v0.19.2 -- src include; build v0192; back
+          
+          S=$((1869000000+${{ matrix.k }}*100000000))
+          for v in main v0192; do timeout 1500 ./$v.bin seed=$S rounds=100000000 seconds=1200 failures=1000 > $v.txt 2>&1 & done; wait
+          for v in main v0192; do echo "RATE $v $(tail -qn 2 $v.txt | grep "rounds from")"; grep -E "^WRONG" $v.txt | cut -c1-200 | head -20 | sed "s/^/$v /"; done
+          echo "== rounds that went wrong"; for v in main v0192; do echo "-- $v"; grep -vE "^[0-9]+ rounds" $v.txt | cut -c1-420 | head -70; done
+          echo "== end"

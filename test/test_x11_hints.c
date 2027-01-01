@@ -41,11 +41,13 @@ enum
     hintMinimumHeight = 6,
     hintMaximumWidth = 7,
     hintMaximumHeight = 8,
+    hintGravity = 17,
     hintFields = 18,
 };
 
 #define HINT_MINIMUM 16u
 #define HINT_MAXIMUM 32u
+#define HINT_GRAVITY 0x200u
 #define HINT_ASPECT  128u
 
 enum
@@ -158,10 +160,16 @@ static int Values(const Program* program, xcb_window_t window, xcb_atom_t proper
     return found;
 }
 
+// The size hints, whose places are the content's (static gravity) in every
+// window; the flag that says so is left out of what is read.
 static bool Hints(const Program* program, xcb_window_t window, uint32_t hints[hintFields])
 {
-    return Values(program, window, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, hints,
-                  hintFields) == hintFields;
+    bool read = Values(program, window, XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, hints,
+                       hintFields) == hintFields;
+    bool isStatic =
+        (hints[hintFlags] & HINT_GRAVITY) != 0 && hints[hintGravity] == XCB_GRAVITY_STATIC;
+    hints[hintFlags] &= ~HINT_GRAVITY;
+    return read && isStatic;
 }
 
 static bool Above(const Program* program, xcb_window_t window)

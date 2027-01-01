@@ -38,6 +38,10 @@
 #define SCREEN_HEIGHT 800
 // Where the test's own window manager puts a window without a place, x and y.
 #define OWN_PLACE 20
+// How far its frames hold a window's content from their corner. It draws
+// none: it only places a window as if it had one.
+#define FRAME_LEFT 4
+#define FRAME_TOP  24
 
 enum
 {
@@ -102,6 +106,10 @@ typedef struct Manager
     // so, and the one it is to map.
     bool mapsLater;
     xcb_window_t back;
+    // It takes a window out of its frame only once it said that it let go, in
+    // a turn of its own, and the one it has yet to.
+    bool movesLast;
+    xcb_window_t leaving;
     Before kept[MANAGER_KEPT];
     int keptNext;
 } Manager;
@@ -300,6 +308,51 @@ static inline void BringBack(Manager* manager, xcb_window_t window)
     }
 }
 
+// Whether a place asked for is the content's: otherwise it is the corner of
+// the frame (ICCCM 4.1.2.3, the window's gravity).
+static inline bool IsStatic(const Manager* manager, xcb_window_t window)
+{
+    uint32_t normal[18] = {0};
+    (void)Values(manager, window, XCB_ATOM_WM_NORMAL_HINTS, normal, 18);
+    return (normal[0] & (1u << 9)) != 0 && normal[17] == XCB_GRAVITY_STATIC;
+}
+
+// Moves a window by its frame: into it as it is taken, unless its place is
+// the content's, and out of it as it is let go of, which metacity does to
+// every window.
+static inline void MoveByFrame(const Manager* manager, xcb_window_t window, int32_t times)
+{
+    xcb_get_geometry_reply_t* now = xcb_get_geometry_reply(
+        manager->connection, xcb_get_geometry(manager->connection, window), nullptr);
+    if (now != nullptr && (times < 0 || !IsStatic(manager, window)))
+    {
+        const uint32_t place[2] = {(uint32_t)(now->x + times * FRAME_LEFT),
+                                   (uint32_t)(now->y + times * FRAME_TOP)};
+        xcb_configure_window(manager->connection, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y,
+                             place);
+    }
+    free(now);
+}
+
+// Takes the window that is leaving out of its frame as Mutter does, which
+// moves it, and of which the X server tells the program.
+static inline void LeaveFrame(Manager* manager)
+{
+    xcb_get_geometry_reply_t* now =
+        manager->leaving == 0
+            ? nullptr
+            : xcb_get_geometry_reply(manager->connection,
+                                     xcb_get_geometry(manager->connection, manager->leaving),
+                                     nullptr);
+    if (now != nullptr)
+    {
+        xcb_reparent_window(manager->connection, manager->leaving, manager->root,
+                            (int16_t)(now->x - FRAME_LEFT), (int16_t)(now->y - FRAME_TOP));
+    }
+    free(now);
+    manager->leaving = 0;
+}
+
 static inline void OnMapRequest(Manager* manager, xcb_window_t window)
 {
     if (StateOf(manager, window) != stateWithdrawn)
@@ -323,6 +376,10 @@ static inline void OnMapRequest(Manager* manager, xcb_window_t window)
         xcb_configure_window(manager->connection, window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y,
                              place);
     }
+    else
+    {
+        MoveByFrame(manager, window, 1);
+    }
     // Taken now and mapped later, as metacity does: meanwhile its states are
     // not those it asked for, and it is not heard.
     MapTaken(manager);
@@ -342,7 +399,10 @@ static inline void OnConfigureRequest(Manager* manager, const xcb_configure_requ
     {
         return;
     }
-    const uint32_t all[4] = {(uint32_t)(int32_t)asked->x, (uint32_t)(int32_t)asked->y, asked->width,
+    bool frame =
+        StateOf(manager, asked->window) != stateWithdrawn && !IsStatic(manager, asked->window);
+    const uint32_t all[4] = {(uint32_t)(asked->x + (frame ? FRAME_LEFT : 0)),
+                             (uint32_t)(asked->y + (frame ? FRAME_TOP : 0)), asked->width,
                              asked->height};
     static const uint16_t fields[4] = {XCB_CONFIG_WINDOW_X, XCB_CONFIG_WINDOW_Y,
                                        XCB_CONFIG_WINDOW_WIDTH, XCB_CONFIG_WINDOW_HEIGHT};
@@ -416,7 +476,8 @@ static inline int ManageSome(Manager* manager, int most)
     {
         return 0;
     }
-    int count = (manager->taken != 0) + (manager->back != 0);
+    int count = (manager->taken != 0) + (manager->back != 0) + (manager->leaving != 0);
+    LeaveFrame(manager);
     MapTaken(manager);
     MapBack(manager);
     xcb_generic_event_t* got = nullptr;
@@ -450,11 +511,20 @@ static inline int ManageSome(Manager* manager, int most)
                 // It may have mapped it again before it heard.
                 KeptOf(manager, unmap->window)->unmaps += Mapped(manager, unmap->window);
                 xcb_unmap_window(manager->connection, unmap->window);
+                if (!manager->movesLast)
+                {
+                    MoveByFrame(manager, unmap->window, -1);
+                }
                 manager->taken = manager->taken == unmap->window ? 0 : manager->taken;
                 manager->focused = manager->focused == unmap->window ? 0 : manager->focused;
                 xcb_delete_property(manager->connection, unmap->window,
                                     manager->atoms[atomNetState]);
                 xcb_delete_property(manager->connection, unmap->window, manager->atoms[atomState]);
+                if (manager->movesLast)
+                {
+                    LeaveFrame(manager);
+                    manager->leaving = unmap->window;
+                }
             }
             break;
         default:

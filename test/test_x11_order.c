@@ -15,8 +15,10 @@ static void BeginRound(Order* order, const Round* round)
     Manager* manager = order->user;
     manager->mapsFirst = (round->way & 1) != 0;
     manager->mapsLater = (round->way & 2) != 0;
+    manager->movesLast = (round->way & 4) != 0;
     // Nothing of the round before is left.
     manager->focused = 0;
+    manager->leaving = 0;
     memset(manager->kept, 0, sizeof(manager->kept));
     manager->keptNext = 0;
 }
@@ -31,17 +33,27 @@ static int Serve(Order* order, int most)
     return did;
 }
 
-static const char* WrongPlace(Manager* manager, const Wanted* wanted, xcb_window_t window,
-                              const mwinWindowState* state)
+// Whether the window manager does nothing for longer than one is given, half
+// a second: then what is asked may be denied, or lost on it. What holds is
+// that state and window manager agree, and that none fills the screen.
+static bool IsLate(const Round* round)
 {
-    // One filled as it was being hidden comes back as large, which nobody
-    // told the program of.
-    if (!wanted->filled && state->mode == mwin_modeWindowed &&
-        state->size.width >= (float)SCREEN_WIDTH)
+    bool late = false;
+    for (int i = 0; i < round->count; i++)
+    {
+        late = late || (round->steps[i].pauseMs > 400 && round->steps[i].turn != ORDER_ALL);
+    }
+    return late;
+}
+
+static const char* WrongPlace(Manager* manager, const Wanted* wanted, xcb_window_t window,
+                              const mwinWindowState* state, bool late)
+{
+    if (state->mode == mwin_modeWindowed && state->size.width >= (float)SCREEN_WIDTH)
     {
         return "a windowed window fills the screen";
     }
-    if (!wanted->plain)
+    if (late || !wanted->plain)
     {
         // What a window manager makes of a place or size asked for in
         // another mode is its own to say.
@@ -70,6 +82,7 @@ static const char* Wrong(Order* order, mwinContext* context, int index)
 {
     Manager* manager = order->user;
     const Wanted* wanted = &order->wanted[index];
+    bool late = IsLate(&order->round);
     mwinWindowState state = {0};
     if (mwinWindow_GetState(context, order->windows[index], &state) != mwin_success ||
         !state.created)
@@ -81,7 +94,7 @@ static const char* Wrong(Order* order, mwinContext* context, int index)
     {
         return "its state has not the style asked for last";
     }
-    if (!wanted->anyMode && state.mode != wanted->mode)
+    if (!late && !wanted->anyMode && state.mode != wanted->mode)
     {
         return "its state has not the mode asked for last";
     }
@@ -103,15 +116,15 @@ static const char* Wrong(Order* order, mwinContext* context, int index)
     {
         return "it is not mapped as its mode wants";
     }
-    if (Has(manager, window, atomAbove) != ((wanted->style & mwin_styleAlwaysOnTop) != 0))
+    if (!late && Has(manager, window, atomAbove) != ((wanted->style & mwin_styleAlwaysOnTop) != 0))
     {
         return "it is not above as asked last";
     }
-    if (wanted->focused && manager->focused != window)
+    if (!late && wanted->focused && manager->focused != window)
     {
         return "it was given no keyboard";
     }
-    return WrongPlace(manager, wanted, window, &state);
+    return WrongPlace(manager, wanted, window, &state, late);
 }
 
 static void Tell(Order* order, mwinContext* context, int index)
@@ -169,14 +182,13 @@ static bool GiveMode(Order* order, mwinContext* context, int index, mwinWindowMo
     return true;
 }
 
-// This window manager does all it is asked.
+// This window manager does all it is asked, but may be later than one is
+// given: then a request may be denied, and is carried out yet.
 static bool Allows(Order* order, mwinContext* context, const Asked* asked, mwinOutcome outcome)
 {
-    (void)order;
     (void)context;
     (void)asked;
-    (void)outcome;
-    return false;
+    return IsLate(&order->round) && outcome == mwin_outcomeDenied;
 }
 
 int main(int argc, char** argv)

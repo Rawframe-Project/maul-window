@@ -137,6 +137,9 @@ typedef struct mwinWaylandWindow
     // It was asked for with a mode request in flight. A compositor that granted
     // that mode by then keeps the size from before it for the windowed window.
     bool sizeCrossesMode;
+    // The window filled the screen before the compositor knew the size, which
+    // then has the one before for when it is windowed again.
+    bool sizeMissed;
     uint32_t scale120;
     int32_t bufferScale;
     // The first configure made the window (mwin_eventWindowCreated).

@@ -58,6 +58,9 @@ typedef struct Round
     Step steps[ORDER_STEPS];
 } Round;
 
+// The sizes that a window is asked for.
+#define ORDER_SIZES 4
+
 static const char* const s_modeNames[] = {"windowed", "fullscreen", "minimized", "maximized"};
 
 // splitmix64.
@@ -68,6 +71,29 @@ static inline uint32_t Pick(uint64_t* state, uint32_t count)
     mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9u;
     mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EBu;
     return (uint32_t)((mixed ^ (mixed >> 31)) % count);
+}
+
+// Has every other size asked for followed by the one that the window had before:
+// of a former size a late answer looks like one to what was asked last.
+static inline void GoBack(Round* round, uint64_t* state)
+{
+    int had[2] = {ORDER_SIZES - 1, ORDER_SIZES - 1};
+    for (int i = 1; i < round->count; i++)
+    {
+        Step* step = &round->steps[i];
+        if (step->kind != stepSize)
+        {
+            continue;
+        }
+        int before = had[step->window];
+        had[step->window] = step->value % ORDER_SIZES;
+        if (i + 1 < round->count && Pick(state, 2) != 0)
+        {
+            round->steps[i + 1].kind = stepSize;
+            round->steps[i + 1].window = step->window;
+            round->steps[i + 1].value = before;
+        }
+    }
 }
 
 // A seed's round; of its steps so many in a hundred wait for up to two
@@ -98,8 +124,8 @@ static inline Round RoundFrom(uint64_t seed, int most, int pauses)
         bool waits = Pick(&state, 100) < (uint32_t)pauses;
         round.steps[i].pauseMs = waits ? 1 + (int)Pick(&state, 2000) : 0;
     }
-    // Last, so that a seed's steps stay what they were.
     round.way += 8 * (int)Pick(&state, 2);
+    GoBack(&round, &state);
     return round;
 }
 
@@ -154,7 +180,7 @@ static inline void PrintStep(const Step* step)
         (void)printf("place %d\n", step->value % 3);
         break;
     case stepSize:
-        (void)printf("size %d\n", step->value % 3);
+        (void)printf("size %d\n", step->value % ORDER_SIZES);
         break;
     case stepFocus:
         (void)printf("focus\n");

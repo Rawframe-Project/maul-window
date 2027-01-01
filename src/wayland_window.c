@@ -394,6 +394,10 @@ static void OnSurfaceConfigure(void* data, struct xdg_surface* surface, uint32_t
         size = (mwinSize){(float)window->proposedWidth, (float)height};
         size = windowed ? mwinWaylandNamedSize(window, size) : size;
     }
+    if (!windowed)
+    {
+        mwinWaylandMissSize(window);
+    }
     bool resized = size.width != window->size.width || size.height != window->size.height;
     window->size = size;
     if (windowed && !fits && resized && window->configured)

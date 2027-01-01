@@ -170,8 +170,10 @@ struct Order
 };
 
 static const mwinPosition s_places[] = {{300.0f, 300.0f}, {120.0f, 90.0f}, {500.0f, 40.0f}};
-static const mwinSize s_sizes[] = {{400.0f, 260.0f}, {250.0f, 310.0f}, {611.0f, 207.0f}};
 static const mwinSize s_madeSize = {320.0f, 200.0f};
+// The last is the one that a window was made with.
+static const mwinSize s_sizes[ORDER_SIZES] = {
+    {400.0f, 260.0f}, {250.0f, 310.0f}, {611.0f, 207.0f}, {320.0f, 200.0f}};
 
 static inline uint64_t OrderNow(void)
 {
@@ -354,7 +356,7 @@ static inline void Perform(Order* order, mwinContext* context, const Step* step)
         asked = mwinWindow_RequestPosition(context, id, s_places[step->value % 3], &request);
         break;
     case stepSize:
-        asked = mwinWindow_RequestSize(context, id, s_sizes[step->value % 3], &request);
+        asked = mwinWindow_RequestSize(context, id, s_sizes[step->value % ORDER_SIZES], &request);
         break;
     case stepFocus:
         asked = mwinWindow_RequestFocus(context, id, &request);
@@ -465,7 +467,7 @@ static inline void Answer(Order* order, mwinContext* context, const mwinCompleti
     }
     if (outcome == mwin_outcomeDone && !asked->gone && asked->kind == stepSize)
     {
-        wanted->size = asked->value % 3;
+        wanted->size = asked->value % ORDER_SIZES;
     }
     if (outcome == mwin_outcomeDone && !asked->gone && !again && asked->kind == stepHide)
     {

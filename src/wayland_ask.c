@@ -99,6 +99,7 @@ static void OnSizeShown(void* data, struct wl_callback* callback, uint32_t time)
 void mwinWaylandAskSize(mwinWaylandWindow* window)
 {
     window->sizeDoubted = true;
+    window->sizeMissed = false;
     window->sizeCrossesMode = window->sizeCrossesMode || window->modeRequest >= 0;
     // One of each is under way at a time, as the program may ask each frame.
     if (window->sizeRead != nullptr)
@@ -119,31 +120,50 @@ void mwinWaylandAskSize(mwinWaylandWindow* window)
     }
 }
 
-// Whether the compositor may have sent the proposal without knowing the size
-// asked for last: before it had read the request, or before the renderer's
-// next picture, from which the size counts, or as it was still at a mode that
-// was asked for before the size. Until then it repeats the size before with
-// whatever it tells, and nothing says which request it answers.
-MWIN_NODISCARD static bool IsStale(const mwinWaylandWindow* window)
+// Whether the size that the compositor has for the window may be that from
+// before a mode, which it was given before it knew the one asked for last.
+MWIN_NODISCARD static bool IsFromBeforeMode(const mwinWaylandWindow* window)
+{
+    return window->sizeMissed || (window->sizeCrossesMode && window->modeRequest >= 0);
+}
+
+// Whether the compositor may have sent what it proposes without knowing the
+// size asked for last: before it had read the request, or before the renderer's
+// next picture, from which the size counts, or as it still has the one from
+// before a mode. Until then it repeats the size before with whatever it tells,
+// and nothing says which request it answers.
+MWIN_NODISCARD static bool IsUnknown(const mwinWaylandWindow* window)
 {
     bool unread = window->sizeRead != nullptr;
     bool unshown = window->sizeShown != nullptr && mwinMonotonicNow() < window->sizeUntilNs;
-    bool crosses = window->sizeCrossesMode && window->modeRequest >= 0;
-    return window->sizeDoubted && !window->proposedSized && (unread || unshown || crosses);
+    return window->sizeDoubted && (unread || unshown || IsFromBeforeMode(window));
+}
+
+void mwinWaylandMissSize(mwinWaylandWindow* window)
+{
+    window->sizeMissed = IsUnknown(window);
 }
 
 mwinSize mwinWaylandNamedSize(mwinWaylandWindow* window, mwinSize named)
 {
     bool same = named.width == roundf(window->ownSize.width) &&
                 named.height == roundf(window->ownSize.height);
-    bool stale = !same && IsStale(window);
-    if (stale)
+    if (window->proposedSized || (!same && !IsUnknown(window)))
     {
+        window->sizeDoubted = false;
+        window->sizeMissed = false;
+        // The compositor knows whole units only.
+        window->ownSize = same ? window->ownSize : named;
         return window->ownSize;
     }
-    window->sizeDoubted = false;
-    // The compositor knows whole units only.
-    window->ownSize = same ? window->ownSize : named;
+    // Its own size says nothing of whether the compositor knows it: it may be
+    // one that the window had before too.
+    if (!same && IsFromBeforeMode(window))
+    {
+        // It learns the size from the next picture, and not from one before.
+        mwinWaylandAskSize(window);
+    }
+    window->sizeMissed = false;
     return window->ownSize;
 }
 

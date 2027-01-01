@@ -31,6 +31,10 @@ void mwinWaylandAskSize(mwinWaylandWindow* window);
 // named, which is the compositor's decision and the window's own from then.
 MWIN_NODISCARD mwinSize mwinWaylandNamedSize(mwinWaylandWindow* window, mwinSize named);
 
+// Takes note of a configure that fills the screen: a size that the compositor
+// may not know by then is not the one it gives the window back.
+void mwinWaylandMissSize(mwinWaylandWindow* window);
+
 // Waits for nothing of a size any more.
 void mwinWaylandForgetSize(mwinWaylandWindow* window);
 

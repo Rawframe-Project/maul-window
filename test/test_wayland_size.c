@@ -10,6 +10,8 @@
 // - one of a tiled window or of one that the user sizes is taken at once, and
 //   every one is once the size was shown, or half a second later where nothing
 //   is;
+// - one that names the window's own size ends none of this: the window may
+//   have gone to another size and back, and the other is still to come;
 // - a size taken back is told once.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
@@ -33,7 +35,8 @@
 
 // When the compositor sends its configure: with nothing asked, before it reads
 // the request, once it has, once the size was shown too, or half a second
-// later with nothing shown.
+// later with nothing shown; or once it has read two, of which the first is the
+// size it names and the second the one before, which it named unread.
 typedef enum When
 {
     whenNothing,
@@ -41,6 +44,7 @@ typedef enum When
     whenRead,
     whenShown,
     whenHidden,
+    whenBack,
 } When;
 
 typedef struct Step
@@ -114,6 +118,14 @@ static const Step s_steps[] = {
      {640.0f, 400.0f},
      2,
      "another, where nothing is shown"},
+    {whenBack,
+     {640.0f, 400.0f},
+     false,
+     {500, 300},
+     0,
+     {640.0f, 400.0f},
+     1,
+     "one it went to and back from"},
     {whenUnread,
      {500.0f, 300.0f},
      false,
@@ -207,9 +219,17 @@ static void Ask(mwinContext* context, Program* program)
 {
     const Step* step = &s_steps[program->step];
     program->sized = 0;
-    if (step->when == whenUnread)
+    if (step->when == whenUnread || step->when == whenBack)
     {
         pthread_mutex_lock(&program->server->lock);
+    }
+    if (step->when == whenBack)
+    {
+        const mwinSize other = {(float)step->named[0], (float)step->named[1]};
+        CHECK(mwinWindow_RequestSize(context, program->window, other, nullptr) == mwin_success,
+              "another size asked for");
+        ServerSendConfigure(program->server, (int32_t)step->asked.width,
+                            (int32_t)step->asked.height, nullptr, 0);
     }
     if (step->when != whenNothing)
     {
@@ -222,6 +242,10 @@ static void Ask(mwinContext* context, Program* program)
         CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeMaximized, nullptr) ==
                   mwin_success,
               "a mode asked for");
+    }
+    if (step->when == whenBack)
+    {
+        pthread_mutex_unlock(&program->server->lock);
     }
 }
 

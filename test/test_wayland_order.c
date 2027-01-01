@@ -11,7 +11,8 @@
 // - says something else once it has read a request for a mode, and grants it
 //   after;
 // - names a window's size in every configure: the one it knows, which is the
-//   client's only once a picture in it was shown.
+//   client's only once a picture in it was shown; and sends one as it hears of
+//   another size, and as it shows one.
 // The user has the shell change a window, or minimizes it by the button of
 // its frame. What was asked last is what holds, by the shell and by the
 // windows' state.
@@ -266,6 +267,8 @@ static void SetGeometry(struct wl_client* client, struct wl_resource* resource, 
     if (!role->filled && !role->fullscreen && !role->maximized &&
         (role->ownAcked || !role->configured))
     {
+        bool other = role->own[0] != width || role->own[1] != height;
+        role->due = role->due || (other && role->configured && (s_way & wayNamesSize) != 0);
         role->own[0] = width;
         role->own[1] = height;
         if (!role->configured)
@@ -409,7 +412,17 @@ static int Serve(Order* order, int most)
         did += ServerShowFrames(&s_server);
         for (int i = 0; i < ROLES; i++)
         {
-            memcpy(s_roles[i].known, s_roles[i].own, sizeof(s_roles[i].known));
+            Role* role = &s_roles[i];
+            if (role->configured && role->ownAcked && !role->filled && !role->fullscreen &&
+                !role->maximized)
+            {
+                // Also a size from while it had a mode that it has no more.
+                role->own[0] = role->geometry[2];
+                role->own[1] = role->geometry[3];
+            }
+            bool other = memcmp(role->known, role->own, sizeof(role->known)) != 0;
+            role->due = role->due || (other && role->configured && (s_way & wayNamesSize) != 0);
+            memcpy(role->known, role->own, sizeof(role->known));
         }
     }
     wl_display_flush_clients(s_server.display);

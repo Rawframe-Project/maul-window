@@ -11,8 +11,9 @@
 //   the way out of full screen and back the program hears nothing;
 // - of two modes asked for on that way the last is what it gets, and is
 //   answered once it has it;
-// - that way stays on the monitor which the window fills, and is not gone again
-//   under a window manager that takes maximized away as a window fills it;
+// - that way stays on the monitor which the window fills. Where maximized is
+//   lost on it, it is gone once more, and not again under a window manager
+//   that took maximized away both times;
 // - asked back from maximized by the program, in a size and place that are not
 //   its own, it has its own of both again;
 // - brought back from maximized by the user, it stays as it is.
@@ -50,6 +51,7 @@ typedef enum Kind
     kindBeneath,
     kindLeaves,
     kindSecond,
+    kindTwice,
     kindAskedBack,
     kindUserBack,
     kindAlone,
@@ -64,6 +66,7 @@ static const char* const s_kinds[kindCount] = {"turned off",
                                                "beneath full screen",
                                                "asked for on the way",
                                                "on a second monitor",
+                                               "lost once more on the way",
                                                "asked back",
                                                "brought back by the user",
                                                "full screen takes maximized away",
@@ -103,7 +106,8 @@ typedef struct Program
 static bool IsBeneath(const Program* program)
 {
     return program->kind == kindBeneath || program->kind == kindLeaves ||
-           program->kind == kindSecond || program->kind == kindAlone || program->kind == kindAgain;
+           program->kind == kindSecond || program->kind == kindTwice ||
+           program->kind == kindAlone || program->kind == kindAgain;
 }
 
 static void Begin(Program* program, Step step)
@@ -261,6 +265,12 @@ static void GoOn(mwinContext* context, Program* program, const mwinWindowState* 
     }
 }
 
+// How often a window is to go out of full screen and back.
+static int OutsOf(int kind)
+{
+    return kind == kindAgain ? 0 : kind == kindAlone || kind == kindTwice ? 2 : 1;
+}
+
 // Whether the window ended as it is to.
 static bool EndsRight(mwinContext* context, Program* program, const mwinWindowState* state)
 {
@@ -278,7 +288,7 @@ static bool EndsRight(mwinContext* context, Program* program, const mwinWindowSt
         bool alone = program->kind == kindAlone || program->kind == kindAgain;
         return state->mode == mwin_modeBorderlessFullscreen && maximized != alone &&
                (second || program->between == 0) && (place >= SCREEN_WIDTH) == second &&
-               program->outs == (program->kind == kindAgain ? 0 : 1);
+               program->outs == OutsOf(program->kind);
     }
     if (program->kind == kindWaits)
     {
@@ -328,11 +338,14 @@ static void Between(mwinContext* context, Program* program, const mwinWindowStat
     xcb_window_t window = Handle(context, program->window);
     bool out = !Has(manager, window, atomFullscreen);
     program->outs += out && !program->out;
-    if (!out && program->out && program->kind == kindAlone)
+    if (!out && program->out &&
+        (program->kind == kindAlone || (program->kind == kindTwice && program->outs == 1)))
     {
         Change(manager, window, manager->atoms[atomVertical], false);
         Change(manager, window, manager->atoms[atomHorizontal], false);
         xcb_flush(manager->connection);
+        // Read back, so that the library finds both done.
+        (void)Has(manager, window, atomVertical);
     }
     program->out = out;
     if (program->kind == kindLeaves && out && !program->asked)

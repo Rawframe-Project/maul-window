@@ -78,11 +78,21 @@ static DWORD FramedStyle(const mwinWin32Window* window, DWORD style)
     return window->customChrome ? WS_POPUP : style;
 }
 
-static void PostSize(mwinWin32Window* window)
+static const mwinWindow* CoreOf(const mwinWin32Window* window)
+{
+    return &window->platform->context->windows[window->slot];
+}
+
+static mwinSize LogicalSize(const mwinWin32Window* window)
 {
     float scale = ScaleOf(window);
+    return (mwinSize){(float)window->width / scale, (float)window->height / scale};
+}
+
+static void PostSize(mwinWin32Window* window)
+{
     mwinEvent event = {.kind = mwin_eventResized};
-    event.data.size = (mwinSize){(float)window->width / scale, (float)window->height / scale};
+    event.data.size = LogicalSize(window);
     Post(window, event);
     event.kind = mwin_eventPixelSizeChanged;
     event.data.pixelSize = (mwinPixelSize){window->width, window->height};
@@ -112,11 +122,6 @@ static void PostMonitor(mwinWin32Window* window)
     Post(window, event);
     // Windows moves a window whose monitor is gone, and leaves it its size.
     mwinWin32CoverMonitor(window);
-}
-
-static const mwinWindow* CoreOf(const mwinWin32Window* window)
-{
-    return &window->platform->context->windows[window->slot];
 }
 
 static void OnSize(mwinWin32Window* window, WPARAM kind, LPARAM size)
@@ -225,23 +230,47 @@ static void OnMove(mwinWin32Window* window, LPARAM place)
 
 // The window moved to a monitor of another DPI: it takes the size
 // Windows suggests, which keeps its logical size.
+// Reports the size and the place in logical units where a new scale alone
+// changed them, the pixels being the same.
+static void PostRescaled(mwinWin32Window* window)
+{
+    const mwinWindowState* told = &CoreOf(window)->state;
+    mwinSize size = LogicalSize(window);
+    if (size.width != told->size.width || size.height != told->size.height)
+    {
+        mwinEvent event = {.kind = mwin_eventResized};
+        event.data.size = size;
+        Post(window, event);
+    }
+    float scale = ScaleOf(window);
+    mwinPosition place = {(float)window->x / scale, (float)window->y / scale};
+    if (!IsPopup(window) && (place.x != told->position.x || place.y != told->position.y))
+    {
+        mwinEvent event = {.kind = mwin_eventMoved};
+        event.data.position = place;
+        Post(window, event);
+    }
+}
+
 // A new scale, and the rect Windows suggests for it, which a fullscreen
 // window does not take: it keeps covering its monitor, whose pixels are
 // the same at any scale.
 static void OnDpiChanged(mwinWin32Window* window, WPARAM dpi, const RECT* suggested)
 {
-    mwinSize size = CoreOf(window)->state.size;
     window->dpi = LOWORD(dpi);
+    // One that fills its monitor does not keep its logical size.
+    bool fills = window->fullscreen || IsZoomed(window->hwnd);
     mwinEvent event = {.kind = mwin_eventScaleChanged};
-    event.data.scale = (mwinScaleChange){ScaleOf(window), size};
+    event.data.scale = (mwinScaleChange){ScaleOf(window),
+                                         fills ? LogicalSize(window) : CoreOf(window)->state.size};
     Post(window, event);
-    if (window->fullscreen)
+    if (!window->fullscreen)
     {
-        return;
+        SetWindowPos(window->hwnd, nullptr, suggested->left, suggested->top,
+                     suggested->right - suggested->left, suggested->bottom - suggested->top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    SetWindowPos(window->hwnd, nullptr, suggested->left, suggested->top,
-                 suggested->right - suggested->left, suggested->bottom - suggested->top,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    PostRescaled(window);
 }
 
 // Bounds the window's size by the limits the program set.

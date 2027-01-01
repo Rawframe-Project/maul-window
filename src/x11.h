@@ -143,9 +143,11 @@ typedef struct mwinX11Window
     bool managed;
     // Whether it is maximized by _NET_WM_STATE, beneath full screen too; and
     // until when one that is to be so, as it was mapped or got a decoration,
-    // may still lose that to the window manager.
+    // may still lose that to the window manager; and whether it is to be so
+    // beneath full screen, or else full screen is the user's.
     bool maximized;
     uint64_t maximizesUntilNs;
+    bool maximizesBeneath;
     // Until when the program hears nothing of a window in full screen, or 0:
     // it got another size there, which Mutter gives it as it takes maximized
     // away beneath; or it was sent out of full screen for that and back

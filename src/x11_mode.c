@@ -639,6 +639,7 @@ int mwinX11RequestMode(mwinX11Platform* platform, mwinX11Window* window, uint32_
     {
         window->maximizesUntilNs =
             window->redecorated && maximizes ? mwinMonotonicNow() + DEADLINE_NS : 0;
+        window->maximizesBeneath = mode == mwin_modeBorderlessFullscreen;
     }
     window->givesOwn = window->redecorated && mode == mwin_modeWindowed &&
                        (window->givesOwn || window->askedMode >= 0 ||
@@ -774,7 +775,7 @@ void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window
     {
         window->maximizesUntilNs = 0;
     }
-    else if (fullscreen && !window->maximized)
+    else if (fullscreen && !window->maximized && window->maximizesBeneath)
     {
         window->maximizesUntilNs = 0;
         if (platform->fillsAlone < MWIN_X11_FILLS_ALONE)
@@ -803,8 +804,7 @@ static void EndWait(mwinX11Platform* platform, mwinX11Window* window, bool late)
         // Read also for a minimized one: whether it is maximized beneath.
         mwinWindowMode read = ReadMode(platform, window, false);
         KeepMode(platform, window, minimized ? mwin_modeMinimized : read);
-        // One that was not brought back in time was not given the mode it was
-        // to come back in.
+        // One not brought back in time was not given the mode to come back in.
         bool denied = late && window->iconic && window->hiddenMode != mwin_modeMinimized;
         window->askedMode = denied ? (int32_t)window->hiddenMode : -1;
         window->modeDeadlineNs = denied ? window->waitDeadlineNs : 0;
@@ -815,6 +815,7 @@ static void EndWait(mwinX11Platform* platform, mwinX11Window* window, bool late)
         bool maximizes = shows && window->modeRequest < 0;
         window->maximizesUntilNs =
             maximizes || (shows && minimizes) ? mwinMonotonicNow() + DEADLINE_NS : 0;
+        window->maximizesBeneath = false;
         mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
         if (maximizes && mode == mwin_modeWindowed)
         {

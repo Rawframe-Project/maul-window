@@ -13,7 +13,10 @@
 //   took maximized away from, is maximized as the user brings it back, however
 //   long after;
 // - where it was not taken away, and the user does that while the window is
-//   minimized, it is windowed as the program gives it the keyboard.
+//   minimized, it is windowed as the program gives it the keyboard;
+// - one that the user has in full screen just as the program asks for
+//   maximized, after its decoration changed, is maximized in the end: the
+//   window manager reads that only once the program heard of full screen.
 // Skipped (exit status 77) without Xvfb.
 
 #include "test_harness.h"
@@ -30,6 +33,9 @@
 #define TITLE 37
 // How long nothing is to happen: more than the library may still act in.
 #define STAYS_NS 700000000ull
+// How long the program and the user take to cross: less than the library
+// still acts in.
+#define CROSSES_NS 50000000ull
 
 typedef struct Case
 {
@@ -47,10 +53,12 @@ static const Case s_cases[] = {
 };
 #define CASE_COUNT ((int)(sizeof(s_cases) / sizeof(s_cases[0])))
 // The cases after those: the window that is hidden, the one that the user
-// brings back, and the one that the user has windowed.
+// brings back, the one that the user has windowed, and the one that the user
+// has in full screen.
 #define CASE_HIDDEN CASE_COUNT
 #define CASE_BACK   (CASE_COUNT + 1)
 #define CASE_USER   (CASE_COUNT + 2)
+#define CASE_CROSS  (CASE_COUNT + 3)
 
 typedef enum Step
 {
@@ -65,6 +73,11 @@ typedef enum Step
     // Of the one that the user has windowed, and as it was given the keyboard.
     stepUser,
     stepFocused,
+    // Of the one in full screen: without its decoration, in full screen with
+    // the window manager reading nothing, and as that reads on.
+    stepStyled,
+    stepCrossed,
+    stepRead,
 } Step;
 
 typedef struct Program
@@ -77,6 +90,8 @@ typedef struct Program
     uint64_t stepNs;
     // How often it said that it shows or is hidden, since the step began.
     int told;
+    // The window manager reads nothing of what it is asked.
+    bool holds;
 } Program;
 
 static void Begin(Program* program, Step step)
@@ -94,7 +109,7 @@ static mwinResult Create(mwinContext* context, Program* program)
     program->manager.likeMutter = program->at == CASE_HIDDEN || program->at == CASE_BACK;
     Begin(program, stepShows);
     mwinResult made = mwinCreateWindow(context, &def, &program->window, nullptr);
-    return made != mwin_success || program->at < CASE_BACK
+    return made != mwin_success || (program->at != CASE_BACK && program->at != CASE_USER)
                ? made
                : mwinWindow_RequestMode(context, program->window, mwin_modeMinimized, nullptr);
 }
@@ -128,6 +143,17 @@ static void BringBackLower(Program* program, xcb_window_t window)
     xcb_flush(manager->connection);
 }
 
+// The user has the window, which is maximized, in full screen.
+static void FillByUser(Program* program, xcb_window_t window)
+{
+    Manager* manager = &program->manager;
+    Change(manager, window, manager->atoms[atomFullscreen], true);
+    Change(manager, window, manager->atoms[atomVertical], false);
+    Change(manager, window, manager->atoms[atomHorizontal], false);
+    Fill(manager, window, true);
+    xcb_flush(manager->connection);
+}
+
 // Whether the step is over, and the next one begun; the last ends the case.
 static bool Advance(mwinContext* context, Program* program, const mwinWindowState* state)
 {
@@ -137,7 +163,7 @@ static bool Advance(mwinContext* context, Program* program, const mwinWindowStat
     switch (program->step)
     {
     case stepShows:
-        if (program->at >= CASE_BACK)
+        if (program->at == CASE_BACK || program->at == CASE_USER)
         {
             if (state->mode == mwin_modeMinimized && !state->visible && sinceNs > STAYS_NS)
             {
@@ -238,6 +264,52 @@ static bool Advance(mwinContext* context, Program* program, const mwinWindowStat
     }
 }
 
+// The same of the window that the user has in full screen.
+static bool AdvanceCrossed(mwinContext* context, Program* program, const mwinWindowState* state)
+{
+    Manager* manager = &program->manager;
+    xcb_window_t window = Handle(context, program->window);
+    uint64_t sinceNs = NowNs() - program->stepNs;
+    switch (program->step)
+    {
+    case stepShows:
+        if (state->visible && state->mode == mwin_modeMaximized)
+        {
+            CHECK(mwinWindow_RequestStyle(context, program->window, mwin_styleResizable, nullptr) ==
+                      mwin_success,
+                  "no decoration");
+            Begin(program, stepStyled);
+        }
+        return false;
+    case stepStyled:
+        if (state->style == mwin_styleResizable && sinceNs > CROSSES_NS)
+        {
+            FillByUser(program, window);
+            CHECK(mwinWindow_RequestMode(context, program->window, mwin_modeMaximized, nullptr) ==
+                      mwin_success,
+                  "maximized");
+            program->holds = true;
+            Begin(program, stepCrossed);
+        }
+        return false;
+    case stepCrossed:
+        if (state->mode == mwin_modeBorderlessFullscreen && sinceNs > CROSSES_NS)
+        {
+            program->holds = false;
+            Begin(program, stepRead);
+        }
+        return false;
+    default:
+        if (sinceNs < STAYS_NS)
+        {
+            return false;
+        }
+        CHECK(state->mode == mwin_modeMaximized && Given(manager, window, mwin_modeMaximized),
+              "maximized as the program asked last");
+        return true;
+    }
+}
+
 static mwinFrameResult Frame(mwinContext* context, void* user)
 {
     Program* program = user;
@@ -246,7 +318,10 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     {
         program->told += event.kind == mwin_eventShown || event.kind == mwin_eventHidden;
     }
-    (void)Manage(&program->manager);
+    if (!program->holds)
+    {
+        (void)Manage(&program->manager);
+    }
     mwinWindowState state = {0};
     (void)!mwinWindow_GetState(context, program->window, &state);
     if (NowNs() - program->stepNs > STEP_NS)
@@ -256,11 +331,13 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
                      (double)state.size.height);
         return mwin_frameStop;
     }
-    if (Advance(context, program, &state))
+    bool over = program->at == CASE_CROSS ? AdvanceCrossed(context, program, &state)
+                                          : Advance(context, program, &state);
+    if (over)
     {
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "closed");
         program->at += 1;
-        if (program->at > CASE_USER)
+        if (program->at > CASE_CROSS)
         {
             return mwin_frameStop;
         }
@@ -281,7 +358,7 @@ int main(void)
     def.init = Init;
     def.frame = Frame;
     def.user = &program;
-    CHECK(mwinRun(&def) == mwin_success && program.at == CASE_USER + 1, "every case");
+    CHECK(mwinRun(&def) == mwin_success && program.at == CASE_CROSS + 1, "every case");
     ManagerStop(&program.manager);
     return s_failures == 0 ? 0 : 1;
 }

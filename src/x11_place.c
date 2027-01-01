@@ -188,6 +188,7 @@ void mwinX11OnRedecorated(mwinX11Platform* platform, mwinX11Window* window, bool
                                        (window->maximized || window->refillsUntilNs != 0)))
     {
         window->maximizesUntilNs = untilNs;
+        window->maximizesBeneath = mode == mwin_modeBorderlessFullscreen;
     }
     // Asked back just before it.
     window->givesOwn =
@@ -312,9 +313,9 @@ MWIN_NODISCARD static bool MayLoseBeneath(const mwinX11Platform* platform,
                                           uint32_t height)
 {
     const mwinContext* context = platform->context;
-    if (window->maximizesUntilNs == 0 || window->withdrawn || window->unsettled ||
-        window->askedMode >= 0 || window->modeRequest >= 0 || window->monitor < 0 ||
-        context->monitors[window->monitor].status != mwin_slotLive ||
+    if (window->maximizesUntilNs == 0 || !window->maximizesBeneath || window->withdrawn ||
+        window->unsettled || window->askedMode >= 0 || window->modeRequest >= 0 ||
+        window->monitor < 0 || context->monitors[window->monitor].status != mwin_slotLive ||
         context->windows[window->slot].state.mode != mwin_modeBorderlessFullscreen)
     {
         return false;

@@ -36,6 +36,11 @@ MWIN_NODISCARD bool mwinX11TakesOwnPlace(const mwinX11Platform* platform,
 MWIN_NODISCARD bool mwinX11TakesOwnSize(const mwinX11Platform* platform,
                                         const mwinX11Window* window);
 
+// Whether a window was put into its frame just now, sooner than a user can act
+// on it: a mode that it loses then is the window manager's doing, whatever size
+// it comes out in.
+MWIN_NODISCARD bool mwinX11JustFramed(const mwinX11Window* window);
+
 // Whether a window has its own width and is lower than its own size by no more
 // than the window manager's frame is high: what Mutter leaves of one as it
 // puts it into the frame, and a user or an extension that sizes it does not.

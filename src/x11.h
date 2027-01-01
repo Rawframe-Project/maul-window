@@ -198,8 +198,9 @@ typedef struct mwinX11Window
     bool left;
     bool heldStill;
     // Whether it is in a window manager's frame, as far as the X server told:
-    // leaving it moves the window.
+    // leaving it moves the window; and since when.
     bool framed;
+    uint64_t framedNs;
     // Until when a mode waits for the frame that the window was given the
     // decoration for, or 0.
     uint64_t frameUntilNs;

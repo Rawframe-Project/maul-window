@@ -766,7 +766,7 @@ void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window
             MaximizeBeneath(platform, window);
         }
     }
-    else if (!fullscreen && mwinX11LostFrame(platform, window))
+    else if (!fullscreen && (mwinX11JustFramed(window) || mwinX11LostFrame(platform, window)))
     {
         window->maximizesUntilNs = 0;
         Ask(platform, window, mwin_modeMaximized);

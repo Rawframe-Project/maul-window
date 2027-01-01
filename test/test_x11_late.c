@@ -14,7 +14,10 @@
 //   that it is unmapped, or nothing, comes back for the mode it asks for then;
 // - a window that was asked to be minimized once more as it was, and that the
 //   user brings back before the window manager reads that, has the mode asked
-//   for after it.
+//   for after it;
+// - a window that is asked for a size and hidden before the window manager
+//   has given it shows in that size, and so does one the user makes
+//   fullscreen or maximizes as the program hides it, where it was.
 // Skipped (exit status 77) without Xvfb.
 
 #include "test_harness.h"
@@ -55,6 +58,12 @@ typedef enum Phase
     phaseBroughtBack,
     phaseUnread,
     phaseRead,
+    phaseSizeAsked,
+    phaseSizeHidden,
+    phaseSizeShown,
+    phaseHideAsked,
+    phaseFilled,
+    phaseOwnSize,
     phaseDone,
 } Phase;
 
@@ -69,6 +78,9 @@ typedef struct Program
     int outcome;
     // It left the mode after the request was answered.
     bool left;
+    // How often it was sized as it was hidden: by the program, as the user
+    // maximized it, and by both, the user making it fullscreen.
+    int sized;
 } Program;
 
 static mwinWindowState StateNow(mwinContext* context, const Program* program)
@@ -283,6 +295,11 @@ static bool MinimizedMeanwhile(mwinContext* context, Program* program, uint64_t 
     return true;
 }
 
+static void AskSize(mwinContext* context, const Program* program, mwinSize size)
+{
+    CHECK(mwinWindow_RequestSize(context, program->window, size, nullptr) == mwin_success, "sized");
+}
+
 // The fifth: a request to minimize a minimized window is read late.
 static bool MinimizedAgain(mwinContext* context, Program* program, uint64_t sinceNs)
 {
@@ -333,8 +350,96 @@ static bool MinimizedAgain(mwinContext* context, Program* program, uint64_t sinc
         CHECK(program->outcome == mwin_outcomeDone && mode == mwin_modeWindowed &&
                   Mapped(manager, window) && StateOf(manager, window) == stateNormal,
               "a window asked for windowed last is so once all is read");
+        AskSize(context, program, (mwinSize){400.0f, 260.0f});
+        // Away from the corner, where a window that fills the screen is.
+        CHECK(mwinWindow_RequestPosition(context, program->window, (mwinPosition){120.0f, 90.0f},
+                                         nullptr) == mwin_success,
+              "placed");
         return true;
     }
+}
+
+static void AskVisible(mwinContext* context, Program* program, bool visible)
+{
+    Asked(program, mwinWindow_RequestVisible(context, program->window, visible, &program->request));
+}
+
+// The user maximizes the window, or makes it fullscreen.
+static void FillByUser(Program* program, xcb_window_t window)
+{
+    Manager* manager = &program->manager;
+    if (program->sized == 2)
+    {
+        Change(manager, window, manager->atoms[atomFullscreen], true);
+        Fill(manager, window, true);
+        return;
+    }
+    static const uint32_t work[4] = {0, 0, SCREEN_WIDTH, SCREEN_HEIGHT - 40};
+    Change(manager, window, manager->atoms[atomVertical], true);
+    Change(manager, window, manager->atoms[atomHorizontal], true);
+    xcb_configure_window(manager->connection, window,
+                         XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH |
+                             XCB_CONFIG_WINDOW_HEIGHT,
+                         work);
+}
+
+// The sixth: a window sized as the program hides it, by the program or by a
+// mode the user gives it. Nothing is served until the hide was sent.
+static bool SizedMeanwhile(mwinContext* context, Program* program, uint64_t sinceNs)
+{
+    static const mwinSize sizes[] = {{400.0f, 260.0f}, {400.0f, 260.0f}, {250.0f, 310.0f}};
+    Manager* manager = &program->manager;
+    xcb_window_t window = Handle(context, program->window);
+    mwinWindowState state = StateNow(context, program);
+    if (program->phase == phaseSizeAsked || program->phase == phaseHideAsked)
+    {
+        if (program->frames < 3)
+        {
+            return false;
+        }
+        if (program->phase == phaseHideAsked)
+        {
+            FillByUser(program, window);
+            return true;
+        }
+        AskVisible(context, program, false);
+        program->phase = program->sized == 0 ? phaseSizeAsked : phaseSizeShown;
+        return true;
+    }
+    if (program->phase == phaseFilled && program->frames < SOME)
+    {
+        return false;
+    }
+    (void)Manage(manager);
+    if (sinceNs < STEP_NS && (program->outcome == NO_OUTCOME || program->frames < 5 * SOME))
+    {
+        return false;
+    }
+    CHECK(program->outcome == mwin_outcomeDone, "shown or hidden");
+    if (program->phase == phaseSizeHidden || program->phase == phaseFilled)
+    {
+        CHECK(program->phase == phaseSizeHidden || state.size.width == (float)SCREEN_WIDTH,
+              "as wide as the user made it");
+        AskVisible(context, program, true);
+        return true;
+    }
+    mwinSize size = sizes[program->sized];
+    CHECK(state.visible && state.mode == mwin_modeWindowed && state.size.width == size.width &&
+              state.size.height == size.height,
+          "a window sized as it is hidden shows in the size asked for last");
+    CHECK(state.position.x == 120.0f && state.position.y == 90.0f, "and where it was");
+    program->sized += 1;
+    if (program->sized == 1)
+    {
+        AskVisible(context, program, false);
+        program->phase = phaseSizeShown;
+    }
+    else if (program->sized == 2)
+    {
+        AskSize(context, program, sizes[2]);
+        program->phase = phaseRead;
+    }
+    return true;
 }
 
 static mwinResult Init(mwinContext* context, void* user)
@@ -368,7 +473,8 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
                 : program->phase <= phaseIgnored ? ShowIgnored(context, program, sinceNs)
                 : program->phase <= phaseServed  ? ComeBack(context, program, sinceNs)
                 : program->phase <= phaseUnheard ? MinimizedMeanwhile(context, program, sinceNs)
-                                                 : MinimizedAgain(context, program, sinceNs);
+                : program->phase <= phaseRead    ? MinimizedAgain(context, program, sinceNs)
+                                                 : SizedMeanwhile(context, program, sinceNs);
     // What was sent has reached the X server, and the backend.
     free(xcb_get_input_focus_reply(program->manager.connection,
                                    xcb_get_input_focus(program->manager.connection), nullptr));

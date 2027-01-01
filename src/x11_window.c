@@ -471,21 +471,6 @@ static void LiftBounds(const mwinX11Platform* platform, mwinX11Window* window, b
     }
 }
 
-// Keeps the size of a window that is windowed: a window manager may size one
-// before it says that it is not any more, so a size counts that stays.
-static void KeepOwnSize(mwinX11Window* window, mwinWindowMode mode)
-{
-    bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0;
-    if (settled && mode == mwin_modeWindowed && window->width == window->seenWidth &&
-        window->height == window->seenHeight)
-    {
-        window->ownWidth = window->width;
-        window->ownHeight = window->height;
-    }
-    window->seenWidth = window->width;
-    window->seenHeight = window->height;
-}
-
 void mwinX11KeepBounds(mwinX11Platform* platform)
 {
     for (uint32_t i = 0; i < platform->context->limits.windows; i++)
@@ -504,7 +489,7 @@ void mwinX11KeepBounds(mwinX11Platform* platform)
                      window->hiddenMode == mwin_modeBorderlessFullscreen;
         LiftBounds(platform, window,
                    asked || waits || core->state.mode == mwin_modeBorderlessFullscreen);
-        KeepOwnSize(window, core->state.mode);
+        mwinX11KeepOwnSize(platform, window);
     }
 }
 

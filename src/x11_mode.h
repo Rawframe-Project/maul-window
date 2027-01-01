@@ -32,6 +32,10 @@ void mwinX11PlaceWindow(mwinX11Platform* platform, mwinX11Window* window, int32_
 void mwinX11SizeWindow(mwinX11Platform* platform, mwinX11Window* window, uint32_t width,
                        uint32_t height);
 
+// Keeps the size of a window that is windowed: a window manager may size one
+// before it says that it is not any more, so a size counts that stays.
+void mwinX11KeepOwnSize(const mwinX11Platform* platform, mwinX11Window* window);
+
 // Keeps a window above the others, or no longer.
 void mwinX11KeepAbove(mwinX11Platform* platform, mwinX11Window* window, bool above);
 

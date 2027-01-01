@@ -154,12 +154,21 @@ typedef struct mwinX11Window
     uint32_t fixedWidth;
     uint32_t fixedHeight;
     // The window's size while it is windowed, once a pump found it the same
-    // twice, and whether a hidden one is to have it again as it shows.
+    // twice or as the program asked for it, which the window manager has until
+    // the time to give; and whether a hidden one is to have it again as it
+    // shows.
     uint32_t seenWidth;
     uint32_t seenHeight;
     uint32_t ownWidth;
     uint32_t ownHeight;
+    uint64_t sizeUntilNs;
     bool restoresSize;
+    // Whether the user gave a windowed one a mode as it was being hidden,
+    // which nobody hears of; the place it is to have again then; and until
+    // when the window manager has the time to give it one asked for.
+    bool filled;
+    uint32_t ownPlace[2];
+    uint64_t placeUntilNs;
     // Whether the size bounds are lifted, as fullscreen needs.
     bool unbounded;
     // Whether the program chose its place, or it was hidden at one, so that

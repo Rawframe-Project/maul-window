@@ -113,9 +113,7 @@ typedef struct Wanted
     // The place and size of a list, or -1 when none was asked for.
     int place;
     int size;
-    // The user may have filled the screen with it as it was being hidden.
-    bool filled;
-    // It was windowed and shown since it was made.
+    // It was windowed since it was made, by what the program knows.
     bool plain;
     // The keyboard was asked for it last, and nothing took it away since.
     bool focused;
@@ -384,10 +382,10 @@ static inline void Want(Order* order, const Step* step)
             break;
         }
         wanted->visible = false;
-        wanted->plain = false;
+        // On Wayland the shell sizes a hidden window as it will.
+        wanted->plain = wanted->plain && !order->server->wayland;
         // It keeps the mode the program knew of.
         wanted->anyMode = wanted->anyMode || wanted->used;
-        wanted->filled = wanted->filled || wanted->used;
         wanted->focused = false;
         break;
     case stepMode:
@@ -431,24 +429,21 @@ static inline void Use(Order* order, mwinContext* context, const Step* step)
     wanted->clicked = wanted->clicked || (order->server->wayland && mode == mwin_modeMinimized);
     // What was answered may still be sent after.
     bool pending = wanted->settled < 4;
-    bool hid = !wanted->visible;
     for (int i = 0; i < order->askedCount; i++)
     {
         Asked* asked = &order->asked[i];
         if (asked->window == step->window && !asked->gone)
         {
             pending = pending || asked->answers == 0;
-            hid = hid || asked->kind == stepHide;
             asked->crossed = asked->crossed || asked->answers == 0;
         }
     }
-    wanted->filled = wanted->filled || (hid && (pending || !wanted->visible));
     wanted->settled = 0;
     if (!wanted->visible)
     {
         // Hidden meanwhile, it keeps the mode it had as the program knew it.
         wanted->anyMode = wanted->used = true;
-        wanted->plain = false;
+        wanted->plain = wanted->plain && !order->server->wayland;
         return;
     }
     wanted->mode = mode;

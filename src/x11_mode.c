@@ -402,6 +402,35 @@ int mwinX11RequestVisible(mwinX11Platform* platform, mwinX11Window* window, uint
     return done ? mwin_outcomeDone : -1;
 }
 
+// Whether the window is as large as its monitor, which is not its own size.
+MWIN_NODISCARD static bool FillsMonitor(const mwinX11Platform* platform,
+                                        const mwinX11Window* window)
+{
+    const mwinContext* context = platform->context;
+    bool own = window->width == window->ownWidth && window->height == window->ownHeight;
+    if (own || window->monitor < 0 || context->monitors[window->monitor].status != mwin_slotLive)
+    {
+        return false;
+    }
+    mwinPixelRect bounds = context->monitors[window->monitor].info.bounds;
+    return window->width >= (uint32_t)bounds.width && window->height >= (uint32_t)bounds.height;
+}
+
+void mwinX11KeepOwnSize(const mwinX11Platform* platform, mwinX11Window* window)
+{
+    mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
+    bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0;
+    bool asked = Waits(window, mwin_x11AskSize) || mwinMonotonicNow() < window->sizeUntilNs;
+    bool same = window->width == window->seenWidth && window->height == window->seenHeight;
+    if (settled && mode == mwin_modeWindowed && same && !asked && !FillsMonitor(platform, window))
+    {
+        window->ownWidth = window->width;
+        window->ownHeight = window->height;
+    }
+    window->seenWidth = window->width;
+    window->seenHeight = window->height;
+}
+
 static void Map(mwinX11Platform* platform, mwinX11Window* window)
 {
     if (!IsPopup(platform, window->slot))
@@ -409,13 +438,21 @@ static void Map(mwinX11Platform* platform, mwinX11Window* window)
         mwinX11SetStates(platform, window);
         window->managed = platform->windowManager;
     }
-    if (window->restoresSize)
+    bool filled = !window->restoresSize && (window->filled || FillsMonitor(platform, window));
+    if (filled && window->hiddenMode == mwin_modeWindowed)
+    {
+        // Fullscreen may be for the monitor it was placed on since.
+        platform->api.configureWindow(platform->connection, window->window,
+                                      XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, window->ownPlace);
+    }
+    if (window->restoresSize || filled)
     {
         // One as large as the screen is maximized by some window managers.
         const uint32_t size[2] = {window->ownWidth, window->ownHeight};
         platform->api.configureWindow(platform->connection, window->window,
                                       XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, size);
         window->restoresSize = false;
+        window->filled = false;
     }
     window->withdrawn = false;
     window->unsettled = true;
@@ -518,11 +555,13 @@ static void Send(mwinX11Platform* platform, mwinX11Window* window, mwinX11Ask as
         break;
     case mwin_x11AskPlace:
         Place(platform, window);
+        window->placeUntilNs = mwinMonotonicNow() + DEADLINE_NS;
         break;
     case mwin_x11AskSize:
         platform->api.configureWindow(platform->connection, window->window,
                                       XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
                                       window->askedSize);
+        window->sizeUntilNs = mwinMonotonicNow() + DEADLINE_NS;
         break;
     case mwin_x11AskShow:
         Map(platform, window);
@@ -555,8 +594,8 @@ static void SendOrWait(mwinX11Platform* platform, mwinX11Window* window, mwinX11
 
 void mwinX11PlaceWindow(mwinX11Platform* platform, mwinX11Window* window, int32_t x, int32_t y)
 {
-    window->askedPlace[0] = (uint32_t)x;
-    window->askedPlace[1] = (uint32_t)y;
+    window->askedPlace[0] = window->ownPlace[0] = (uint32_t)x;
+    window->askedPlace[1] = window->ownPlace[1] = (uint32_t)y;
     SendOrWait(platform, window, mwin_x11AskPlace);
 }
 
@@ -644,6 +683,12 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
     // A mode in flight may size it still.
     window->restoresSize =
         window->unsettled || window->askedMode >= 0 || core->state.mode != mwin_modeWindowed;
+    window->filled = false;
+    if (!Waits(window, mwin_x11AskPlace) && mwinMonotonicNow() >= window->placeUntilNs)
+    {
+        window->ownPlace[0] = (uint32_t)window->x;
+        window->ownPlace[1] = (uint32_t)window->y;
+    }
     window->withdrawn = true;
     window->askedMode = -1;
     window->leaving = false;
@@ -671,7 +716,10 @@ void mwinX11OnState(mwinX11Platform* platform, uint32_t slot)
     if (window->withdrawn || window->unsettled)
     {
         // The program's own writing, or a window manager at work on it as it
-        // takes the window or lets go.
+        // takes the window or lets go. One that has yet to let go may say
+        // that the user gave the window a mode meanwhile, and so its size.
+        window->filled = window->filled || (window->withdrawn && window->managed &&
+                                            ReadMode(platform, window, true) != mwin_modeWindowed);
         return;
     }
     KeepMode(platform, window, ReadMode(platform, window, false));

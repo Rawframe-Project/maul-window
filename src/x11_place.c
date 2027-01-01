@@ -277,11 +277,12 @@ MWIN_NODISCARD static bool IsOwnOn(const mwinX11Platform* platform, const mwinX1
 void mwinX11BeginRefill(const mwinX11Platform* platform, mwinX11Window* window,
                         uint32_t placeOut[2])
 {
-    window->refillsUntilNs = mwinMonotonicNow() + DEADLINE_NS;
+    // A size held back before counts until another is told.
+    window->refillsUntilNs =
+        window->refillsUntilNs != 0 ? window->refillsUntilNs : mwinMonotonicNow() + DEADLINE_NS;
     window->refillSent = true;
     window->refillLeft = false;
     window->refilled = false;
-    window->refillMoves = false;
     const uint32_t size[2] = {window->ownWidth, window->ownHeight};
     int32_t monitor = window->monitor;
     bool live = monitor >= 0 && platform->context->monitors[monitor].status == mwin_slotLive;
@@ -348,7 +349,19 @@ bool mwinX11OnRefill(mwinX11Platform* platform, mwinX11Window* window, mwinWindo
         return fills;
     }
     window->refilled = fills && (window->maximized || window->refillLeft);
-    platform->fillsAlone = platform->fillsAlone || (window->refilled && !window->maximized);
+    if (window->refilled && window->maximized)
+    {
+        platform->fillsAlone = 0;
+    }
+    else if (window->refilled)
+    {
+        // Mutter may have changed the frame once more just then: again, where
+        // that is not what this window manager always does.
+        platform->fillsAlone += platform->fillsAlone < MWIN_X11_FILLS_ALONE;
+        window->refillSent = platform->fillsAlone == MWIN_X11_FILLS_ALONE;
+        window->refillLeft = window->refillSent;
+        window->maximizesUntilNs = window->refillSent ? 0 : window->refillsUntilNs;
+    }
     return true;
 }
 

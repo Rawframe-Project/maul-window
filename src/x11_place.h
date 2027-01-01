@@ -61,6 +61,10 @@ void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed);
 void mwinX11CenterOn(const mwinX11Platform* platform, int32_t monitor, const uint32_t size[2],
                      uint32_t placeOut[2]);
 
+// How often in a row a window manager takes maximized away on that way until it
+// counts as one that always does as a window fills the screen.
+#define MWIN_X11_FILLS_ALONE 2
+
 // Begins the way of a window out of full screen and back, on which it is given
 // its own size and a place: its own where that is on the monitor it fills,
 // else one in the middle of that.

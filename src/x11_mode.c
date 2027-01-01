@@ -761,7 +761,7 @@ void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window
     else if (fullscreen && !window->maximized)
     {
         window->maximizesUntilNs = 0;
-        if (!platform->fillsAlone)
+        if (platform->fillsAlone < MWIN_X11_FILLS_ALONE)
         {
             MaximizeBeneath(platform, window);
         }

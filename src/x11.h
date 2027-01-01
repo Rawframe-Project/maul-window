@@ -384,10 +384,11 @@ struct mwinX11Platform
     // A window manager that follows EWMH runs.
     bool windowManager;
     // Whether it let the time pass in which it was to put a window into a
-    // frame, and whether it takes maximized away as a window fills the screen:
-    // neither is waited for or mended again.
+    // frame, and how often in a row it took maximized away from a window that
+    // was sent out of full screen and back for it: neither is waited for or
+    // mended for ever.
     bool framesNone;
-    bool fillsAlone;
+    uint8_t fillsAlone;
     // Logical units per pixel from Xft.dpi, 1 where it is not set.
     float scale;
     // RandR's first event code, 0 without RandR 1.5, and XInput's major

@@ -937,6 +937,9 @@ if(MAUL_WINDOW_BUILD_TESTS)
         target_link_libraries(test_win32_resolution PRIVATE user32)
         # hygiene: exit 77 is a display that is the user's own, and CI fails any skipped test
         set_tests_properties(win32_resolution PROPERTIES SKIP_RETURN_CODE 77)
+        # A new scale that leaves a window its pixels.
+        maul_add_test(win32_scale)
+        target_link_libraries(test_win32_scale PRIVATE user32)
         # A program's own Raw Input registrations, given back.
         maul_add_test(win32_raw_input)
         target_link_libraries(test_win32_raw_input PRIVATE user32)
@@ -954,14 +957,14 @@ if(MAUL_WINDOW_BUILD_TESTS)
                              win32_chrome win32_touch_keyboard win32_message_box
                              win32_window_props win32_size_move win32_dialog_prompt
                              win32_hidden_mode win32_owner_minimized win32_raw_input
-                             win32_minimized win32_resolution
+                             win32_minimized win32_resolution win32_scale
                              PROPERTIES RESOURCE_LOCK desktop)
         mwin_integration_tests(win32 win32_background win32_input win32_pointer win32_ime win32_system
                                win32_clipboard win32_services win32_dialog win32_owned
                                win32_chrome win32_message_box win32_window_props win32_icon
                                win32_class_icon win32_accessibility win32_size_move
                                win32_dialog_prompt win32_hidden_mode win32_owner_minimized
-                               win32_raw_input win32_minimized win32_resolution)
+                               win32_raw_input win32_minimized win32_resolution win32_scale)
     endif()
     maul_add_header_tests()
     # The program defines mwinAndroidMain; the library only declares it.

@@ -7,12 +7,70 @@ may change the API, the ABI and the behavior.
 
 ## [0.19.2](https://github.com/Rawframe-Project/maul-window/compare/v0.19.1...v0.19.2) (2027-01-01)
 
+Under GNOME, on X11 and on Wayland, a window keeps what its program gave
+it. On X11 its decoration can be turned on or off without changing its
+mode, size or place, and on Wayland a size asked for stays. A program
+needs no change, and the other systems are as they were.
+
+Known: under Mutter on X11 a window made maximized that is minimized and
+given the keyboard in the same frame comes back windowed
+([#753](https://github.com/Rawframe-Project/maul-window/issues/753)), and
+one with a least size as large as its own, or with a fixed ratio, can
+rarely come back windowed
+([#756](https://github.com/Rawframe-Project/maul-window/issues/756)). Up
+to GTK 4.18.3 a maximized window that is in full screen as its decoration
+changes can leave full screen for a moment, which its program is not told.
+A window shown maximized that the user makes windowed within half a
+second, as wide as its own size and lower by its title bar or less, is
+maximized once more. Under KWin on X11 a window made minimized ignores
+another mode asked for in the same frame
+([#745](https://github.com/Rawframe-Project/maul-window/issues/745)). On
+X11 a keyboard request that waits can bring back a window the user
+minimized meanwhile
+([#738](https://github.com/Rawframe-Project/maul-window/issues/738)). On
+Wayland another size that the compositor gives a windowed window in the
+half second after the program asked for one is not taken, unless the
+window is tiled or the user resizes it. Back from full screen on a smaller
+monitor it can so be larger than that until the compositor names a size
+once more
+([#762](https://github.com/Rawframe-Project/maul-window/issues/762)). On
+iOS a window keeps the focus while the app is not active
+([#748](https://github.com/Rawframe-Project/maul-window/issues/748)). On
+Windows a new window's state has no place until the window first moves
+([#734](https://github.com/Rawframe-Project/maul-window/issues/734)). On
+Android 16 a program that targets API 36 gets no back key unless its
+manifest sets `android:enableOnBackInvokedCallback` to `false`
+([#732](https://github.com/Rawframe-Project/maul-window/issues/732)). On
+Android a keyboard the user closed can come back when they look at the
+notifications just after
+([#743](https://github.com/Rawframe-Project/maul-window/issues/743)).
+
+Not tried: a GNOME desktop of a person's. Mutter ran on a virtual screen,
+46 and 48 on X11 and 46 on Wayland
+([#712](https://github.com/Rawframe-Project/maul-window/issues/712)). Nor
+were a window snapped to half the screen and full screen on a second
+monitor tried as the decoration changes
+([#758](https://github.com/Rawframe-Project/maul-window/issues/758)).
 
 ### Fixed
 
-* **wayland:** keep a size asked for as an older configure comes ([#736](https://github.com/Rawframe-Project/maul-window/issues/736)) ([ffe8383](https://github.com/Rawframe-Project/maul-window/commit/ffe83833917ee0a3d10a11fd3432d06ffac7b992)), refs [#715](https://github.com/Rawframe-Project/maul-window/issues/715)
-* **x11:** keep a window's own size and place as its decoration changes ([#757](https://github.com/Rawframe-Project/maul-window/issues/757)) ([3ac1f41](https://github.com/Rawframe-Project/maul-window/commit/3ac1f41794503d5e1a2f712bf9d4870b1c0111c7)), refs [#751](https://github.com/Rawframe-Project/maul-window/issues/751)
-* **x11:** mend maximized once more where it is lost on the way back ([#763](https://github.com/Rawframe-Project/maul-window/issues/763)) ([3715dc9](https://github.com/Rawframe-Project/maul-window/commit/3715dc937bea358de91e4af987edf630a6d33433))
+- X11, under Mutter: a windowed window keeps its size and place when its
+  decoration is turned on or off. Before, it became higher or lower by its
+  title bar
+  ([#757](https://github.com/Rawframe-Project/maul-window/pull/757)).
+- X11, under Mutter: a window whose decoration changes keeps its mode, and
+  gets one asked for just before or after. Before, it could come out
+  windowed, or small in full screen
+  ([#757](https://github.com/Rawframe-Project/maul-window/pull/757),
+  [#763](https://github.com/Rawframe-Project/maul-window/pull/763)).
+- X11, under Mutter: a window asked back to windowed after its decoration
+  changed has its own size and place. Before, it could be nearly as large
+  as the screen, or in its corner
+  ([#757](https://github.com/Rawframe-Project/maul-window/pull/757)).
+- Wayland: a size asked for is no longer undone by an older one that the
+  compositor names late. Under Mutter a window sized while other windows
+  came and went could jump back, and stay so
+  ([#736](https://github.com/Rawframe-Project/maul-window/pull/736)).
 
 ## [0.19.1](https://github.com/Rawframe-Project/maul-window/compare/v0.19.0...v0.19.1) (2027-01-01)
 

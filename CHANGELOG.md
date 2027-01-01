@@ -5,6 +5,16 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.19.3](https://github.com/Rawframe-Project/maul-window/compare/v0.19.2...v0.19.3) (2027-01-01)
+
+
+### Fixed
+
+* **wayland:** fit a window back from full screen to its monitor ([#764](https://github.com/Rawframe-Project/maul-window/issues/764)) ([b2c0c7a](https://github.com/Rawframe-Project/maul-window/commit/b2c0c7abb1fd31d76084d3c226fd65e1be5ccb04)), refs [#762](https://github.com/Rawframe-Project/maul-window/issues/762)
+* **win32:** let the shell minimize full screen and borderless windows ([#769](https://github.com/Rawframe-Project/maul-window/issues/769)) ([ab10878](https://github.com/Rawframe-Project/maul-window/commit/ab1087857076706779a1f74beca57474aa8fc68e)), refs [#767](https://github.com/Rawframe-Project/maul-window/issues/767)
+* **x11:** keep maximized beneath a window that is minimized at once ([#768](https://github.com/Rawframe-Project/maul-window/issues/768)) ([9bb5500](https://github.com/Rawframe-Project/maul-window/commit/9bb55007239659e8b653dcc7df87536a10fe3da4)), refs [#753](https://github.com/Rawframe-Project/maul-window/issues/753)
+* **x11:** tell a lost maximized by the time since the frame ([#766](https://github.com/Rawframe-Project/maul-window/issues/766)) ([839d6f1](https://github.com/Rawframe-Project/maul-window/commit/839d6f1beba9537f1a0093ec7a5ec95e282f8442)), refs [#756](https://github.com/Rawframe-Project/maul-window/issues/756)
+
 ## [0.19.2](https://github.com/Rawframe-Project/maul-window/compare/v0.19.1...v0.19.2) (2027-01-01)
 
 Under GNOME, on X11 and on Wayland, a window keeps what its program gave

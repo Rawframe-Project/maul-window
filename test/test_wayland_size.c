@@ -12,6 +12,9 @@
 //   is;
 // - one that names the window's own size ends none of this: the window may
 //   have gone to another size and back, and the other is still to come;
+// - one that the compositor never knew, as the window filled the screen first,
+//   is what the window comes back to, and no larger than it can be on another
+//   monitor;
 // - a size taken back is told once.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
@@ -36,7 +39,9 @@
 // When the compositor sends its configure: with nothing asked, before it reads
 // the request, once it has, once the size was shown too, or half a second
 // later with nothing shown; or once it has read two, of which the first is the
-// size it names and the second the one before, which it named unread.
+// size it names and the second the one before, which it named unread. Or with
+// nothing asked as well, and how large a window can be from then on: as large
+// as the screen, or as another smaller one.
 typedef enum When
 {
     whenNothing,
@@ -45,6 +50,8 @@ typedef enum When
     whenShown,
     whenHidden,
     whenBack,
+    whenLarge,
+    whenSmall,
 } When;
 
 typedef struct Step
@@ -159,7 +166,7 @@ static const Step s_steps[] = {
      {1280.0f, 800.0f},
      1,
      "the screen's, maximized"},
-    {whenNothing,
+    {whenLarge,
      {0.0f, 0.0f},
      false,
      {510, 305},
@@ -167,6 +174,38 @@ static const Step s_steps[] = {
      {510.0f, 305.0f},
      1,
      "and back from there"},
+    {whenUnread,
+     {1000.0f, 700.0f},
+     false,
+     {1280, 800},
+     MAXIMIZE | ACTIVE,
+     {1280.0f, 800.0f},
+     2,
+     "maximized before it knew the size"},
+    {whenNothing,
+     {0.0f, 0.0f},
+     false,
+     {510, 305},
+     ACTIVE,
+     {1000.0f, 700.0f},
+     1,
+     "the one before, back from there"},
+    {whenUnread,
+     {1100.0f, 750.0f},
+     false,
+     {1280, 800},
+     MAXIMIZE | ACTIVE,
+     {1280.0f, 800.0f},
+     2,
+     "maximized before it knew another"},
+    {whenSmall,
+     {0.0f, 0.0f},
+     false,
+     {790, 590},
+     ACTIVE,
+     {800.0f, 600.0f},
+     1,
+     "back on a smaller monitor"},
 };
 
 #define STEPS ((int)(sizeof(s_steps) / sizeof(s_steps[0])))
@@ -231,7 +270,7 @@ static void Ask(mwinContext* context, Program* program)
         ServerSendConfigure(program->server, (int32_t)step->asked.width,
                             (int32_t)step->asked.height, nullptr, 0);
     }
-    if (step->when != whenNothing)
+    if (step->when != whenNothing && step->when != whenLarge && step->when != whenSmall)
     {
         CHECK(mwinWindow_RequestSize(context, program->window, step->asked, nullptr) ==
                   mwin_success,
@@ -280,6 +319,12 @@ static bool Configure(Program* program)
         {
             states[count++] = state;
         }
+    }
+    if (step->when == whenLarge || step->when == whenSmall)
+    {
+        bool large = step->when == whenLarge;
+        xdg_toplevel_send_configure_bounds(program->server->toplevel, large ? 1280 : 800,
+                                           large ? 800 : 600);
     }
     ServerSendConfigure(program->server, step->named[0], step->named[1], states, count);
     pthread_mutex_unlock(&program->server->lock);

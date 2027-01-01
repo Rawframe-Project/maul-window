@@ -232,10 +232,12 @@ static void OnClose(void* data, struct xdg_toplevel* toplevel)
 static void OnConfigureBounds(void* data, struct xdg_toplevel* toplevel, int32_t width,
                               int32_t height)
 {
-    (void)data;
     (void)toplevel;
-    (void)width;
-    (void)height;
+    mwinWaylandWindow* window = data;
+    bool given = width > 0 && width <= MWIN_WAYLAND_MAX_SIZE && height > 0 &&
+                 height <= MWIN_WAYLAND_MAX_SIZE;
+    window->bounds[0] = given ? width : 0;
+    window->bounds[1] = given ? height : 0;
 }
 
 static void OnCapabilities(void* data, struct xdg_toplevel* toplevel, struct wl_array* list)
@@ -372,6 +374,23 @@ static void Reconfigure(mwinWaylandWindow* window, bool resized)
     AnswerMode(window);
 }
 
+// Makes the size that a window comes back to from filling the screen fit where
+// it is now, which may be another monitor than the size was asked for on. What
+// the compositor names then is not taken, as it may not know that size.
+static void FitOwnSize(mwinWaylandWindow* window)
+{
+    bool same =
+        window->bounds[0] == window->sizeBounds[0] && window->bounds[1] == window->sizeBounds[1];
+    int32_t height =
+        window->bounds[1] - mwinWaylandCaptionOf(window->platform, window, mwin_modeWindowed);
+    if (!window->sizeMissed || same || window->bounds[0] == 0 || height <= 0)
+    {
+        return;
+    }
+    window->ownSize.width = fminf(window->ownSize.width, (float)window->bounds[0]);
+    window->ownSize.height = fminf(window->ownSize.height, (float)height);
+}
+
 static void OnSurfaceConfigure(void* data, struct xdg_surface* surface, uint32_t serial)
 {
     mwinWaylandWindow* window = data;
@@ -386,6 +405,10 @@ static void OnSurfaceConfigure(void* data, struct xdg_surface* surface, uint32_t
     bool fits = window->proposedWidth > 0 && window->proposedWidth <= MWIN_WAYLAND_MAX_SIZE &&
                 height > 0 && height <= MWIN_WAYLAND_MAX_SIZE;
     bool windowed = window->popup == nullptr && window->proposedMode == mwin_modeWindowed;
+    if (windowed)
+    {
+        FitOwnSize(window);
+    }
     // Left to the window, a windowed one has its own size: some compositors
     // say no more to one that filled the screen.
     mwinSize size = windowed ? window->ownSize : window->size;

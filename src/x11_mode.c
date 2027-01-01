@@ -901,7 +901,8 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot)
             // Late or not.
             NoteLeft(platform, window);
         }
-        if (window->withdrawn && window->managed && !window->unsettled)
+        // Mutter takes it out of its frame only now, which moves it.
+        if (window->withdrawn && window->managed && !window->unsettled && !window->framed)
         {
             EndWait(platform, window, false);
         }
@@ -913,6 +914,16 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot)
     if (!window->unsettled && !window->withdrawn && window->askedMode >= 0)
     {
         AskNext(platform, window, false);
+    }
+}
+
+void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, xcb_window_t parent)
+{
+    mwinX11Window* window = &platform->windows[slot];
+    window->framed = parent != platform->screen->root;
+    if (!window->framed && window->withdrawn)
+    {
+        mwinX11OnManaged(platform, slot);
     }
 }
 

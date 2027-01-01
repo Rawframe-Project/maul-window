@@ -453,9 +453,11 @@ static inline void Answer(Order* order, mwinContext* context, const mwinCompleti
     mwinOutcome outcome = completion->outcome;
     Wanted* wanted = &order->wanted[asked->window];
     bool refused = outcome == mwin_outcomeDenied && asked->crossed && asked->kind == stepMode;
-    if (refused && !asked->gone)
+    bool missed = outcome == mwin_outcomeDenied && asked->kind == stepMode &&
+                  order->server->allows(order, context, asked, outcome);
+    if ((refused || missed) && !asked->gone)
     {
-        // The user was first, or last.
+        // The user was first, or last, or the server too late.
         wanted->anyMode = true;
     }
     if (outcome == mwin_outcomeDone && !asked->gone && asked->kind == stepSize)

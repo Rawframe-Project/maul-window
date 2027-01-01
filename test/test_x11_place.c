@@ -51,7 +51,9 @@ typedef enum Step
     // With the test's own window manager only: another is not late when told,
     // and may have its own way with a window as large as the screen.
     stepHiddenLate,
-    stepShownAfterLate,
+    stepMovedAfterLate,
+    stepShownMovedAfterLate,
+    stepPlacedAfterLate,
     stepHiddenFilledLate,
     stepShownAfterFilledLate,
     stepSizedByOther,
@@ -74,7 +76,9 @@ static const char* const s_steps[] = {"made",
                                       "shown where the other program put it",
                                       "placed back",
                                       "hidden, and let go of late",
-                                      "shown where it was before that",
+                                      "moved by another program once it was let go of",
+                                      "shown where that program put it",
+                                      "placed back once more",
                                       "hidden as the user makes it fullscreen, and let go of late",
                                       "shown where it was before that and the user",
                                       "made as large as the screen by another program",
@@ -97,6 +101,8 @@ static mwinResult Create(mwinContext* context, Program* program)
     mwinWindowDef def = mwinDefaultWindowDef();
     def.size = (mwinSize){WIDTH, HEIGHT};
     def.style = mwin_styleResizable | (program->decorated ? mwin_styleDecorated : 0);
+    // Each of the two ways to let go of a window once.
+    program->manager.movesLast = program->decorated;
     program->step = stepMade;
     program->stepNs = NowNs();
     program->rightNs = 0;
@@ -138,7 +144,7 @@ static bool IsRight(mwinContext* context, Program* program, const mwinWindowStat
                Given(&program->manager, window, mwin_modeBorderlessFullscreen) &&
                state->size.width == (float)SCREEN_WIDTH;
     }
-    if (program->step == stepMovedByOther)
+    if (program->step == stepMovedByOther || program->step == stepMovedAfterLate)
     {
         return !state->visible && IsAt(program, state, window, (mwinPosition){MOVED_X, MOVED_Y},
                                        (mwinSize){WIDTH, HEIGHT});
@@ -149,10 +155,11 @@ static bool IsRight(mwinContext* context, Program* program, const mwinWindowStat
     {
         return shows;
     }
+    bool moved = program->step == stepShownMoved || program->step == stepShownMovedAfterLate;
     bool large = program->step >= stepSizedByOther;
-    mwinPosition place = large                             ? (mwinPosition){0.0f, 0.0f}
-                         : program->step == stepShownMoved ? (mwinPosition){MOVED_X, MOVED_Y}
-                                                           : (mwinPosition){PLACE_X, PLACE_Y};
+    mwinPosition place = large   ? (mwinPosition){0.0f, 0.0f}
+                         : moved ? (mwinPosition){MOVED_X, MOVED_Y}
+                                 : (mwinPosition){PLACE_X, PLACE_Y};
     mwinSize size =
         large ? (mwinSize){(float)SCREEN_WIDTH, (float)SCREEN_HEIGHT} : (mwinSize){WIDTH, HEIGHT};
     return shows && IsAt(program, state, window, place, size);
@@ -185,12 +192,14 @@ static bool Ask(mwinContext* context, Program* program, Step next)
     switch (next)
     {
     case stepMovedByOther:
+    case stepMovedAfterLate:
         xcb_configure_window(program->manager.connection, Handle(context, window),
                              XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, moved);
         xcb_flush(program->manager.connection);
         return true;
     case stepPlaced:
     case stepPlacedBack:
+    case stepPlacedAfterLate:
         return mwinWindow_RequestPosition(context, window, (mwinPosition){PLACE_X, PLACE_Y},
                                           nullptr) == mwin_success;
     case stepFullscreen:

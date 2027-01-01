@@ -105,6 +105,8 @@ typedef struct Manager
     // Whether it maps a minimized window that comes back a step after it says
     // so, and the one it is to map.
     bool mapsLater;
+    // It takes a window out of its frame only once it said that it let go.
+    bool movesLast;
     xcb_window_t back;
     Before kept[MANAGER_KEPT];
     int keptNext;
@@ -330,6 +332,20 @@ static inline void MoveByFrame(const Manager* manager, xcb_window_t window, int3
     free(now);
 }
 
+// Takes a window out of its frame as Mutter does, which moves it, and tells
+// the program so.
+static inline void LeaveFrame(const Manager* manager, xcb_window_t window)
+{
+    xcb_get_geometry_reply_t* now = xcb_get_geometry_reply(
+        manager->connection, xcb_get_geometry(manager->connection, window), nullptr);
+    if (now != nullptr)
+    {
+        xcb_reparent_window(manager->connection, window, manager->root,
+                            (int16_t)(now->x - FRAME_LEFT), (int16_t)(now->y - FRAME_TOP));
+    }
+    free(now);
+}
+
 static inline void OnMapRequest(Manager* manager, xcb_window_t window)
 {
     if (StateOf(manager, window) != stateWithdrawn)
@@ -487,12 +503,19 @@ static inline int ManageSome(Manager* manager, int most)
                 // It may have mapped it again before it heard.
                 KeptOf(manager, unmap->window)->unmaps += Mapped(manager, unmap->window);
                 xcb_unmap_window(manager->connection, unmap->window);
-                MoveByFrame(manager, unmap->window, -1);
+                if (!manager->movesLast)
+                {
+                    MoveByFrame(manager, unmap->window, -1);
+                }
                 manager->taken = manager->taken == unmap->window ? 0 : manager->taken;
                 manager->focused = manager->focused == unmap->window ? 0 : manager->focused;
                 xcb_delete_property(manager->connection, unmap->window,
                                     manager->atoms[atomNetState]);
                 xcb_delete_property(manager->connection, unmap->window, manager->atoms[atomState]);
+                if (manager->movesLast)
+                {
+                    LeaveFrame(manager, unmap->window);
+                }
             }
             break;
         default:

@@ -488,13 +488,16 @@ jobs:
       - name: Install the window managers
         run: |
           apt-get update -q
-          apt-get install -y -q --no-install-recommends openbox xfwm4 metacity icewm dbus-x11
+          apt-get install -y -q --no-install-recommends openbox xfwm4 metacity icewm dbus-x11 mutter kwin-x11
       - name: Build
         run: |
           cmake --preset linux-clang-20
           cmake --build --preset linux-clang-20 --target test_x11_hidden_mode test_x11_asks test_x11_place
       - name: The tests under each
         run: tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks,place}
+      # The other two find faults of their own under Mutter.
+      - name: Where windows are, under what most desktops run
+        run: MANAGERS="mutter kwin_x11" tools/run_x11_managers.sh out/linux-clang-20/test_x11_place
 
   # Requests in any order of two windows against a server that is late, every
   # night with other rounds than any night before: the run's number is where
@@ -525,6 +528,10 @@ jobs:
           code=0
           for test in x11 wayland; do
             "out/linux-clang-20-asan/test_${test}_order" "seed=$SEED" rounds=100000000 seconds=600 &
+          done
+          # Steps that wait for up to two seconds, mostly asleep.
+          for i in 1 2 3 4 5 6 7 8; do
+            out/linux-clang-20-asan/test_x11_order "seed=$((SEED + i * 100000))" rounds=100000000 seconds=600 pauses=20 &
           done
           for job in $(jobs -p); do wait "$job" || code=1; done
           exit "$code"

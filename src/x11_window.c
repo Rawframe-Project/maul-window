@@ -807,6 +807,16 @@ bool mwinX11HandleWindowEvent(mwinX11Platform* platform, const xcb_generic_event
     case XCB_CONFIGURE_NOTIFY:
         OnConfigure(platform, (const xcb_configure_notify_event_t*)event);
         return true;
+    case XCB_REPARENT_NOTIFY:
+    {
+        const xcb_reparent_notify_event_t* moved = (const xcb_reparent_notify_event_t*)event;
+        int32_t slot = mwinX11SlotOf(platform, moved->window);
+        if (slot >= 0)
+        {
+            mwinX11OnReparented(platform, (uint32_t)slot, moved->parent);
+        }
+        return true;
+    }
     case XCB_MAP_NOTIFY:
     case XCB_UNMAP_NOTIFY:
     {

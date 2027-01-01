@@ -3,13 +3,13 @@
 # its own: the arguments "running all" have a test take the window manager
 # that runs on DISPLAY for its own, and check everything it can.
 #
-#   tools/run_x11_managers.sh <test program>...
+#   [MANAGERS="openbox mutter"] tools/run_x11_managers.sh <test program>...
 #
 # A window manager that does not start fails the run: the tests wait for it
 # to take a window first.
 set -euo pipefail
 
-managers=(openbox xfwm4 metacity icewm)
+read -ra managers <<<"${MANAGERS:-openbox xfwm4 metacity icewm}"
 work=$(mktemp -d)
 
 # The display number an Xvfb chose, once it takes connections.
@@ -40,7 +40,9 @@ under() {
     pids+=($!)
     DISPLAY=":$(display "$HOME/display")"
     export DISPLAY
-    dbus-run-session -- "$manager" >"$HOME/log" 2>&1 &
+    local command=("$manager")
+    [ "$manager" != mutter ] || command=(mutter --x11)
+    dbus-run-session -- "${command[@]}" >"$HOME/log" 2>&1 &
     pids+=($!)
     for test in "$@"; do
         echo "== $(basename "$test") under $manager"

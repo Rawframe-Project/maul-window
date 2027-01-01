@@ -1,0 +1,95 @@
+name: probe
+on:
+  push:
+    branches: [probe-cross]
+permissions: {}
+jobs:
+  own:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: &image
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+      options: --init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - shell: bash {0}
+        run: |
+          cmake --preset linux-gcc-14 >/dev/null; cmake --build --preset linux-gcc-14 -- -k 0 > g.txt 2>&1; echo "== gcc: exit $?"; grep -E "error|FAILED" g.txt | head
+          p=linux-clang-20-asan
+          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
+          make() { cmake --preset $p >/dev/null; cmake --build --preset $p "$@" 2>&1 | grep -E "error|FAILED|warning:"; }
+          many() { local l=$(mktemp); for i in $(seq $2); do ./out/$p/test_$1 > $l 2>&1 && echo "$1 pass" || { echo "$1 fail"; grep -E "FAIL|LATE|WRONG|timed" $l | cut -c1-170; }; done | sort | uniq -c; }
+          make
+          echo "== new"; many x11_unasked 30; many x11_redecorated 20; many x11_table 2; many x11_hidden_mode 3; many x11_place 3; many x11_blinks 2; many x11_late 3
+          echo "== all"; ctest --preset $p -R "x11|wayland" 2>&1 | grep -E "tests passed|Failed|FAIL|Not Run|Skipped" | head
+          echo "== asks"; timeout 600 ./out/$p/test_x11_asks all > b.txt 2>&1; echo "all: exit $?"; grep -E "WRONG|checked" b.txt | cut -c1-330 | head -20
+          echo "== the seed"; for i in $(seq 200); do ./out/$p/test_x11_order seed=1869001571 rounds=1 > /dev/null 2>&1 && echo right || echo WRONG; done | sort | uniq -c
+          echo "== rounds"; for k in 0 1 2 3; do timeout 700 ./out/$p/test_x11_order seed=$((1869000000+k*100000000)) rounds=100000000 seconds=400 failures=5 > o$k.txt 2>&1 & done; wait; tail -qn 1 o*.txt; grep -hE "^  [AB]: wanted|WRONG|^  [AB]|^    [0-9]" o*.txt | cut -c1-330 | head -50
+          tools/check.sh quick > c.txt 2>&1; echo "== check quick: exit $?"; grep -E "error|FAIL|unmarked|over" c.txt | head
+          git checkout -q ab1087857076706779a1f74beca57474aa8fc68e -- src; make --target test_x11_unasked; echo "== main"; many x11_unasked 10; git checkout -q HEAD -- src
+          echo "== end"
+  x11-managers:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/rawframe-project/ci-cpp:2026.12.26@sha256:6cd347e33cafa059755c6fcc80dfed8985e692df97c44153f0b705844a2d70e1
+      options: --init
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the window managers
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends openbox xfwm4 metacity icewm dbus-x11 mutter kwin-x11
+      - name: Build
+        run: |
+          cmake --preset linux-clang-20
+          cmake --build --preset linux-clang-20 --target test_x11_hidden_mode test_x11_asks test_x11_blinks test_x11_place test_x11_table
+      - name: The tests under each
+        run: tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks,blinks,place,table}
+      # x11_asks still finds faults under these two.
+      - name: Those that pass under what most desktops run
+        run: MANAGERS=kwin_x11 tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,blinks,place,table}; for i in 1; do MANAGERS=mutter tools/run_x11_managers.sh out/linux-clang-20/test_x11_{hidden_mode,asks,blinks,place,table}; done
+
+  # The same under a newer Mutter than the image's Ubuntu has: Debian 13's.
+  # Ubuntu 24.04's takes a mode away as it puts a window into its frame, this
+  # one only the size and place.
+
+  x11-mutter-new:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 30
+    container:
+      image: debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+      options: --init
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the window manager and what the tests build with
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates clang cmake ninja-build pkg-config python3 xvfb weston dbus dbus-x11 mutter \
+            libxcb1-dev 'libxcb-*-dev' libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libxkbcommon-x11-dev libdbus-1-dev
+          mutter --version
+      - name: Build
+        run: |
+          cmake -S . -B out/debian -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DMAUL_WINDOW_BUILD_TESTS=ON
+          cmake --build out/debian --target test_x11_hidden_mode test_x11_asks test_x11_blinks test_x11_place test_x11_table
+      - name: The tests under it
+        run: MANAGERS=mutter tools/run_x11_managers.sh out/debian/test_x11_{hidden_mode,asks,blinks,place,table}
+

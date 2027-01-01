@@ -5,6 +5,22 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.19.0](https://github.com/Rawframe-Project/maul-window/compare/v0.18.6...v0.19.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **x11:** on X11 a position asked for with mwinWindow_RequestPosition is that of the window's content, as the position the window reports always was, and no longer that of its frame. A decorated window lands higher and further left than before by its title bar and border. A program that took the frame off the position it asked for leaves that out now. One that asks for 0, 0 puts the title bar above the screen's edge where the window manager lets it.
+
+### Fixed
+
+* **android:** ask again for a keyboard that Android let drop ([#742](https://github.com/Rawframe-Project/maul-window/issues/742)) ([f5aa639](https://github.com/Rawframe-Project/maul-window/commit/f5aa6394dab7fa5373d4c6aa060ff993a4ef2418)), refs [#735](https://github.com/Rawframe-Project/maul-window/issues/735)
+* **android:** close a keyboard shown without text input by the back key ([#731](https://github.com/Rawframe-Project/maul-window/issues/731)) ([98d36e6](https://github.com/Rawframe-Project/maul-window/commit/98d36e6201cbef25697fd741338d73baf98b171f)), refs [#719](https://github.com/Rawframe-Project/maul-window/issues/719)
+* **win32:** have a full screen window follow its screen ([#729](https://github.com/Rawframe-Project/maul-window/issues/729)) ([b9e8979](https://github.com/Rawframe-Project/maul-window/commit/b9e897947ba399dd48407d01f2847c638d42a84a)), refs [#727](https://github.com/Rawframe-Project/maul-window/issues/727)
+* **win32:** report a minimized full screen window, and leave maximized ([#726](https://github.com/Rawframe-Project/maul-window/issues/726)) ([e4b36a9](https://github.com/Rawframe-Project/maul-window/commit/e4b36a9a50b3016178abd59468b4e57ac8be5d2f)), refs [#721](https://github.com/Rawframe-Project/maul-window/issues/721) [#722](https://github.com/Rawframe-Project/maul-window/issues/722)
+* **win32:** tell a window's size in units as the scale alone changes it ([#733](https://github.com/Rawframe-Project/maul-window/issues/733)) ([ebe6b1b](https://github.com/Rawframe-Project/maul-window/commit/ebe6b1bf5b14a4d96e0d9545a1b5a0797bf7701d)), refs [#730](https://github.com/Rawframe-Project/maul-window/issues/730)
+* **x11:** place a window by its content, and keep it through a hide ([#737](https://github.com/Rawframe-Project/maul-window/issues/737)) ([2bea9d9](https://github.com/Rawframe-Project/maul-window/commit/2bea9d9da7f9479b0f4145614bad297571f2d8fa)), refs [#723](https://github.com/Rawframe-Project/maul-window/issues/723) [#739](https://github.com/Rawframe-Project/maul-window/issues/739)
+
 ## [0.18.6](https://github.com/Rawframe-Project/maul-window/compare/v0.18.5...v0.18.6) (2027-01-01)
 
 An on-screen keyboard on Android stays when the user turns the phone. On

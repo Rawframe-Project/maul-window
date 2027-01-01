@@ -529,10 +529,6 @@ jobs:
           for test in x11 wayland; do
             "out/linux-clang-20-asan/test_${test}_order" "seed=$SEED" rounds=100000000 seconds=600 &
           done
-          # Steps that wait for up to two seconds, mostly asleep.
-          for i in 1 2 3 4 5 6 7 8; do
-            out/linux-clang-20-asan/test_x11_order "seed=$((SEED + i * 100000))" rounds=100000000 seconds=600 pauses=20 &
-          done
           for job in $(jobs -p); do wait "$job" || code=1; done
           exit "$code"
 

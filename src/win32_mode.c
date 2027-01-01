@@ -49,6 +49,28 @@ static void Show(const mwinWin32Window* window, int show)
     }
 }
 
+static RECT MonitorBounds(HWND hwnd)
+{
+    MONITORINFO info = {.cbSize = sizeof(info)};
+    GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info);
+    return info.rcMonitor;
+}
+
+void mwinWin32CoverMonitor(const mwinWin32Window* window)
+{
+    RECT rect = {0};
+    if (!window->fullscreen || IsIconic(window->hwnd) || !GetWindowRect(window->hwnd, &rect))
+    {
+        return;
+    }
+    RECT bounds = MonitorBounds(window->hwnd);
+    if (!IsRectEmpty(&bounds) && !EqualRect(&rect, &bounds))
+    {
+        SetWindowPos(window->hwnd, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
+                     bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+    }
+}
+
 // A popup covering a monitor, by its slot, or the window's own for -1;
 // the windowed placement is kept from the first time. A fullscreen
 // window asked for another monitor moves to it.
@@ -56,6 +78,7 @@ static void EnterFullscreen(mwinWin32Window* window, int32_t monitor)
 {
     if (window->fullscreen && monitor < 0)
     {
+        mwinWin32CoverMonitor(window);
         return;
     }
     if (!window->fullscreen)
@@ -71,9 +94,7 @@ static void EnterFullscreen(mwinWin32Window* window, int32_t monitor)
     }
     else
     {
-        MONITORINFO info = {.cbSize = sizeof(info)};
-        GetMonitorInfoW(MonitorFromWindow(window->hwnd, MONITOR_DEFAULTTONEAREST), &info);
-        bounds = info.rcMonitor;
+        bounds = MonitorBounds(window->hwnd);
     }
     bool entering = !window->fullscreen;
     window->fullscreen = true;

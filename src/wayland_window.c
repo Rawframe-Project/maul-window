@@ -189,6 +189,7 @@ static void OnToplevelConfigure(void* data, struct xdg_toplevel* toplevel, int32
     window->proposedMode = mwin_modeWindowed;
     window->proposedActivated = false;
     window->proposedSuspended = false;
+    window->proposedSized = false;
     const uint32_t* state = states->data;
     for (size_t i = 0; i < states->size / sizeof(uint32_t); i++)
     {
@@ -208,6 +209,13 @@ static void OnToplevelConfigure(void* data, struct xdg_toplevel* toplevel, int32
             break;
         case XDG_TOPLEVEL_STATE_SUSPENDED:
             window->proposedSuspended = true;
+            break;
+        case XDG_TOPLEVEL_STATE_RESIZING:
+        case XDG_TOPLEVEL_STATE_TILED_LEFT:
+        case XDG_TOPLEVEL_STATE_TILED_RIGHT:
+        case XDG_TOPLEVEL_STATE_TILED_TOP:
+        case XDG_TOPLEVEL_STATE_TILED_BOTTOM:
+            window->proposedSized = true;
             break;
         default:
             break;
@@ -380,11 +388,23 @@ static void OnSurfaceConfigure(void* data, struct xdg_surface* surface, uint32_t
     bool windowed = window->popup == nullptr && window->proposedMode == mwin_modeWindowed;
     // Left to the window, a windowed one has its own size: some compositors
     // say no more to one that filled the screen.
-    mwinSize size = fits ? (mwinSize){(float)window->proposedWidth, (float)height}
-                         : (windowed ? window->ownSize : window->size);
+    mwinSize size = windowed ? window->ownSize : window->size;
+    if (fits)
+    {
+        size = (mwinSize){(float)window->proposedWidth, (float)height};
+        size = windowed ? mwinWaylandNamedSize(window, size) : size;
+    }
+    if (!windowed)
+    {
+        mwinWaylandMissSize(window);
+    }
     bool resized = size.width != window->size.width || size.height != window->size.height;
     window->size = size;
-    window->ownSize = windowed ? size : window->ownSize;
+    if (windowed && !fits && resized && window->configured)
+    {
+        // Its own size again, which the compositor left to it.
+        mwinWaylandAskSize(window);
+    }
     if (!window->configured)
     {
         Establish(window);
@@ -594,6 +614,7 @@ void mwinWaylandDestroyWindow(mwinContext* context, uint32_t slot)
     mwinWaylandDropActivation(window);
     ForgetModeRead(window);
     mwinWaylandForgetMinimize(window);
+    mwinWaylandForgetSize(window);
     if (window->viewport != nullptr)
     {
         (void)mwinWlRequest(api, window->viewport, WP_VIEWPORT_DESTROY, nullptr,
@@ -707,6 +728,7 @@ static int RequestSize(mwinWaylandWindow* window, const mwinWindow* core, mwinSi
     if (window->configured)
     {
         ApplySurfaceSize(window);
+        mwinWaylandAskSize(window);
         PostSize(window);
         mwinWaylandUpdateFrame(window->platform, window->slot);
     }
@@ -742,6 +764,7 @@ static int AskMode(mwinWaylandWindow* window, uint32_t index, const mwinRequest*
         // No compositor need say anything to it.
         return mwin_outcomeDone;
     }
+    window->sizeCrossesMode = window->sizeCrossesMode && window->modeRequest >= 0;
     window->modeRequest = (int32_t)index;
     ForgetModeRead(window);
     window->modeRead = mwinWaylandAwaitRead(window, &s_modeReadListener);

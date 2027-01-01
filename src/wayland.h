@@ -114,11 +114,32 @@ typedef struct mwinWaylandWindow
     mwinWindowMode proposedMode;
     bool proposedActivated;
     bool proposedSuspended;
+    // The compositor sizes the window, asked or not: it is tiled, or the user
+    // sizes it.
+    bool proposedSized;
     // The size the window has, in logical units, and its scale: in 120ths
     // from fractional scaling, or an integer buffer scale.
     mwinSize size;
     // The size it had last as it was windowed, or is to have.
     mwinSize ownSize;
+    // A size the program asked for, of which the compositor may not know yet:
+    // what comes once it has read what was sent with it, and once the
+    // renderer's picture after it is shown, which the size counts from. Each
+    // is awaited once more where another size was asked for meanwhile.
+    bool sizeDoubted;
+    struct wl_callback* sizeRead;
+    bool sizeReadAnew;
+    struct wl_callback* sizeShown;
+    bool sizeShownAnew;
+    // How long the picture is waited for, once the compositor had read it: a
+    // window that is hidden gets none.
+    uint64_t sizeUntilNs;
+    // It was asked for with a mode request in flight. A compositor that granted
+    // that mode by then keeps the size from before it for the windowed window.
+    bool sizeCrossesMode;
+    // The window filled the screen before the compositor knew the size, which
+    // then has the one before for when it is windowed again.
+    bool sizeMissed;
     uint32_t scale120;
     int32_t bufferScale;
     // The first configure made the window (mwin_eventWindowCreated).

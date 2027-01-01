@@ -4,13 +4,18 @@
 // Requests in any order (any_order.h) of two Wayland windows, against a
 // shell of the test's own on the compositor of wayland_server.h. It reads
 // at once what comes and answers late, in any way, one configure for all
-// that was asked by then, as compositors do; a round's way says whether it
-// answers a mode the window has already, whether it gives back the size from
-// before a window filled the screen or leaves it to the client, and whether
-// it says something else once it has read a request for a mode and grants it
-// after. The user has the shell change a window, or minimizes it by the
-// button of its frame. What was asked last is what holds, by the shell and
-// by the windows' state.
+// that was asked by then, as compositors do. A round's way says whether it
+// - answers a mode the window has already;
+// - gives back the size from before a window filled the screen, or leaves it
+//   to the client;
+// - says something else once it has read a request for a mode, and grants it
+//   after;
+// - names a window's size in every configure: the one it knows, which is the
+//   client's only once a picture in it was shown; and sends one as it hears of
+//   another size, and as it shows one.
+// The user has the shell change a window, or minimizes it by the button of
+// its frame. What was asked last is what holds, by the shell and by the
+// windows' state.
 // Skipped (exit status 77) without XDG_RUNTIME_DIR or xkb data.
 
 #include "any_order.h"
@@ -32,6 +37,7 @@ enum
     wayAnswersSame = 1,
     wayLeavesSize = 2,
     wayGrantsLater = 4,
+    wayNamesSize = 8,
 };
 
 // A toplevel: what the client asked of it, and what it is owed.
@@ -59,6 +65,8 @@ typedef struct Role
     // configured last.
     int32_t own[2];
     bool filled;
+    // The size it had as it was last shown.
+    int32_t known[2];
     // The last configure sent to a window that did not fill the screen, and
     // whether the client acknowledged that or a later one last: what it says
     // of its size before is of one that filled it.
@@ -71,6 +79,9 @@ static Role s_roles[ROLES];
 // Requests read since the last turn.
 static int s_heard;
 static int s_way;
+// The server's turns, of which each so manieth shows what was drawn.
+static int s_turns;
+#define SHOWN_TURNS 4
 
 static Role* RoleOf(const struct wl_resource* resource)
 {
@@ -256,8 +267,14 @@ static void SetGeometry(struct wl_client* client, struct wl_resource* resource, 
     if (!role->filled && !role->fullscreen && !role->maximized &&
         (role->ownAcked || !role->configured))
     {
+        bool other = role->own[0] != width || role->own[1] != height;
+        role->due = role->due || (other && role->configured && (s_way & wayNamesSize) != 0);
         role->own[0] = width;
         role->own[1] = height;
+        if (!role->configured)
+        {
+            memcpy(role->known, role->own, sizeof(role->known));
+        }
     }
 }
 
@@ -335,8 +352,10 @@ static void Configure(Role* role)
     }
     bool fills = role->maximized || role->fullscreen;
     bool back = role->filled && !fills && (s_way & wayLeavesSize) == 0;
-    int32_t width = fills ? SCREEN_WIDTH : (back ? role->own[0] : 0);
-    int32_t height = fills ? SCREEN_HEIGHT : (back ? role->own[1] : 0);
+    bool names = (s_way & wayNamesSize) != 0 && role->configured && !role->filled && !fills;
+    const int32_t* size = names ? role->known : role->own;
+    int32_t width = fills ? SCREEN_WIDTH : (back || names ? size[0] : 0);
+    int32_t height = fills ? SCREEN_HEIGHT : (back || names ? size[1] : 0);
     xdg_toplevel_send_configure(role->toplevel, width, height, &states);
     wl_array_release(&states);
     xdg_surface_send_configure(role->xdgSurface, ++s_server.serial);
@@ -360,6 +379,7 @@ static void BeginRound(Order* order, const Round* round)
     memset(s_server.parts, 0, sizeof(s_server.parts));
     s_server.shell.parts = 0;
     s_way = round->way;
+    s_turns = 0;
     pthread_mutex_unlock(&s_server.lock);
 }
 
@@ -385,6 +405,24 @@ static int Serve(Order* order, int most)
         if (role->due)
         {
             Configure(role);
+        }
+    }
+    if (++s_turns % SHOWN_TURNS == 0)
+    {
+        did += ServerShowFrames(&s_server);
+        for (int i = 0; i < ROLES; i++)
+        {
+            Role* role = &s_roles[i];
+            if (role->configured && role->ownAcked && !role->filled && !role->fullscreen &&
+                !role->maximized)
+            {
+                // Also a size from while it had a mode that it has no more.
+                role->own[0] = role->geometry[2];
+                role->own[1] = role->geometry[3];
+            }
+            bool other = memcmp(role->known, role->own, sizeof(role->known)) != 0;
+            role->due = role->due || (other && role->configured && (s_way & wayNamesSize) != 0);
+            memcpy(role->known, role->own, sizeof(role->known));
         }
     }
     wl_display_flush_clients(s_server.display);

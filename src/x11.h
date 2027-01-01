@@ -175,8 +175,6 @@ typedef struct mwinX11Window
     uint32_t leftSize[2];
     bool left;
     bool heldStill;
-    // Whether it is in a window manager's frame.
-    bool framed;
     // Whether it was hidden in a mode, or while one may have been on its way.
     bool hiddenInMode;
     // Whether the size bounds are lifted, as fullscreen needs.

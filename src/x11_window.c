@@ -811,9 +811,9 @@ bool mwinX11HandleWindowEvent(mwinX11Platform* platform, const xcb_generic_event
     {
         const xcb_reparent_notify_event_t* moved = (const xcb_reparent_notify_event_t*)event;
         int32_t slot = mwinX11SlotOf(platform, moved->window);
-        if (slot >= 0)
+        if (slot >= 0 && moved->parent == platform->screen->root)
         {
-            mwinX11OnReparented(platform, (uint32_t)slot, moved->parent);
+            mwinX11OnUnframed(platform, (uint32_t)slot);
         }
         return true;
     }

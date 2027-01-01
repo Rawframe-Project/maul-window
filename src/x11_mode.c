@@ -901,8 +901,7 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot)
             // Late or not.
             NoteLeft(platform, window);
         }
-        // Mutter takes it out of its frame only now, which moves it.
-        if (window->withdrawn && window->managed && !window->unsettled && !window->framed)
+        if (window->withdrawn && window->managed && !window->unsettled)
         {
             EndWait(platform, window, false);
         }
@@ -917,13 +916,15 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot)
     }
 }
 
-void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, xcb_window_t parent)
+void mwinX11OnUnframed(mwinX11Platform* platform, uint32_t slot)
 {
     mwinX11Window* window = &platform->windows[slot];
-    window->framed = parent != platform->screen->root;
-    if (!window->framed && window->withdrawn)
+    if (window->withdrawn && !window->heldStill)
     {
-        mwinX11OnManaged(platform, slot);
+        // Mutter does it once WM_STATE is gone. What a window that shows
+        // already was given comes after it: the window manager carries that
+        // out, in order.
+        NoteLeft(platform, window);
     }
 }
 

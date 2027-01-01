@@ -334,22 +334,6 @@ static inline void MoveByFrame(const Manager* manager, xcb_window_t window, int3
     free(now);
 }
 
-// Tells the program that its window is in a frame now, as the X server does
-// where there is one.
-static inline void TellFramed(const Manager* manager, xcb_window_t window)
-{
-    union
-    {
-        xcb_reparent_notify_event_t event;
-        char bytes[32];
-    } framed = {0};
-    framed.event.response_type = XCB_REPARENT_NOTIFY;
-    framed.event.event = window;
-    framed.event.window = window;
-    framed.event.parent = manager->check;
-    xcb_send_event(manager->connection, 0, window, XCB_EVENT_MASK_STRUCTURE_NOTIFY, framed.bytes);
-}
-
 // Takes the window that is leaving out of its frame as Mutter does, which
 // moves it, and of which the X server tells the program.
 static inline void LeaveFrame(Manager* manager)
@@ -371,10 +355,6 @@ static inline void LeaveFrame(Manager* manager)
 
 static inline void OnMapRequest(Manager* manager, xcb_window_t window)
 {
-    if (manager->movesLast)
-    {
-        TellFramed(manager, window);
-    }
     if (StateOf(manager, window) != stateWithdrawn)
     {
         BringBack(manager, window);

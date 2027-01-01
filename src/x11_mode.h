@@ -76,8 +76,9 @@ void mwinX11FindManager(mwinX11Platform* platform);
 // Takes note that a window's _NET_WM_STATE changed.
 void mwinX11OnState(mwinX11Platform* platform, uint32_t slot);
 
-// Hears that a window was put into another: a frame, or the root window.
-void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, xcb_window_t parent);
+// Takes note that a window was put into the root window: taken out of a
+// window manager's frame, which moves it.
+void mwinX11OnUnframed(mwinX11Platform* platform, uint32_t slot);
 
 // Takes note that a window's WM_STATE changed: a window manager took it, or
 // let go of it.

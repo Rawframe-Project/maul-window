@@ -10,6 +10,7 @@
 #include "monotonic.h"
 #include "x11_ask.h"
 #include "x11_chrome.h"
+#include "x11_place.h"
 #include "x11_reply.h"
 
 #include <string.h>
@@ -210,12 +211,28 @@ MWIN_NODISCARD static bool ChoosePlaceOn(const mwinX11Platform* platform, mwinX1
     return true;
 }
 
+// Reports whether the window shows, when that changed. One that was hidden
+// before it came to show never does, whatever maps it meanwhile.
+static void KeepVisible(mwinX11Platform* platform, const mwinX11Window* window)
+{
+    const mwinWindowState* state = &platform->context->windows[window->slot].state;
+    bool shows = window->mapped && state->mode != mwin_modeMinimized &&
+                 (state->visible || !window->withdrawn);
+    if (state->visible != shows)
+    {
+        mwinEvent event = {.kind = shows ? mwin_eventShown : mwin_eventHidden,
+                           .timeNs = mwinMonotonicNow()};
+        mwinPost(platform->context, window->slot, &event);
+    }
+}
+
 // Reports the window's mode, when it changed.
 static void KeepMode(mwinX11Platform* platform, const mwinX11Window* window, mwinWindowMode mode)
 {
     if (platform->context->windows[window->slot].state.mode != mode)
     {
         PostMode(platform, window->slot, mode);
+        KeepVisible(platform, window);
     }
 }
 
@@ -238,6 +255,12 @@ static void SendMode(const mwinX11Platform* platform, mwinX11Window* window, mwi
     }
     ChangeState(platform, window->window, fullscreen ? stateAdd : stateRemove,
                 atoms[mwin_atomNetWmStateFullscreen], 0);
+    if (fullscreen)
+    {
+        // One that is maximized stays so beneath: Mutter would give it its
+        // windowed size, and leave it that small in full screen.
+        return;
+    }
     ChangeState(platform, window->window, maximized ? stateAdd : stateRemove,
                 atoms[mwin_atomNetWmStateMaximizedVert], atoms[mwin_atomNetWmStateMaximizedHorz]);
 }
@@ -262,11 +285,20 @@ static void AwaitBack(mwinX11Window* window, mwinWindowMode mode)
 }
 
 // Brings a minimized window back to show in a mode, ICCCM's way from
-// IconicState; the mode request waits for that.
+// IconicState, or EWMH's where it is mapped still; the mode request waits for
+// that.
 static void Raise(const mwinX11Platform* platform, mwinX11Window* window, mwinWindowMode mode)
 {
     AwaitBack(window, mode);
     Wait(window, mwin_x11AskMode);
+    if (window->mapped)
+    {
+        // The X server would say nothing of it to the window manager.
+        const uint32_t data[5] = {1, XCB_CURRENT_TIME, 0, 0, 0};
+        mwinX11SendToRoot(platform, window->window, platform->atoms[mwin_atomNetActiveWindow],
+                          data);
+        return;
+    }
     platform->api.mapWindow(platform->connection, window->window);
 }
 
@@ -284,7 +316,7 @@ MWIN_NODISCARD static bool MayBeMinimizing(const mwinX11Platform* platform,
                                            const mwinX11Window* window)
 {
     const mwinWindowState* state = &platform->context->windows[window->slot].state;
-    return state->mode != mwin_modeMinimized && (!state->visible || IsMinimizeSent(window));
+    return state->mode != mwin_modeMinimized && (!window->mapped || IsMinimizeSent(window));
 }
 
 // Asks for a mode the window has as far as is known: the user may have given
@@ -362,16 +394,14 @@ static void AskNext(mwinX11Platform* platform, mwinX11Window* window, bool late)
 
 // Whether the window is shown or hidden as asked: a shown one is mapped, or
 // kept minimized, and no wait is left.
-MWIN_NODISCARD static bool IsAsAsked(const mwinX11Platform* platform, const mwinX11Window* window,
-                                     bool visible)
+MWIN_NODISCARD static bool IsAsAsked(const mwinX11Window* window, bool visible)
 {
-    bool mapped = platform->context->windows[window->slot].state.visible;
     if (window->mapping || window->unmapping || window->unsettled)
     {
         return false;
     }
-    return visible ? !window->withdrawn && (mapped || window->iconic)
-                   : window->withdrawn && !mapped && !Waits(window, mwin_x11AskHide);
+    return visible ? !window->withdrawn && (window->mapped || window->iconic)
+                   : window->withdrawn && !window->mapped && !Waits(window, mwin_x11AskHide);
 }
 
 // Answers the request to show or hide the window once it is so, or denies it
@@ -384,7 +414,7 @@ static void AnswerVisible(const mwinX11Platform* platform, mwinX11Window* window
     }
     uint32_t request = (uint32_t)window->visibleRequest;
     const mwinWindow* core = &platform->context->windows[window->slot];
-    bool done = IsAsAsked(platform, window, core->requests[request].value.visible);
+    bool done = IsAsAsked(window, core->requests[request].value.visible);
     if (done || late)
     {
         window->visibleRequest = -1;
@@ -396,119 +426,10 @@ static void AnswerVisible(const mwinX11Platform* platform, mwinX11Window* window
 int mwinX11RequestVisible(mwinX11Platform* platform, mwinX11Window* window, uint32_t index)
 {
     const mwinWindow* core = &platform->context->windows[window->slot];
-    bool done = IsAsAsked(platform, window, core->requests[index].value.visible);
+    bool done = IsAsAsked(window, core->requests[index].value.visible);
     window->visibleRequest = done ? -1 : (int32_t)index;
     window->visibleDeadlineNs = 0;
     return done ? mwin_outcomeDone : -1;
-}
-
-// Whether the window is as large as its monitor and has not been so for long:
-// it may have a mode nobody has heard of yet, and that is not its own size.
-MWIN_NODISCARD static bool FillsMonitor(const mwinX11Platform* platform,
-                                        const mwinX11Window* window)
-{
-    const mwinContext* context = platform->context;
-    bool own = window->width == window->ownWidth && window->height == window->ownHeight;
-    if (own || window->monitor < 0 || context->monitors[window->monitor].status != mwin_slotLive)
-    {
-        return false;
-    }
-    mwinPixelRect bounds = context->monitors[window->monitor].info.bounds;
-    return window->width >= (uint32_t)bounds.width && window->height >= (uint32_t)bounds.height &&
-           mwinMonotonicNow() - window->seenNs < DEADLINE_NS;
-}
-
-void mwinX11KeepOwn(const mwinX11Platform* platform, mwinX11Window* window)
-{
-    uint64_t now = mwinMonotonicNow();
-    bool sameSize = window->width == window->seenWidth && window->height == window->seenHeight;
-    bool samePlace = window->x == window->seenX && window->y == window->seenY;
-    window->seenNs = sameSize && samePlace ? window->seenNs : now;
-    mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
-    bool settled = !window->withdrawn && !window->unsettled && window->askedMode < 0;
-    if (settled && mode == mwin_modeWindowed && !FillsMonitor(platform, window))
-    {
-        if (sameSize && !Waits(window, mwin_x11AskSize) && now >= window->sizeUntilNs)
-        {
-            window->ownWidth = window->width;
-            window->ownHeight = window->height;
-        }
-        if (samePlace && !Waits(window, mwin_x11AskPlace) && now >= window->placeUntilNs)
-        {
-            window->ownPlace[0] = (uint32_t)window->x;
-            window->ownPlace[1] = (uint32_t)window->y;
-            window->ownPlaced = true;
-        }
-    }
-    window->seenX = window->x;
-    window->seenY = window->y;
-    window->seenWidth = window->width;
-    window->seenHeight = window->height;
-}
-
-bool mwinX11FindPlace(const mwinX11Platform* platform, const mwinX11Window* window,
-                      int32_t place[2])
-{
-    const mwinX11Api* api = &platform->api;
-    xcb_translate_coordinates_reply_t* reply = api->translateCoordinatesReply(
-        platform->connection,
-        api->translateCoordinates(platform->connection, window->window, platform->screen->root, 0,
-                                  0),
-        nullptr);
-    if (reply == nullptr)
-    {
-        return false;
-    }
-    place[0] = reply->dst_x;
-    place[1] = reply->dst_y;
-    mwinReleaseSystemMemory(reply);
-    return true;
-}
-
-// Notes how a hidden window is as the window manager lets go of it: by a mode
-// the user gave it that nobody heard of, or at its frame's corner, where
-// metacity leaves one.
-static void NoteLeft(const mwinX11Platform* platform, mwinX11Window* window)
-{
-    window->left = mwinX11FindPlace(platform, window, window->leftPlace);
-    window->leftSize[0] = window->width;
-    window->leftSize[1] = window->height;
-    window->heldStill = false;
-}
-
-// Whether a hidden window is to have its own place again as it shows. Not one
-// that another program moved, which is neither where the window manager let
-// go of it nor where it was asked to be last.
-MWIN_NODISCARD static bool TakesOwnPlace(const mwinX11Platform* platform,
-                                         const mwinX11Window* window)
-{
-    int32_t now[2];
-    if (!window->ownPlaced || IsPopup(platform, window->slot) ||
-        !mwinX11FindPlace(platform, window, now))
-    {
-        return false;
-    }
-    bool left = window->left && now[0] == window->leftPlace[0] && now[1] == window->leftPlace[1];
-    bool asked =
-        now[0] == (int32_t)window->askedPlace[0] && now[1] == (int32_t)window->askedPlace[1];
-    if (window->hiddenMode == mwin_modeWindowed || window->hiddenMode == mwin_modeMinimized)
-    {
-        // Fullscreen may be for the monitor it was placed on since.
-        return left || asked || window->heldStill;
-    }
-    // One that is to fill a monitor fills the one it is on: where it was
-    // placed for that, or where it was hidden in such a mode.
-    return left && !window->hiddenInMode;
-}
-
-// Whether a hidden window is to have its own size again as it shows, by the
-// same rule.
-MWIN_NODISCARD static bool TakesOwnSize(const mwinX11Platform* platform,
-                                        const mwinX11Window* window)
-{
-    bool left = window->left && window->width == window->leftSize[0] &&
-                window->height == window->leftSize[1];
-    return !IsPopup(platform, window->slot) && (left || window->heldStill);
 }
 
 static void Map(mwinX11Platform* platform, mwinX11Window* window)
@@ -518,12 +439,12 @@ static void Map(mwinX11Platform* platform, mwinX11Window* window)
         mwinX11SetStates(platform, window);
         window->managed = platform->windowManager;
     }
-    if (TakesOwnPlace(platform, window))
+    if (mwinX11TakesOwnPlace(platform, window))
     {
         platform->api.configureWindow(platform->connection, window->window,
                                       XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, window->ownPlace);
     }
-    if (TakesOwnSize(platform, window))
+    if (mwinX11TakesOwnSize(platform, window))
     {
         // One as large as the screen is maximized by some window managers.
         const uint32_t size[2] = {window->ownWidth, window->ownHeight};
@@ -540,17 +461,9 @@ static void Map(mwinX11Platform* platform, mwinX11Window* window)
     platform->api.mapWindow(platform->connection, window->window);
 }
 
-static void Unmap(mwinX11Platform* platform, mwinX11Window* window)
+// Tells the window manager that the program took a window away.
+static void TellWithdrawn(const mwinX11Platform* platform, const mwinX11Window* window)
 {
-    window->unsettled = false;
-    window->unmapping = window->mapping || platform->context->windows[window->slot].state.visible;
-    window->visibleDeadlineNs = 0;
-    window->waitDeadlineNs = 0;
-    platform->api.unmapWindow(platform->connection, window->window);
-    if (IsPopup(platform, window->slot))
-    {
-        return;
-    }
     // A minimized window is unmapped already, so ICCCM has the program tell
     // the window manager itself.
     union
@@ -564,6 +477,20 @@ static void Unmap(mwinX11Platform* platform, mwinX11Window* window)
     platform->api.sendEvent(
         platform->connection, 0, platform->screen->root,
         XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT, event.bytes);
+}
+
+static void Unmap(mwinX11Platform* platform, mwinX11Window* window)
+{
+    window->unsettled = false;
+    window->unmapping = window->mapping || window->mapped;
+    window->visibleDeadlineNs = 0;
+    window->waitDeadlineNs = 0;
+    platform->api.unmapWindow(platform->connection, window->window);
+    if (IsPopup(platform, window->slot))
+    {
+        return;
+    }
+    TellWithdrawn(platform, window);
 }
 
 // The mode _NET_WM_STATE gives a window, or beneath minimized the one it is
@@ -724,6 +651,8 @@ int mwinX11RequestMode(mwinX11Platform* platform, mwinX11Window* window, uint32_
         KeepMode(platform, window, mode);
         return mwin_outcomeDone;
     }
+    // From here on windowed may be what the program wants.
+    window->maximizesUntilNs = 0;
     window->modeRequest = (int32_t)index;
     window->modeMonitor = monitor;
     if (window->askedMode < 0)
@@ -764,7 +693,7 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
     window->heldStill = window->managed;
     if (!window->managed)
     {
-        NoteLeft(platform, window);
+        mwinX11NoteLeft(platform, window);
     }
     window->askedMode = -1;
     window->leaving = false;
@@ -803,6 +732,25 @@ void mwinX11OnState(mwinX11Platform* platform, uint32_t slot)
     }
 }
 
+void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window)
+{
+    mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
+    if (window->maximizesUntilNs == 0 || mode != mwin_modeWindowed || window->withdrawn ||
+        window->unsettled || window->askedMode >= 0 || window->modeRequest >= 0)
+    {
+        return;
+    }
+    if (mwinMonotonicNow() >= window->maximizesUntilNs)
+    {
+        window->maximizesUntilNs = 0;
+    }
+    else if (mwinX11LostFrame(platform, window))
+    {
+        window->maximizesUntilNs = 0;
+        Ask(platform, window, mwin_modeMaximized);
+    }
+}
+
 // Ends a wait, the one way there is: the window manager took the window, let
 // go of it, or is late with either, or there is none. What waited goes out
 // at the end of the pump.
@@ -821,9 +769,24 @@ static void EndWait(mwinX11Platform* platform, mwinX11Window* window, bool late)
         bool denied = late && window->iconic && window->hiddenMode != mwin_modeMinimized;
         window->askedMode = denied ? (int32_t)window->hiddenMode : -1;
         window->modeDeadlineNs = denied ? window->waitDeadlineNs : 0;
+        bool maximizes =
+            !late && window->hiddenMode == mwin_modeMaximized && window->modeRequest < 0;
+        window->maximizesUntilNs = maximizes ? mwinMonotonicNow() + DEADLINE_NS : 0;
+        mwinWindowMode mode = platform->context->windows[window->slot].state.mode;
+        if (maximizes && mode == mwin_modeWindowed)
+        {
+            // Mutter does not always maximize one that is to show so.
+            Ask(platform, window, mwin_modeMaximized);
+        }
     }
     else if (!Waits(window, mwin_x11AskHide))
     {
+        if (late)
+        {
+            // Mutter may have taken it for an unmapping of its own. One that
+            // is only slow has it let go of by then, and makes nothing of it.
+            TellWithdrawn(platform, window);
+        }
         window->managed = false;
     }
     window->unsettled = false;
@@ -855,11 +818,10 @@ void mwinX11SendWaiting(mwinX11Platform* platform)
 // asked before may be lost.
 static void Take(mwinX11Platform* platform, mwinX11Window* window)
 {
-    bool mapped = platform->context->windows[window->slot].state.visible;
     // Of one that is to come back, WM_STATE may say minimized once more before
     // it does.
     bool kept = window->iconic && window->hiddenMode == mwin_modeMinimized;
-    if (window->unsettled && (window->held || !window->managed) && (mapped || kept))
+    if (window->unsettled && (window->held || !window->managed) && (window->mapped || kept))
     {
         EndWait(platform, window, false);
     }
@@ -868,8 +830,18 @@ static void Take(mwinX11Platform* platform, mwinX11Window* window)
 void mwinX11OnMapped(mwinX11Platform* platform, uint32_t slot, bool mapped)
 {
     mwinX11Window* window = &platform->windows[slot];
+    window->mapped = mapped;
+    KeepVisible(platform, window);
     window->mapping = window->mapping && !mapped;
     window->unmapping = window->unmapping && mapped;
+    if (mapped && window->withdrawn && window->heldStill && !Waits(window, mwin_x11AskHide))
+    {
+        // Mutter maps one that is minimized as it takes it, and may come to
+        // that after the program hid it: mapped, it would never be asked for
+        // again.
+        platform->api.unmapWindow(platform->connection, window->window);
+        TellWithdrawn(platform, window);
+    }
     if (mapped)
     {
         Take(platform, window);
@@ -899,7 +871,7 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot)
         if (window->withdrawn && !Waits(window, mwin_x11AskHide))
         {
             // Late or not.
-            NoteLeft(platform, window);
+            mwinX11NoteLeft(platform, window);
         }
         if (window->withdrawn && window->managed && !window->unsettled)
         {
@@ -916,15 +888,16 @@ void mwinX11OnManaged(mwinX11Platform* platform, uint32_t slot)
     }
 }
 
-void mwinX11OnUnframed(mwinX11Platform* platform, uint32_t slot)
+void mwinX11OnFramed(const mwinX11Platform* platform, uint32_t slot)
 {
     mwinX11Window* window = &platform->windows[slot];
-    if (window->withdrawn && !window->heldStill)
+    bool asked = window->askedMode == (int32_t)mwin_modeMaximized ||
+                 window->askedMode == (int32_t)mwin_modeBorderlessFullscreen;
+    if (asked && !window->withdrawn && !window->unsettled)
     {
-        // Mutter does it once WM_STATE is gone. What a window that shows
-        // already was given comes after it: the window manager carries that
-        // out, in order.
-        NoteLeft(platform, window);
+        // Mutter frames a window it has shown already, and drops a mode that
+        // it is asked for in between.
+        SendMode(platform, window, (mwinWindowMode)window->askedMode);
     }
 }
 

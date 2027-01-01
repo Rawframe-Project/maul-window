@@ -49,6 +49,9 @@ typedef enum Step
     stepMovedByOther,
     stepShownMoved,
     stepPlacedBack,
+    stepMaximized,
+    stepMaximizedFull,
+    stepWindowedAgain,
     // With the test's own window manager only: another is not late when told,
     // and may have its own way with a window as large as the screen.
     stepHiddenLate,
@@ -77,6 +80,9 @@ static const char* const s_steps[] = {"made",
                                       "moved by another program while it is hidden",
                                       "shown where the other program put it",
                                       "placed back",
+                                      "maximized",
+                                      "fullscreen from maximized",
+                                      "windowed again after both",
                                       "hidden, and let go of late",
                                       "moved by another program once it was let go of",
                                       "shown where that program put it",
@@ -140,7 +146,12 @@ static bool IsRight(mwinContext* context, Program* program, const mwinWindowStat
     {
         return !state->visible && StateOf(&program->manager, window) == stateWithdrawn;
     }
-    if (program->step == stepFullscreen)
+    if (program->step == stepMaximized)
+    {
+        return state->mode == mwin_modeMaximized &&
+               Given(&program->manager, window, mwin_modeMaximized);
+    }
+    if (program->step == stepFullscreen || program->step == stepMaximizedFull)
     {
         return state->mode == mwin_modeBorderlessFullscreen &&
                Given(&program->manager, window, mwin_modeBorderlessFullscreen) &&
@@ -204,7 +215,12 @@ static bool Ask(mwinContext* context, Program* program, Step next)
     case stepPlacedAfterLate:
         return mwinWindow_RequestPosition(context, window, (mwinPosition){PLACE_X, PLACE_Y},
                                           nullptr) == mwin_success;
+    case stepMaximized:
+        return mwinWindow_RequestMode(context, window, mwin_modeMaximized, nullptr) == mwin_success;
+    case stepWindowedAgain:
+        return mwinWindow_RequestMode(context, window, mwin_modeWindowed, nullptr) == mwin_success;
     case stepFullscreen:
+    case stepMaximizedFull:
         return mwinWindow_RequestMode(context, window, mwin_modeBorderlessFullscreen, nullptr) ==
                mwin_success;
     case stepBlinked:
@@ -239,7 +255,7 @@ static mwinResult Init(mwinContext* context, void* user)
 // Goes on once a step is done or late. True when the last one is.
 static bool Advance(mwinContext* context, Program* program)
 {
-    Step last = program->manager.runs ? stepPlacedBack : stepShownLarge;
+    Step last = program->manager.runs ? stepWindowedAgain : stepShownLarge;
     if (program->step == last)
     {
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "closed");

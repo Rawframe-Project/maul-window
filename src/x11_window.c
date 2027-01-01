@@ -14,6 +14,7 @@
 #include "x11_input.h"
 #include "x11_mode.h"
 #include "x11_output.h"
+#include "x11_place.h"
 #include "x11_reply.h"
 
 #include <math.h>
@@ -494,6 +495,7 @@ void mwinX11KeepBounds(mwinX11Platform* platform)
                      window->hiddenMode == mwin_modeBorderlessFullscreen;
         LiftBounds(platform, window,
                    asked || waits || core->state.mode == mwin_modeBorderlessFullscreen);
+        mwinX11KeepMaximized(platform, window);
         mwinX11KeepOwn(platform, window);
     }
 }
@@ -771,7 +773,6 @@ static void OnFocus(mwinX11Platform* platform, const xcb_focus_in_event_t* event
 // not give it.
 static void OnMap(mwinX11Platform* platform, uint32_t slot, bool shown)
 {
-    PostType(platform, slot, shown ? mwin_eventShown : mwin_eventHidden);
     mwinX11OnMapped(platform, slot, shown);
     if (shown && platform->context->windows[slot].def.kind == mwin_windowMenu)
     {
@@ -811,9 +812,14 @@ bool mwinX11HandleWindowEvent(mwinX11Platform* platform, const xcb_generic_event
     {
         const xcb_reparent_notify_event_t* moved = (const xcb_reparent_notify_event_t*)event;
         int32_t slot = mwinX11SlotOf(platform, moved->window);
-        if (slot >= 0 && moved->parent == platform->screen->root)
+        bool framed = moved->parent != platform->screen->root;
+        if (slot >= 0)
         {
-            mwinX11OnUnframed(platform, (uint32_t)slot);
+            mwinX11OnReparented(platform, (uint32_t)slot, framed);
+        }
+        if (slot >= 0 && framed)
+        {
+            mwinX11OnFramed(platform, (uint32_t)slot);
         }
         return true;
     }

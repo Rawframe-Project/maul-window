@@ -509,6 +509,27 @@ if(MAUL_WINDOW_BUILD_TESTS)
         # hygiene: exit 77 is a missing platform, and CI fails any skipped test
         set_tests_properties(x11_place PROPERTIES SKIP_RETURN_CODE 77)
         mwin_integration_tests(x11_place)
+        # The same at every moment after the hide.
+        maul_add_test(x11_blinks POSIX)
+        target_compile_definitions(test_x11_blinks PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(test_x11_blinks PRIVATE PkgConfig::MWIN_TEST_XCB)
+        # hygiene: exit 77 is a missing platform, and CI fails any skipped test
+        set_tests_properties(x11_blinks PROPERTIES SKIP_RETURN_CODE 77)
+        mwin_integration_tests(x11_blinks)
+        # Every mode into every mode, decorated and not.
+        maul_add_test(x11_table POSIX)
+        target_compile_definitions(test_x11_table PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(test_x11_table PRIVATE PkgConfig::MWIN_TEST_XCB)
+        # hygiene: exit 77 is a missing platform, and CI fails any skipped test
+        set_tests_properties(x11_table PROPERTIES SKIP_RETURN_CODE 77)
+        mwin_integration_tests(x11_table)
+        # A mode lost to the window manager, or taken by a user.
+        maul_add_test(x11_unasked POSIX)
+        target_compile_definitions(test_x11_unasked PRIVATE _POSIX_C_SOURCE=200809L)
+        target_link_libraries(test_x11_unasked PRIVATE PkgConfig::MWIN_TEST_XCB)
+        # hygiene: exit 77 is a missing platform, and CI fails any skipped test
+        set_tests_properties(x11_unasked PROPERTIES SKIP_RETURN_CODE 77)
+        mwin_integration_tests(x11_unasked)
         # Occlusion by a window of the test's own connection.
         maul_add_test(x11_visibility POSIX)
         target_compile_definitions(test_x11_visibility PRIVATE _POSIX_C_SOURCE=200809L)

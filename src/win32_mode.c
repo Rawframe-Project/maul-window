@@ -160,6 +160,11 @@ mwinOutcome mwinWin32SetMode(mwinWin32Window* window, mwinWindowMode mode, int32
         EnterFullscreen(window, monitor);
         return mwin_outcomeDone;
     }
+    if (mode == mwin_modeMinimized && IsIconic(window->hwnd))
+    {
+        // Leaving fullscreen would bring it back first.
+        return mwin_outcomeDone;
+    }
     LeaveFullscreen(window);
     static const int shows[] = {SW_RESTORE, SW_RESTORE, SW_MINIMIZE, SW_MAXIMIZE};
     ShowWindow(window->hwnd, shows[mode]);

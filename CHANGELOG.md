@@ -7,15 +7,77 @@ may change the API, the ABI and the behavior.
 
 ## [0.18.6](https://github.com/Rawframe-Project/maul-window/compare/v0.18.5...v0.18.6) (2027-01-01)
 
+An on-screen keyboard on Android stays when the user turns the phone. On
+X11 and Wayland the mode a program asks for last holds, and showing a
+window is answered once it is so, though the window manager or compositor
+is late or the user changes the window meanwhile.
+
+Known: on Wayland a size asked for can still be undone by one the
+compositor had sent before
+([#715](https://github.com/Rawframe-Project/maul-window/issues/715)). On
+X11 a window the user makes full screen just as the program hides it can
+come back as large as the screen
+([#723](https://github.com/Rawframe-Project/maul-window/issues/723)). On
+Windows a full screen window the user minimizes is reported occluded, but
+its mode stays full screen
+([#722](https://github.com/Rawframe-Project/maul-window/issues/722)), and
+a maximized one that was minimized does not become windowed when asked to
+([#721](https://github.com/Rawframe-Project/maul-window/issues/721)). On
+Android the back key closes the keyboard only while the window also
+accepts text
+([#719](https://github.com/Rawframe-Project/maul-window/issues/719)).
+
+Not tried: a real Android device and its back gesture, and the new tests
+of requests in any order under a real window manager or compositor
+([#712](https://github.com/Rawframe-Project/maul-window/issues/712)).
 
 ### Fixed
 
-* **android:** ask an activity made anew for the keyboard ([#717](https://github.com/Rawframe-Project/maul-window/issues/717)) ([4961baf](https://github.com/Rawframe-Project/maul-window/commit/4961baf465223e7c908d70cbf492eb9658891dae)), refs [#716](https://github.com/Rawframe-Project/maul-window/issues/716) [#467](https://github.com/Rawframe-Project/maul-window/issues/467)
-* **wayland:** keep the size, mode and showing asked for last ([#714](https://github.com/Rawframe-Project/maul-window/issues/714)) ([466abb1](https://github.com/Rawframe-Project/maul-window/commit/466abb1fa07ba313de4a21753fb8637082b2ecd0)), refs [#706](https://github.com/Rawframe-Project/maul-window/issues/706) [#707](https://github.com/Rawframe-Project/maul-window/issues/707) [#708](https://github.com/Rawframe-Project/maul-window/issues/708)
-* **wayland:** take the launcher's token as the context starts ([#701](https://github.com/Rawframe-Project/maul-window/issues/701)) ([9d5d6ab](https://github.com/Rawframe-Project/maul-window/commit/9d5d6ab7af710db35905334338ce7fe2cf258467)), refs [#699](https://github.com/Rawframe-Project/maul-window/issues/699)
-* **win32:** give a program's own raw input registrations back ([#703](https://github.com/Rawframe-Project/maul-window/issues/703)) ([82e4bba](https://github.com/Rawframe-Project/maul-window/commit/82e4bbaeffa28289ac8ba21f2fafb6108a995d29)), refs [#700](https://github.com/Rawframe-Project/maul-window/issues/700)
-* **x11:** hold the mode asked for last as the user minimizes ([#725](https://github.com/Rawframe-Project/maul-window/issues/725)) ([08c08e0](https://github.com/Rawframe-Project/maul-window/commit/08c08e014ba2ee0fd5f9007e8164dddb025037af)), refs [#720](https://github.com/Rawframe-Project/maul-window/issues/720) [#724](https://github.com/Rawframe-Project/maul-window/issues/724)
-* **x11:** hold what was asked last, whatever comes between ([#710](https://github.com/Rawframe-Project/maul-window/issues/710)) ([f513e2c](https://github.com/Rawframe-Project/maul-window/commit/f513e2c1eb1691bbfa2a99d5ae5c3cf538bcea00)), refs [#704](https://github.com/Rawframe-Project/maul-window/issues/704) [#705](https://github.com/Rawframe-Project/maul-window/issues/705) [#709](https://github.com/Rawframe-Project/maul-window/issues/709)
+- Android: the on-screen keyboard is asked for again, with its purpose,
+  when Android makes the activity anew, as it does when the screen turns.
+  Before, it was lost, and a request made just then was answered done
+  while no keyboard showed
+  ([#717](https://github.com/Rawframe-Project/maul-window/pull/717)).
+- Android: a keyboard the user closed stays closed until the program asks
+  again. Before, it came back when the window had the focus again. Who
+  turns the phone within three seconds of closing it still gets it back
+  ([#717](https://github.com/Rawframe-Project/maul-window/pull/717)).
+- Android: a keyboard asked for in `init` is answered done. Before, it was
+  answered failed, although it showed
+  ([#717](https://github.com/Rawframe-Project/maul-window/pull/717)).
+- Windows: a program's own Raw Input registrations are given back: the
+  mouse's once no window captures the cursor, the gamepads' as the context
+  stops. Before, the program no longer got that input
+  ([#703](https://github.com/Rawframe-Project/maul-window/pull/703)).
+- X11: a request to show or hide a window is answered once it is shown or
+  hidden, and denied when the window manager is half a second late.
+  Before, it was answered as it was asked
+  ([#710](https://github.com/Rawframe-Project/maul-window/pull/710)).
+- X11: of focus requests for several windows, the last one holds. Before,
+  an older one that waited for the window manager could take the keyboard
+  back
+  ([#710](https://github.com/Rawframe-Project/maul-window/pull/710)).
+- X11: a mode asked for just after the user changed it holds, also when the
+  user minimized the window. Before, it was answered done and lost. The
+  answer may take up to half a second then
+  ([#710](https://github.com/Rawframe-Project/maul-window/pull/710),
+  [#725](https://github.com/Rawframe-Project/maul-window/pull/725)).
+- Wayland: a window that leaves fullscreen or maximized has its own size
+  again where the compositor leaves that to it. Before, it could stay as
+  large as the screen
+  ([#714](https://github.com/Rawframe-Project/maul-window/pull/714)).
+- Wayland: a window minimized by the program or by the button of the
+  library's own frame stays so in its state. Before, something the
+  compositor had sent earlier could say that it was back
+  ([#714](https://github.com/Rawframe-Project/maul-window/pull/714)).
+- Wayland: a request to show a window that is not made yet is answered as
+  it is made, and one to hide it is done. Before, the first was answered
+  too early and the second was unsupported
+  ([#714](https://github.com/Rawframe-Project/maul-window/pull/714)).
+- Wayland: the launcher's activation token is taken from the environment
+  once, before the program's `init`, and no longer as the first window
+  shows, when other threads may read the environment
+  ([#701](https://github.com/Rawframe-Project/maul-window/pull/701)).
 
 ## [0.18.5](https://github.com/Rawframe-Project/maul-window/compare/v0.18.4...v0.18.5) (2026-12-31)
 

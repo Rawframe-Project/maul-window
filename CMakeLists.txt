@@ -533,7 +533,7 @@ if(MAUL_WINDOW_BUILD_TESTS)
         # The decoration turned on and off while the window is there.
         maul_add_test(x11_redecorated POSIX)
         target_compile_definitions(test_x11_redecorated PRIVATE _POSIX_C_SOURCE=200809L)
-        target_link_libraries(test_x11_redecorated PRIVATE PkgConfig::MWIN_TEST_XCB)
+        target_link_libraries(test_x11_redecorated PRIVATE PkgConfig::MWIN_TEST_RANDR)
         # hygiene: exit 77 is a missing platform, and CI fails any skipped test
         set_tests_properties(x11_redecorated PROPERTIES SKIP_RETURN_CODE 77)
         mwin_integration_tests(x11_redecorated)

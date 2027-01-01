@@ -9,7 +9,8 @@
 // After each step it has the mode by its state and by the window manager,
 // shows unless it is minimized, and is as large as the mode has it: windowed
 // in its own size and near the place it had first, fullscreen the screen,
-// maximized most of it.
+// maximized most of it. Once it is in full screen it hears of no other mode or
+// size in that step.
 // The window manager is x11_manager.h's, or the one that runs with the
 // argument "running".
 // Skipped (exit status 77) without Xvfb.
@@ -42,6 +43,10 @@ typedef struct Program
     // The walk goes along every pair once.
     bool taken[KINDS][KINDS];
     int walk;
+    // Whether it is in full screen as this step has it, and what it heard of
+    // another mode or size since.
+    bool filled;
+    int left;
     int at;
     int before;
     int step;
@@ -151,12 +156,33 @@ static void Ask(mwinContext* context, const Program* program)
     }
 }
 
+// Counts what the program hears of another mode or size in full screen.
+static void Hear(Program* program, const mwinEvent* event)
+{
+    if (!program->filled || ModeOf(program->at) != mwin_modeBorderlessFullscreen)
+    {
+        return;
+    }
+    if (event->kind == mwin_eventModeChanged)
+    {
+        program->left += 1;
+        (void)printf("heard of mode %d in full screen\n", (int)event->data.mode);
+    }
+    if (event->kind == mwin_eventResized)
+    {
+        program->left += 1;
+        (void)printf("heard of %.0f by %.0f in full screen\n", (double)event->data.size.width,
+                     (double)event->data.size.height);
+    }
+}
+
 static mwinFrameResult Frame(mwinContext* context, void* user)
 {
     Program* program = user;
     mwinEvent event;
     while (mwinContext_NextEvent(context, &event) == mwin_success)
     {
+        Hear(program, &event);
     }
     if (!program->manager.runs)
     {
@@ -168,13 +194,19 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     uint64_t now = NowNs();
     mwinWindowState state = {0};
     bool right = IsRight(context, program, &state);
+    program->filled = program->filled || right;
     program->rightNs = !right ? 0 : program->rightNs == 0 ? now : program->rightNs;
     bool stays = right && now - program->rightNs >= STAYS_NS;
     if (!stays && now - program->stepNs < STEP_NS / 2)
     {
         return mwin_frameContinue;
     }
-    if (!stays)
+    if (program->left > 0)
+    {
+        (void)printf("WRONG: heard of another mode or size in full screen %d times\n",
+                     program->left);
+    }
+    if (!stays || program->left > 0)
     {
         Report(program, &state);
         program->wrong += 1;
@@ -198,6 +230,9 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     }
     program->taken[program->at][next] = true;
     program->before = program->at;
+    // One that is in full screen already is so from the start.
+    program->filled = stays && ModeOf(program->at) == ModeOf(next);
+    program->left = 0;
     program->at = next;
     program->step += 1;
     program->stepNs = now;

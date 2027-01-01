@@ -7,6 +7,7 @@
 #include "core.h"
 #include "monotonic.h"
 #include "x11_ask.h"
+#include "x11_found.h"
 #include "x11_reply.h"
 
 #include <string.h>
@@ -162,7 +163,8 @@ void mwinX11OnRedecorated(mwinX11Platform* platform, mwinX11Window* window, bool
     }
     uint64_t untilNs = mwinMonotonicNow() + DEADLINE_NS;
     // One that is in a frame without decoration stays in it.
-    bool waits = decorated && !window->framed && platform->framesWindows;
+    bool waits =
+        decorated && !window->framed && !platform->framesNone && mwinX11TellsFrames(platform);
     window->frameUntilNs = waits ? untilNs : 0;
     window->redecorated = true;
     window->redecoratedUntilNs = untilNs;
@@ -174,7 +176,8 @@ void mwinX11OnRedecorated(mwinX11Platform* platform, mwinX11Window* window, bool
                               ? core->requests[window->modeRequest].value.mode.kind
                           : window->askedMode >= 0 ? (mwinWindowMode)window->askedMode
                                                    : core->state.mode;
-    if (mode == mwin_modeMaximized || (mode == mwin_modeBorderlessFullscreen && window->maximized))
+    if (mode == mwin_modeMaximized || (mode == mwin_modeBorderlessFullscreen &&
+                                       (window->maximized || window->refillsUntilNs != 0)))
     {
         window->maximizesUntilNs = untilNs;
     }
@@ -233,7 +236,7 @@ void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed)
 {
     mwinX11Window* window = &platform->windows[slot];
     window->framed = framed;
-    platform->framesWindows = platform->framesWindows || framed;
+    platform->framesNone = platform->framesNone && !framed;
     if (window->frameUntilNs != 0 && framed)
     {
         window->frameUntilNs = 0;
@@ -248,4 +251,119 @@ void mwinX11OnReparented(mwinX11Platform* platform, uint32_t slot, bool framed)
         // out, in order.
         mwinX11NoteLeft(platform, window);
     }
+}
+
+void mwinX11CenterOn(const mwinX11Platform* platform, int32_t monitor, const uint32_t size[2],
+                     uint32_t placeOut[2])
+{
+    mwinPixelRect area = platform->context->monitors[monitor].info.bounds;
+    int64_t x = (int64_t)area.x + ((int64_t)area.width - (int64_t)size[0]) / 2;
+    int64_t y = (int64_t)area.y + ((int64_t)area.height - (int64_t)size[1]) / 2;
+    placeOut[0] = (uint32_t)(int32_t)(x > area.x ? x : area.x);
+    placeOut[1] = (uint32_t)(int32_t)(y > area.y ? y : area.y);
+}
+
+// Whether the middle of the window in its own place is on a monitor.
+MWIN_NODISCARD static bool IsOwnOn(const mwinX11Platform* platform, const mwinX11Window* window,
+                                   int32_t monitor)
+{
+    mwinPixelRect area = platform->context->monitors[monitor].info.bounds;
+    int64_t x = (int64_t)(int32_t)window->ownPlace[0] + window->ownWidth / 2;
+    int64_t y = (int64_t)(int32_t)window->ownPlace[1] + window->ownHeight / 2;
+    return window->ownPlaced && x >= area.x && x < (int64_t)area.x + area.width && y >= area.y &&
+           y < (int64_t)area.y + area.height;
+}
+
+void mwinX11BeginRefill(const mwinX11Platform* platform, mwinX11Window* window,
+                        uint32_t placeOut[2])
+{
+    window->refillsUntilNs = mwinMonotonicNow() + DEADLINE_NS;
+    window->refillSent = true;
+    window->refillLeft = false;
+    window->refilled = false;
+    window->refillMoves = false;
+    const uint32_t size[2] = {window->ownWidth, window->ownHeight};
+    int32_t monitor = window->monitor;
+    bool live = monitor >= 0 && platform->context->monitors[monitor].status == mwin_slotLive;
+    if (live && !IsOwnOn(platform, window, monitor))
+    {
+        mwinX11CenterOn(platform, monitor, size, placeOut);
+        return;
+    }
+    placeOut[0] = window->ownPlaced ? window->ownPlace[0] : (uint32_t)window->x;
+    placeOut[1] = window->ownPlaced ? window->ownPlace[1] : (uint32_t)window->y;
+}
+
+// Whether a size in full screen is not that of the monitor, with maximized
+// beneath it that the window manager may still take away. Mutter tells the size
+// first, and then the mode.
+MWIN_NODISCARD static bool MayLoseBeneath(const mwinX11Platform* platform,
+                                          const mwinX11Window* window, uint32_t width,
+                                          uint32_t height)
+{
+    const mwinContext* context = platform->context;
+    if (window->maximizesUntilNs == 0 || window->withdrawn || window->unsettled ||
+        window->askedMode >= 0 || window->modeRequest >= 0 || window->monitor < 0 ||
+        context->monitors[window->monitor].status != mwin_slotLive ||
+        context->windows[window->slot].state.mode != mwin_modeBorderlessFullscreen)
+    {
+        return false;
+    }
+    mwinPixelRect bounds = context->monitors[window->monitor].info.bounds;
+    return width < (uint32_t)bounds.width || height < (uint32_t)bounds.height;
+}
+
+bool mwinX11HoldsPlace(const mwinX11Platform* platform, mwinX11Window* window,
+                       const xcb_configure_notify_event_t* event)
+{
+    bool holds = window->refillsUntilNs != 0;
+    if (!holds || !window->refillSent)
+    {
+        bool lost = MayLoseBeneath(platform, window, event->width, event->height);
+        if (lost && !holds)
+        {
+            window->refillsUntilNs = mwinMonotonicNow() + DEADLINE_NS;
+            window->refillSent = false;
+            window->refillLeft = false;
+            window->refilled = false;
+        }
+        window->refillsUntilNs = lost ? window->refillsUntilNs : 0;
+        holds = lost;
+    }
+    window->refillMoves = holds;
+    window->refillPlace = *event;
+    return holds;
+}
+
+bool mwinX11OnRefill(mwinX11Platform* platform, mwinX11Window* window, mwinWindowMode mode)
+{
+    if (window->refillsUntilNs == 0 || mode == mwin_modeMinimized)
+    {
+        return false;
+    }
+    bool fills = mode == mwin_modeBorderlessFullscreen;
+    window->refillLeft = window->refillLeft || !fills;
+    if (!window->refillSent)
+    {
+        return fills;
+    }
+    window->refilled = fills && (window->maximized || window->refillLeft);
+    platform->fillsAlone = platform->fillsAlone || (window->refilled && !window->maximized);
+    return true;
+}
+
+bool mwinX11EndRefill(mwinX11Window* window)
+{
+    const xcb_configure_notify_event_t* place = &window->refillPlace;
+    bool sized =
+        !window->refillMoves || (place->width == window->width && place->height == window->height);
+    // One that was not sent out of it yet left by itself, or is asked to.
+    bool over = window->refillSent ? window->refilled && sized
+                                   : window->refillLeft || window->modeRequest >= 0;
+    if (window->refillsUntilNs == 0 || (!over && mwinMonotonicNow() < window->refillsUntilNs))
+    {
+        return false;
+    }
+    window->refillsUntilNs = 0;
+    return true;
 }

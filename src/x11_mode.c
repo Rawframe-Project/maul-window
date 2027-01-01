@@ -127,8 +127,10 @@ MWIN_NODISCARD static bool IsHeard(const mwinX11Window* window, mwinX11Ask ask)
     case mwin_x11AskAbove:
         return !window->withdrawn && !window->unsettled;
     case mwin_x11AskMode:
-        // Mutter forgets a mode as it puts the window into a frame.
-        return !window->withdrawn && !window->unsettled && window->frameUntilNs == 0;
+        // Mutter forgets a mode as it puts the window into a frame; and on the
+        // way to be maximized beneath full screen it has others for a moment.
+        return !window->withdrawn && !window->unsettled && window->frameUntilNs == 0 &&
+               window->refillsUntilNs == 0;
     case mwin_x11AskFocus:
         // Minimized after it, the window would come back.
         return !window->withdrawn && !window->unsettled && window->askedMode < 0 &&
@@ -181,11 +183,8 @@ MWIN_NODISCARD static bool ChoosePlaceOn(const mwinX11Platform* platform, mwinX1
                     platform->atoms[mwin_atomNetWmStateFullscreen], 0);
     }
     // Centered, so that the window manager finds it on that monitor.
-    mwinPixelRect area = context->monitors[monitor].info.bounds;
-    int64_t x = (int64_t)area.x + ((int64_t)area.width - (int64_t)window->width) / 2;
-    int64_t y = (int64_t)area.y + ((int64_t)area.height - (int64_t)window->height) / 2;
-    window->askedPlace[0] = (uint32_t)(int32_t)(x > area.x ? x : area.x);
-    window->askedPlace[1] = (uint32_t)(int32_t)(y > area.y ? y : area.y);
+    const uint32_t size[2] = {window->width, window->height};
+    mwinX11CenterOn(platform, monitor, size, window->askedPlace);
     return true;
 }
 
@@ -676,6 +675,7 @@ void mwinX11Hide(mwinX11Platform* platform, mwinX11Window* window)
         window->unsettled || window->askedMode >= 0 || core->state.mode != mwin_modeWindowed;
     window->withdrawn = true;
     window->frameUntilNs = 0;
+    window->refillsUntilNs = 0;
     window->redecorated = false;
     window->givesOwn = false;
     window->heldStill = window->managed;
@@ -712,7 +712,12 @@ void mwinX11OnState(mwinX11Platform* platform, uint32_t slot)
         // takes the window or lets go.
         return;
     }
-    KeepMode(platform, window, ReadMode(platform, window, false));
+    mwinWindowMode mode = ReadMode(platform, window, false);
+    if (mwinX11OnRefill(platform, window, mode))
+    {
+        return;
+    }
+    KeepMode(platform, window, mode);
     if (window->askedMode >= 0)
     {
         // One not asked for yet waits its turn, after a place and a size.
@@ -724,19 +729,16 @@ void mwinX11OnState(mwinX11Platform* platform, uint32_t slot)
 // that is in full screen, so it leaves that for it, and has its own size and
 // place in between, which Mutter keeps for when it is windowed again. All of
 // it goes out at once.
-static void MaximizeBeneath(const mwinX11Platform* platform, const mwinX11Window* window)
+static void MaximizeBeneath(const mwinX11Platform* platform, mwinX11Window* window)
 {
     const xcb_atom_t* atoms = platform->atoms;
-    const uint32_t own[4] = {window->ownPlace[0], window->ownPlace[1], window->ownWidth,
-                             window->ownHeight};
+    uint32_t own[4] = {0, 0, window->ownWidth, window->ownHeight};
+    mwinX11BeginRefill(platform, window, own);
     ChangeState(platform, window->window, stateRemove, atoms[mwin_atomNetWmStateFullscreen], 0);
-    if (window->ownPlaced)
-    {
-        platform->api.configureWindow(platform->connection, window->window,
-                                      XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
-                                          XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
-                                      own);
-    }
+    platform->api.configureWindow(platform->connection, window->window,
+                                  XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y |
+                                      XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
+                                  own);
     ChangeState(platform, window->window, stateAdd, atoms[mwin_atomNetWmStateMaximizedVert],
                 atoms[mwin_atomNetWmStateMaximizedHorz]);
     ChangeState(platform, window->window, stateAdd, atoms[mwin_atomNetWmStateFullscreen], 0);
@@ -748,7 +750,7 @@ void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window
     bool fullscreen = mode == mwin_modeBorderlessFullscreen;
     if (window->maximizesUntilNs == 0 || (mode != mwin_modeWindowed && !fullscreen) ||
         window->withdrawn || window->unsettled || window->askedMode >= 0 ||
-        window->modeRequest >= 0)
+        window->modeRequest >= 0 || (window->refillsUntilNs != 0 && window->refillSent))
     {
         return;
     }
@@ -759,7 +761,10 @@ void mwinX11KeepMaximized(const mwinX11Platform* platform, mwinX11Window* window
     else if (fullscreen && !window->maximized)
     {
         window->maximizesUntilNs = 0;
-        MaximizeBeneath(platform, window);
+        if (!platform->fillsAlone)
+        {
+            MaximizeBeneath(platform, window);
+        }
     }
     else if (!fullscreen && mwinX11LostFrame(platform, window))
     {
@@ -952,7 +957,7 @@ void mwinX11CheckDeadlines(mwinX11Platform* platform, uint64_t now)
             // A window manager without frames: none waits for it again, until
             // it puts one into a frame.
             window->frameUntilNs = 0;
-            platform->framesWindows = false;
+            platform->framesNone = true;
         }
         if (IsBetween(window) && IsLate(window->waitDeadlineNs, now))
         {

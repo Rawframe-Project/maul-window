@@ -481,6 +481,8 @@ static void LiftBounds(const mwinX11Platform* platform, mwinX11Window* window, b
     }
 }
 
+static void OnConfigure(mwinX11Platform* platform, const xcb_configure_notify_event_t* event);
+
 void mwinX11KeepBounds(mwinX11Platform* platform)
 {
     for (uint32_t i = 0; i < platform->context->limits.windows; i++)
@@ -500,6 +502,14 @@ void mwinX11KeepBounds(mwinX11Platform* platform)
         LiftBounds(platform, window,
                    asked || waits || core->state.mode == mwin_modeBorderlessFullscreen);
         mwinX11KeepMaximized(platform, window);
+        if (mwinX11EndRefill(window))
+        {
+            mwinX11OnState(platform, i);
+            if (window->refillMoves)
+            {
+                OnConfigure(platform, &window->refillPlace);
+            }
+        }
         if (mwinX11LostOwn(platform, window))
         {
             mwinX11SizeWindow(platform, window, window->ownWidth, window->ownHeight);
@@ -708,6 +718,10 @@ static void OnConfigure(mwinX11Platform* platform, const xcb_configure_notify_ev
         return;
     }
     mwinX11Window* window = &platform->windows[slot];
+    if (mwinX11HoldsPlace(platform, window, event))
+    {
+        return;
+    }
     int32_t x = window->x;
     int32_t y = window->y;
     Locate(platform, window, event);

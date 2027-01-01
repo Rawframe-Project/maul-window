@@ -146,6 +146,18 @@ typedef struct mwinX11Window
     // may still lose that to the window manager.
     bool maximized;
     uint64_t maximizesUntilNs;
+    // Until when the program hears nothing of a window in full screen, or 0:
+    // it got another size there, which Mutter gives it as it takes maximized
+    // away beneath; or it was sent out of full screen for that and back
+    // (refillSent). What the program asks of its mode waits. Whether
+    // _NET_WM_STATE was heard to have it out of full screen, and then back;
+    // and the last place and size that the X server told meanwhile.
+    uint64_t refillsUntilNs;
+    bool refillSent;
+    bool refillLeft;
+    bool refilled;
+    bool refillMoves;
+    xcb_configure_notify_event_t refillPlace;
     // Whether the X server has it mapped, as Mutter keeps a minimized one
     // too: that one does not show.
     bool mapped;
@@ -371,8 +383,11 @@ struct mwinX11Platform
     xcb_atom_t atoms[MWIN_X11_ATOMS];
     // A window manager that follows EWMH runs.
     bool windowManager;
-    // Whether it puts windows into frames, as far as it says and has done.
-    bool framesWindows;
+    // Whether it let the time pass in which it was to put a window into a
+    // frame, and whether it takes maximized away as a window fills the screen:
+    // neither is waited for or mended again.
+    bool framesNone;
+    bool fillsAlone;
     // Logical units per pixel from Xft.dpi, 1 where it is not set.
     float scale;
     // RandR's first event code, 0 without RandR 1.5, and XInput's major

@@ -52,6 +52,11 @@ void mwinX11FindManager(mwinX11Platform* platform)
 {
     xcb_window_t check = CheckWindow(platform, platform->screen->root);
     platform->windowManager = check != 0 && CheckWindow(platform, check) == check;
-    platform->framesWindows =
-        platform->windowManager && Supports(platform, platform->atoms[mwin_atomNetFrameExtents]);
+    platform->framesNone = false;
+    platform->fillsAlone = false;
+}
+
+bool mwinX11TellsFrames(const mwinX11Platform* platform)
+{
+    return platform->windowManager && Supports(platform, platform->atoms[mwin_atomNetFrameExtents]);
 }

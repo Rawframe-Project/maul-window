@@ -108,6 +108,21 @@ static void LeaveFullscreen(mwinWin32Window* window)
     PostMode(window, mwin_modeWindowed);
 }
 
+// Brings back windowed a minimized window that was maximized before, which
+// SW_RESTORE would make that again. SW_SHOWNORMAL does not, as a hidden one
+// shows.
+static void ForgetMaximized(const mwinWin32Window* window)
+{
+    WINDOWPLACEMENT placement = {.length = sizeof(placement)};
+    if (IsIconic(window->hwnd) && GetWindowPlacement(window->hwnd, &placement) &&
+        (placement.flags & WPF_RESTORETOMAXIMIZED) != 0)
+    {
+        placement.flags &= ~(UINT)WPF_RESTORETOMAXIMIZED;
+        placement.showCmd = SW_RESTORE;
+        SetWindowPlacement(window->hwnd, &placement);
+    }
+}
+
 // Gives a hidden window a mode without showing it, as every way Windows
 // has to maximize, minimize or restore a window would: it waits as a normal
 // or a fullscreen window, and is maximized or minimized as it shows. One
@@ -166,6 +181,10 @@ mwinOutcome mwinWin32SetMode(mwinWin32Window* window, mwinWindowMode mode, int32
         return mwin_outcomeDone;
     }
     LeaveFullscreen(window);
+    if (mode == mwin_modeWindowed)
+    {
+        ForgetMaximized(window);
+    }
     static const int shows[] = {SW_RESTORE, SW_RESTORE, SW_MINIMIZE, SW_MAXIMIZE};
     ShowWindow(window->hwnd, shows[mode]);
     return mwin_outcomeDone;

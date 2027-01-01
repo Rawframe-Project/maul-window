@@ -5,6 +5,15 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.19.2](https://github.com/Rawframe-Project/maul-window/compare/v0.19.1...v0.19.2) (2027-01-01)
+
+
+### Fixed
+
+* **wayland:** keep a size asked for as an older configure comes ([#736](https://github.com/Rawframe-Project/maul-window/issues/736)) ([ffe8383](https://github.com/Rawframe-Project/maul-window/commit/ffe83833917ee0a3d10a11fd3432d06ffac7b992)), refs [#715](https://github.com/Rawframe-Project/maul-window/issues/715)
+* **x11:** keep a window's own size and place as its decoration changes ([#757](https://github.com/Rawframe-Project/maul-window/issues/757)) ([3ac1f41](https://github.com/Rawframe-Project/maul-window/commit/3ac1f41794503d5e1a2f712bf9d4870b1c0111c7)), refs [#751](https://github.com/Rawframe-Project/maul-window/issues/751)
+* **x11:** mend maximized once more where it is lost on the way back ([#763](https://github.com/Rawframe-Project/maul-window/issues/763)) ([3715dc9](https://github.com/Rawframe-Project/maul-window/commit/3715dc937bea358de91e4af987edf630a6d33433))
+
 ## [0.19.1](https://github.com/Rawframe-Project/maul-window/compare/v0.19.0...v0.19.1) (2027-01-01)
 
 On X11 under Mutter, GNOME's window manager, a window keeps its mode, its

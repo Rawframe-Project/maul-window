@@ -5,7 +5,8 @@
 // the program's own state: where it was asked to be, with its content, not
 // its frame; there again, in its own size, once it was hidden and shown,
 // once it was hidden as it left fullscreen, and once the user made it
-// fullscreen just as the program hid it. And one that another program made
+// fullscreen just as the program hid it; but where another program put it
+// while it was hidden. And one that another program made
 // as large as the screen, windowed, stays so.
 // The window manager is x11_manager.h's, or the one that runs with the
 // argument "running".
@@ -23,6 +24,9 @@
 #define HEIGHT  200.0f
 #define PLACE_X 300.0f
 #define PLACE_Y 220.0f
+// Where another program puts it.
+#define MOVED_X 500.0f
+#define MOVED_Y 400.0f
 // How long a window has to stay as it is to be, and longer than a size that
 // fills the screen takes to count as the window's own.
 #define STAYS_NS 200000000ull
@@ -39,6 +43,10 @@ typedef enum Step
     stepShownAfterLeaving,
     stepHiddenFilled,
     stepShownAfterFilled,
+    stepHiddenAgain,
+    stepMovedByOther,
+    stepShownMoved,
+    stepPlacedBack,
     // With the test's own window manager only: another may have its own way
     // with a window as large as the screen.
     stepSizedByOther,
@@ -56,6 +64,10 @@ static const char* const s_steps[] = {"made",
                                       "shown where it was before fullscreen",
                                       "hidden as the user makes it fullscreen",
                                       "shown where it was before the user did",
+                                      "hidden once more",
+                                      "moved by another program while it is hidden",
+                                      "shown where the other program put it",
+                                      "placed back",
                                       "made as large as the screen by another program",
                                       "hidden as large as the screen",
                                       "shown as large as it was"};
@@ -85,7 +97,7 @@ static mwinResult Create(mwinContext* context, Program* program)
 static bool IsHiddenStep(Step step)
 {
     return step == stepHidden || step == stepHiddenLeaving || step == stepHiddenFilled ||
-           step == stepHiddenLarge;
+           step == stepHiddenAgain || step == stepHiddenLarge;
 }
 
 // Whether the window is where its content was asked to be, in its size, by
@@ -116,6 +128,11 @@ static bool IsRight(mwinContext* context, Program* program, const mwinWindowStat
                Given(&program->manager, window, mwin_modeBorderlessFullscreen) &&
                state->size.width == (float)SCREEN_WIDTH;
     }
+    if (program->step == stepMovedByOther)
+    {
+        return !state->visible && IsAt(program, state, window, (mwinPosition){MOVED_X, MOVED_Y},
+                                       (mwinSize){WIDTH, HEIGHT});
+    }
     bool shows = state->visible && state->mode == mwin_modeWindowed &&
                  Given(&program->manager, window, mwin_modeWindowed);
     if (program->step == stepMade)
@@ -123,10 +140,12 @@ static bool IsRight(mwinContext* context, Program* program, const mwinWindowStat
         return shows;
     }
     bool large = program->step >= stepSizedByOther;
-    return shows && (large ? IsAt(program, state, window, (mwinPosition){0.0f, 0.0f},
-                                  (mwinSize){(float)SCREEN_WIDTH, (float)SCREEN_HEIGHT})
-                           : IsAt(program, state, window, (mwinPosition){PLACE_X, PLACE_Y},
-                                  (mwinSize){WIDTH, HEIGHT}));
+    mwinPosition place = large                             ? (mwinPosition){0.0f, 0.0f}
+                         : program->step == stepShownMoved ? (mwinPosition){MOVED_X, MOVED_Y}
+                                                           : (mwinPosition){PLACE_X, PLACE_Y};
+    mwinSize size =
+        large ? (mwinSize){(float)SCREEN_WIDTH, (float)SCREEN_HEIGHT} : (mwinSize){WIDTH, HEIGHT};
+    return shows && IsAt(program, state, window, place, size);
 }
 
 // The user has the window manager make the window fullscreen, as a pager
@@ -151,10 +170,17 @@ static void FillByUser(const Manager* manager, xcb_window_t window)
 static bool Ask(mwinContext* context, Program* program, Step next)
 {
     static const uint32_t whole[4] = {0, 0, SCREEN_WIDTH, SCREEN_HEIGHT};
+    static const uint32_t moved[2] = {(uint32_t)MOVED_X, (uint32_t)MOVED_Y};
     mwinWindowId window = program->window;
     switch (next)
     {
+    case stepMovedByOther:
+        xcb_configure_window(program->manager.connection, Handle(context, window),
+                             XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, moved);
+        xcb_flush(program->manager.connection);
+        return true;
     case stepPlaced:
+    case stepPlacedBack:
         return mwinWindow_RequestPosition(context, window, (mwinPosition){PLACE_X, PLACE_Y},
                                           nullptr) == mwin_success;
     case stepFullscreen:
@@ -188,7 +214,7 @@ static mwinResult Init(mwinContext* context, void* user)
 // Goes on once a step is done or late. True when the last one is.
 static bool Advance(mwinContext* context, Program* program)
 {
-    Step last = program->manager.runs ? stepShownAfterFilled : stepShownLarge;
+    Step last = program->manager.runs ? stepPlacedBack : stepShownLarge;
     if (program->step == last)
     {
         CHECK(mwinDestroyWindow(context, program->window) == mwin_success, "closed");

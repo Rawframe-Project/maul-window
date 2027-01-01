@@ -28,6 +28,11 @@ void mwinX11SetStates(const mwinX11Platform* platform, const mwinX11Window* wind
 // Places a window at a point of the root window, in pixels.
 void mwinX11PlaceWindow(mwinX11Platform* platform, mwinX11Window* window, int32_t x, int32_t y);
 
+// Finds where the X server has a window's content on the root window. False
+// when it does not answer.
+MWIN_NODISCARD bool mwinX11FindPlace(const mwinX11Platform* platform, const mwinX11Window* window,
+                                     int32_t place[2]);
+
 // Sizes a window, in pixels.
 void mwinX11SizeWindow(mwinX11Platform* platform, mwinX11Window* window, uint32_t width,
                        uint32_t height);

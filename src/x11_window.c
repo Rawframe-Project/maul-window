@@ -520,7 +520,8 @@ static void SetVisible(mwinX11Platform* platform, mwinX11Window* window, bool vi
         // It may be given the place it had before a mode.
         SetPlaced(platform, window,
                   window->withdrawn && window->ownPlaced &&
-                      window->hiddenMode == mwin_modeWindowed);
+                      (window->hiddenMode == mwin_modeWindowed ||
+                       window->hiddenMode == mwin_modeMinimized));
         mwinX11Show(platform, window);
         return;
     }
@@ -635,23 +636,16 @@ void mwinX11Submit(mwinContext* context, uint32_t slot, uint32_t request)
 static void Locate(const mwinX11Platform* platform, mwinX11Window* window,
                    const xcb_configure_notify_event_t* event)
 {
-    const mwinX11Api* api = &platform->api;
+    int32_t place[2];
     if ((event->response_type & 0x80) != 0)
     {
         window->x = event->x;
         window->y = event->y;
-        return;
     }
-    xcb_translate_coordinates_reply_t* reply = api->translateCoordinatesReply(
-        platform->connection,
-        api->translateCoordinates(platform->connection, window->window, platform->screen->root, 0,
-                                  0),
-        nullptr);
-    if (reply != nullptr)
+    else if (mwinX11FindPlace(platform, window, place))
     {
-        window->x = reply->dst_x;
-        window->y = reply->dst_y;
-        mwinReleaseSystemMemory(reply);
+        window->x = place[0];
+        window->y = place[1];
     }
 }
 

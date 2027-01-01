@@ -446,19 +446,61 @@ void mwinX11KeepOwn(const mwinX11Platform* platform, mwinX11Window* window)
     window->seenHeight = window->height;
 }
 
+bool mwinX11FindPlace(const mwinX11Platform* platform, const mwinX11Window* window,
+                      int32_t place[2])
+{
+    const mwinX11Api* api = &platform->api;
+    xcb_translate_coordinates_reply_t* reply = api->translateCoordinatesReply(
+        platform->connection,
+        api->translateCoordinates(platform->connection, window->window, platform->screen->root, 0,
+                                  0),
+        nullptr);
+    if (reply == nullptr)
+    {
+        return false;
+    }
+    place[0] = reply->dst_x;
+    place[1] = reply->dst_y;
+    mwinReleaseSystemMemory(reply);
+    return true;
+}
+
+// Whether a hidden window is to have its own place again as it shows:
+// metacity lets go of one at its frame's corner. Not one that another program
+// moved, which is neither where the window manager let go of it nor where it
+// was asked to be last.
+MWIN_NODISCARD static bool TakesOwnPlace(const mwinX11Platform* platform,
+                                         const mwinX11Window* window)
+{
+    int32_t now[2];
+    if (!window->ownPlaced || IsPopup(platform, window->slot) ||
+        !mwinX11FindPlace(platform, window, now))
+    {
+        return false;
+    }
+    bool left = now[0] == window->leftPlace[0] && now[1] == window->leftPlace[1];
+    bool asked =
+        now[0] == (int32_t)window->askedPlace[0] && now[1] == (int32_t)window->askedPlace[1];
+    if (window->hiddenMode == mwin_modeWindowed || window->hiddenMode == mwin_modeMinimized)
+    {
+        // Fullscreen may be for the monitor it was placed on since.
+        return left || asked;
+    }
+    // One that is to fill a monitor fills the one it is on: where it was
+    // placed for that, or where it was hidden in such a mode.
+    return left && !window->restoresSize;
+}
+
 static void Map(mwinX11Platform* platform, mwinX11Window* window)
 {
-    bool popup = IsPopup(platform, window->slot);
-    if (!popup)
+    if (!IsPopup(platform, window->slot))
     {
         mwinX11SetStates(platform, window);
         window->managed = platform->windowManager;
     }
     bool restores = window->restoresSize || window->filled || FillsMonitor(platform, window);
-    if (window->ownPlaced && window->hiddenMode == mwin_modeWindowed && !popup)
+    if (TakesOwnPlace(platform, window))
     {
-        // Always: metacity lets go of a window at its frame's corner.
-        // Fullscreen may be for the monitor it was placed on since.
         platform->api.configureWindow(platform->connection, window->window,
                                       XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y, window->ownPlace);
     }
@@ -765,6 +807,8 @@ static void EndWait(mwinX11Platform* platform, mwinX11Window* window, bool late)
     else if (!Waits(window, mwin_x11AskHide))
     {
         window->managed = false;
+        // Asked of the X server, which has no event for every move of it.
+        (void)mwinX11FindPlace(platform, window, window->leftPlace);
     }
     window->unsettled = false;
     window->mapping = false;

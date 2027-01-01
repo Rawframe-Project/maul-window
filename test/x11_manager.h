@@ -313,13 +313,14 @@ static inline bool IsStatic(const Manager* manager, xcb_window_t window)
     return (normal[0] & (1u << 9)) != 0 && normal[17] == XCB_GRAVITY_STATIC;
 }
 
-// Moves a window by its frame: into it as it is taken, and out of it as it is
-// let go of.
+// Moves a window by its frame: into it as it is taken, unless its place is
+// the content's, and out of it as it is let go of, which metacity does to
+// every window.
 static inline void MoveByFrame(const Manager* manager, xcb_window_t window, int32_t times)
 {
     xcb_get_geometry_reply_t* now = xcb_get_geometry_reply(
         manager->connection, xcb_get_geometry(manager->connection, window), nullptr);
-    if (now != nullptr && !IsStatic(manager, window))
+    if (now != nullptr && (times < 0 || !IsStatic(manager, window)))
     {
         const uint32_t place[2] = {(uint32_t)(now->x + times * FRAME_LEFT),
                                    (uint32_t)(now->y + times * FRAME_TOP)};

@@ -165,6 +165,8 @@ typedef struct mwinX11Window
     uint32_t ownPlace[2];
     bool ownPlaced;
     uint64_t placeUntilNs;
+    // Where a hidden window was as the window manager let go of it.
+    int32_t leftPlace[2];
     uint32_t ownWidth;
     uint32_t ownHeight;
     uint64_t sizeUntilNs;

@@ -5,7 +5,10 @@
 // changes, while it shows and while it is minimized, by Windows' reading and
 // by the program's own state. The test changes the resolution, for as long
 // as it runs: Windows sets it back when the process ends.
-// Skipped (exit status 77) where the display has one resolution only.
+// So it runs on GitHub's machines alone, which set GITHUB_ACTIONS, and never
+// changes the display of someone who runs the tests on their own computer.
+// Skipped (exit status 77) elsewhere, and where the display has one
+// resolution only; CI fails a test that is skipped.
 
 #include "test_harness.h"
 
@@ -158,9 +161,24 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
     return program->phase == phaseDone ? mwin_frameStop : mwin_frameContinue;
 }
 
+// Whether GitHub runs this, on a machine nobody sits at.
+static bool IsOnCi(void)
+{
+    WCHAR value[8] = {0};
+    DWORD length = GetEnvironmentVariableW(L"GITHUB_ACTIONS", value, 8);
+    return length == 4 && lstrcmpW(value, L"true") == 0;
+}
+
 int main(void)
 {
     static Program program;
+    if (!IsOnCi())
+    {
+        (void)printf("skipped: it changes the display's resolution, which it does on GitHub's "
+                     "machines alone\n");
+        // hygiene: the display is the user's own here, and CI fails any skipped test
+        return 77;
+    }
     if (!FindOther(&program))
     {
         (void)printf("skipped: the display has one resolution only\n");

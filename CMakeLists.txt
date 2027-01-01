@@ -932,10 +932,10 @@ if(MAUL_WINDOW_BUILD_TESTS)
         maul_add_test(win32_minimized)
         target_link_libraries(test_win32_minimized PRIVATE user32)
         # A fullscreen window as its monitor changes its resolution, which the
-        # test changes for a moment.
+        # test changes for a moment, on GitHub's machines alone.
         maul_add_test(win32_resolution)
         target_link_libraries(test_win32_resolution PRIVATE user32)
-        # hygiene: a display with one resolution has no change to follow
+        # hygiene: exit 77 is a display that is the user's own, and CI fails any skipped test
         set_tests_properties(win32_resolution PROPERTIES SKIP_RETURN_CODE 77)
         # A program's own Raw Input registrations, given back.
         maul_add_test(win32_raw_input)

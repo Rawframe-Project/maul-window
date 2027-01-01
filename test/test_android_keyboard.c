@@ -4,7 +4,9 @@
 // A keyboard that must not come back on Android, in the emulator
 // (tools/run_android_app.sh). One the user closes with the back key, though
 // it was asked for again as it showed, is not shown again by the next
-// activity, which a turn of the screen makes. One asked for and, while the
+// activity, which a turn of the screen makes. The back key closes one that
+// shows without text input too, and only the next back key asks the program
+// to close. One asked for and, while the
 // program has no activity, asked to hide is not shown by the activity the
 // program comes back with: the program's own callback on the main thread
 // asks, since no frame runs then. That a
@@ -35,7 +37,7 @@
 #define SHOWN_NS   1500000000ull
 #define OUT_PATH   "/data/data/" MWIN_TEST_PACKAGE "/files/out"
 #define START      "adb: am start -n " MWIN_TEST_PACKAGE "/maul.window.Activity\n"
-#define LAST_PHASE 6
+#define LAST_PHASE 9
 
 typedef struct Program
 {
@@ -47,6 +49,8 @@ typedef struct Program
     mwinWindowId window;
     uint32_t painted;
     bool wasPortrait;
+    // How often the program was asked to close.
+    int closes;
     // The activity that ends (a global reference), and what was asked while
     // there was none.
     jobject ending;
@@ -89,9 +93,14 @@ static bool IsSo(const Program* program, mwinContext* context, uint64_t* longNs)
         return shows;
     case 1:
     case 2:
+    case 5:
         *longNs = SETTLED_NS;
         return state.virtualKeyboard.height > 0.0f;
-    case 5:
+    case 6:
+        return shows && state.virtualKeyboard.height == 0.0f;
+    case 7:
+        return program->closes > 0;
+    case 8:
         return state.virtualKeyboard.height > 0.0f;
     case 3:
         *longNs = CLOSED_NS;
@@ -221,9 +230,22 @@ static void Advance(Program* program, mwinContext* context)
         CHECK(OwnFlag(ActivityWithSurface(context, program->window), "kept",
                       "(Landroid/app/Activity;)Z"),
               "the program's own flag to keep the display awake stays");
-        Ask(program, context, "the keyboard asked for again");
+        CHECK(mwinWindow_RequestTextInput(context, program->window, false, nullptr) == mwin_success,
+              "no text input");
+        Ask(program, context, "the keyboard asked for again, alone");
         break;
     case 5:
+        printf("adb: input keyevent KEYCODE_BACK\n");
+        break;
+    case 6:
+        CHECK(program->closes == 0, "the back key closes the keyboard, not the program");
+        printf("adb: input keyevent KEYCODE_BACK\n");
+        break;
+    case 7:
+        CHECK(program->closes == 1, "the next one asks the program to close");
+        Ask(program, context, "the keyboard asked for once more");
+        break;
+    case 8:
         EndActivity(program, context);
         break;
     default:
@@ -260,6 +282,7 @@ static mwinFrameResult Frame(mwinContext* context, void* user)
         {
             program->outcome = (int)completion->outcome;
         }
+        program->closes += event.kind == mwin_eventCloseRequested ? 1 : 0;
     }
     if (program->phase > LAST_PHASE)
     {

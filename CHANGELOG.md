@@ -5,6 +5,18 @@ Added, Changed, Fixed, Removed and Security. The project uses
 [Semantic Versioning](https://semver.org/). Before 1.0.0, any release
 may change the API, the ABI and the behavior.
 
+## [0.18.6](https://github.com/Rawframe-Project/maul-window/compare/v0.18.5...v0.18.6) (2027-01-01)
+
+
+### Fixed
+
+* **android:** ask an activity made anew for the keyboard ([#717](https://github.com/Rawframe-Project/maul-window/issues/717)) ([4961baf](https://github.com/Rawframe-Project/maul-window/commit/4961baf465223e7c908d70cbf492eb9658891dae)), refs [#716](https://github.com/Rawframe-Project/maul-window/issues/716) [#467](https://github.com/Rawframe-Project/maul-window/issues/467)
+* **wayland:** keep the size, mode and showing asked for last ([#714](https://github.com/Rawframe-Project/maul-window/issues/714)) ([466abb1](https://github.com/Rawframe-Project/maul-window/commit/466abb1fa07ba313de4a21753fb8637082b2ecd0)), refs [#706](https://github.com/Rawframe-Project/maul-window/issues/706) [#707](https://github.com/Rawframe-Project/maul-window/issues/707) [#708](https://github.com/Rawframe-Project/maul-window/issues/708)
+* **wayland:** take the launcher's token as the context starts ([#701](https://github.com/Rawframe-Project/maul-window/issues/701)) ([9d5d6ab](https://github.com/Rawframe-Project/maul-window/commit/9d5d6ab7af710db35905334338ce7fe2cf258467)), refs [#699](https://github.com/Rawframe-Project/maul-window/issues/699)
+* **win32:** give a program's own raw input registrations back ([#703](https://github.com/Rawframe-Project/maul-window/issues/703)) ([82e4bba](https://github.com/Rawframe-Project/maul-window/commit/82e4bbaeffa28289ac8ba21f2fafb6108a995d29)), refs [#700](https://github.com/Rawframe-Project/maul-window/issues/700)
+* **x11:** hold the mode asked for last as the user minimizes ([#725](https://github.com/Rawframe-Project/maul-window/issues/725)) ([08c08e0](https://github.com/Rawframe-Project/maul-window/commit/08c08e014ba2ee0fd5f9007e8164dddb025037af)), refs [#720](https://github.com/Rawframe-Project/maul-window/issues/720) [#724](https://github.com/Rawframe-Project/maul-window/issues/724)
+* **x11:** hold what was asked last, whatever comes between ([#710](https://github.com/Rawframe-Project/maul-window/issues/710)) ([f513e2c](https://github.com/Rawframe-Project/maul-window/commit/f513e2c1eb1691bbfa2a99d5ae5c3cf538bcea00)), refs [#704](https://github.com/Rawframe-Project/maul-window/issues/704) [#705](https://github.com/Rawframe-Project/maul-window/issues/705) [#709](https://github.com/Rawframe-Project/maul-window/issues/709)
+
 ## [0.18.5](https://github.com/Rawframe-Project/maul-window/compare/v0.18.4...v0.18.5) (2026-12-31)
 
 A program can make its window hidden, set it up and show it right before
